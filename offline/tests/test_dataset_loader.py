@@ -106,10 +106,17 @@ class DatasetLoaderTest(unittest.TestCase):
         loader = DatasetLoader(self._build_ue())
         frame = loader.get_frame("ue0", schema.ROLE_UE_DOWNLINK_RX, 0)
         iq = frame.load_iq("rx_raw_iq", required=True)
+        self.assertIsInstance(iq, np.memmap)
         self.assertEqual(iq.dtype, np.complex64)
         self.assertEqual(iq.shape, (SAMPLE_COUNT,))
+        self.assertFalse(iq.flags.writeable)
         self.assertTrue(np.isclose(iq[0], np.complex64(0.0 + 1.0j)))
         self.assertTrue(np.isclose(iq[-1], np.complex64(1.0 + 0.0j)))
+
+        eager = frame.load_iq("rx_raw_iq", mmap_mode=None, required=True)
+        self.assertIsInstance(eager, np.ndarray)
+        self.assertNotIsInstance(eager, np.memmap)
+        np.testing.assert_array_equal(eager, iq)
 
     def test_optional_missing_artifact_returns_none(self):
         loader = DatasetLoader(self._build_bs())
@@ -142,6 +149,39 @@ class DatasetLoaderTest(unittest.TestCase):
             loader = DatasetLoader(root)
         self.assertTrue(any("minor version" in str(w.message) for w in captured))
         self.assertTrue(any(issue.code == "newer_minor_version" for issue in loader.validate().warnings))
+
+    def test_frame_version_is_required_and_major_checked(self):
+        with self.subTest("missing frame version"):
+            root = self._build_bs()
+            metadata_path = root / "nodes/bs0/roles/bs_downlink_tx/frames/frame000000000/metadata.json"
+            metadata = _read_json(metadata_path)
+            del metadata["version"]
+            _write_json(metadata_path, metadata)
+            with self.assertRaisesRegex(SchemaVersionError, "version must be a string"):
+                DatasetLoader(root)
+
+        with self.subTest("unknown frame major"):
+            root = self._build_bs()
+            metadata_path = root / "nodes/bs0/roles/bs_downlink_tx/frames/frame000000000/metadata.json"
+            metadata = _read_json(metadata_path)
+            metadata["version"] = "2.0"
+            _write_json(metadata_path, metadata)
+            with self.assertRaisesRegex(SchemaVersionError, "Unsupported frame major version"):
+                DatasetLoader(root)
+
+    def test_newer_frame_minor_version_allowed_with_warning(self):
+        root = self._build_bs()
+        metadata_path = root / "nodes/bs0/roles/bs_downlink_tx/frames/frame000000000/metadata.json"
+        metadata = _read_json(metadata_path)
+        metadata["version"] = "1.9"
+        _write_json(metadata_path, metadata)
+        with warnings.catch_warnings(record=True) as captured:
+            warnings.simplefilter("always")
+            loader = DatasetLoader(root)
+        self.assertTrue(any("Frame minor version" in str(w.message) for w in captured))
+        self.assertTrue(
+            any(issue.code == "newer_frame_minor_version" for issue in loader.validate().warnings)
+        )
 
     def test_duplicate_identity_rejected(self):
         root = self._build_bs()
@@ -176,6 +216,13 @@ class DatasetLoaderTest(unittest.TestCase):
         raw = iq_path.read_bytes()
         iq_path.write_bytes(raw[:-1])
         with self.assertRaisesRegex(DatasetFormatError, "size mismatch"):
+            DatasetLoader(root)
+
+    def test_bit_validation_checks_later_chunks_without_full_file_load(self):
+        root = self._build_bs()
+        bit_path = root / "nodes/bs0/roles/bs_downlink_tx/frames/frame000000000/tx_bits.bin"
+        bit_path.write_bytes((b"\x00\x01" * (512 * 1024)) + b"\x02")
+        with self.assertRaisesRegex(DatasetFormatError, "only 0/1 bits"):
             DatasetLoader(root)
 
     def test_npy_metadata_dtype_or_shape_mismatch_rejected(self):

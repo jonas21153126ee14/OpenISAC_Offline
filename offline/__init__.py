@@ -1,4 +1,4 @@
-"""OpenISAC offline schema package (Phase 0 / Step 1)."""
+"""OpenISAC offline dataset package (Phase 0)."""
 
 from .DatasetLoader import (
     ArtifactValidationError,

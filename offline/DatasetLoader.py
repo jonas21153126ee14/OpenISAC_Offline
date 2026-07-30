@@ -17,6 +17,9 @@ from . import schema
 _FRAME_DIR_RE = re.compile(r"^frame([0-9]{9})$")
 _SUPPORTED_MAJOR = schema.major_version(schema.DATASET_VERSION)
 _SUPPORTED_MINOR = int(schema.DATASET_VERSION.split(".", 1)[1])
+_SUPPORTED_FRAME_MAJOR = schema.major_version(schema.FRAME_VERSION)
+_SUPPORTED_FRAME_MINOR = int(schema.FRAME_VERSION.split(".", 1)[1])
+_BIT_VALIDATION_CHUNK_BYTES = 1024 * 1024
 _IDENTITY_REQUIRED_KEYS = (
     "air_frame_seq",
     "frame_start_symbol_index",
@@ -153,7 +156,12 @@ class OfflineFrame:
         path = self._artifact_path(name, info)
         return path.read_bytes()
 
-    def load_iq(self, name: str, mmap_mode: str = "r", required: bool = False) -> Optional[np.ndarray]:
+    def load_iq(
+        self,
+        name: str,
+        mmap_mode: Optional[str] = "r",
+        required: bool = False,
+    ) -> Optional[np.ndarray]:
         info = self._get_artifact_info_required(name, required=required)
         if info is None:
             return None
@@ -167,10 +175,24 @@ class OfflineFrame:
             raise ArtifactValidationError(
                 f"Artifact '{name}' size mismatch: expected {expected_size} bytes, got {actual_size} bytes"
             )
-        raw = np.memmap(path, dtype=np.dtype(schema.FLOAT32_LE), mode=mmap_mode)
-        if raw.size != sample_count * 2:
-            raise ArtifactValidationError(f"Artifact '{name}' has invalid interleaved IQ sample count")
-        return (raw[0::2] + 1j * raw[1::2]).astype(np.complex64)
+        # The external format is explicitly two adjacent little-endian float32
+        # values (I, Q), which is exactly NumPy's <c8 storage contract.  Mapping
+        # it as <c8 preserves lazy, file-backed access without relying on the
+        # in-memory representation of C++ std::complex<float>.
+        complex_dtype = np.dtype(schema.COMPLEX64_LE)
+        if sample_count == 0:
+            return np.empty(0, dtype=complex_dtype)
+        if mmap_mode is None:
+            iq = np.fromfile(path, dtype=complex_dtype, count=sample_count)
+            if iq.size != sample_count:
+                raise ArtifactValidationError(f"Artifact '{name}' has invalid interleaved IQ sample count")
+            return iq
+        return np.memmap(
+            path,
+            dtype=complex_dtype,
+            mode=mmap_mode,
+            shape=(sample_count,),
+        )
 
 
 class DatasetLoader:
@@ -347,7 +369,13 @@ class DatasetLoader:
             try:
                 frame = self._build_frame_from_index_entry(entry)
             except DatasetFormatError as exc:
-                self._report.add("error", "invalid_index_entry", str(exc))
+                if isinstance(exc, SchemaVersionError):
+                    code = "schema_version"
+                elif isinstance(exc, ArtifactValidationError):
+                    code = "artifact_validation"
+                else:
+                    code = "invalid_index_entry"
+                self._report.add("error", code, str(exc))
                 continue
             identity_key = (
                 frame.index_entry["node_id"],
@@ -407,6 +435,30 @@ class DatasetLoader:
     def _validate_frame_metadata(self, metadata: Dict[str, Any], metadata_path: Path, entry: Dict[str, Any]) -> None:
         if metadata.get("schema") != schema.FRAME_SCHEMA:
             raise DatasetFormatError(f"{metadata_path} has invalid schema: {metadata.get('schema')!r}")
+        version = metadata.get("version")
+        if not isinstance(version, str):
+            raise SchemaVersionError(f"{metadata_path} version must be a string")
+        try:
+            major, minor = _parse_version(version)
+        except ValueError as exc:
+            raise SchemaVersionError(f"{metadata_path} {exc}") from exc
+        if major != _SUPPORTED_FRAME_MAJOR:
+            raise SchemaVersionError(
+                f"Unsupported frame major version {major} in {metadata_path}, "
+                f"supported major is {_SUPPORTED_FRAME_MAJOR}"
+            )
+        if minor > _SUPPORTED_FRAME_MINOR:
+            message = (
+                f"Frame minor version {version} in {metadata_path} is newer than "
+                f"supported {schema.FRAME_VERSION}; loading with forward-compatible assumptions."
+            )
+            warnings.warn(message, stacklevel=2)
+            self._report.add(
+                "warning",
+                "newer_frame_minor_version",
+                message,
+                path=str(metadata_path),
+            )
         if metadata.get("status") != schema.FRAME_STATUS_COMPLETE:
             raise DatasetFormatError(f"{metadata_path} status must be '{schema.FRAME_STATUS_COMPLETE}'")
 
@@ -510,9 +562,16 @@ class DatasetLoader:
                         raise ArtifactValidationError("Artifact 'channel_est' subcarrier axis size must equal fft_size")
             else:
                 if artifact_name in _BIT_ARTIFACT_KEYS:
-                    raw = np.fromfile(artifact_path, dtype=np.uint8)
-                    if raw.size and not np.isin(raw, np.array([0, 1], dtype=np.uint8)).all():
-                        raise ArtifactValidationError(f"Artifact '{artifact_name}' must contain only 0/1 bits")
+                    with artifact_path.open("rb") as bit_file:
+                        while True:
+                            chunk = bit_file.read(_BIT_VALIDATION_CHUNK_BYTES)
+                            if not chunk:
+                                break
+                            raw = np.frombuffer(chunk, dtype=np.uint8)
+                            if np.logical_and(raw != 0, raw != 1).any():
+                                raise ArtifactValidationError(
+                                    f"Artifact '{artifact_name}' must contain only 0/1 bits"
+                                )
                 if dtype == "<f4-iq-interleaved":
                     sample_count = info.get("sample_count")
                     if not isinstance(sample_count, int) or sample_count < 0:
@@ -564,6 +623,10 @@ class DatasetLoader:
         first = self._report.errors[0]
         if first.code == "duplicate_frame_identity":
             return DuplicateFrameError(first.message)
+        if first.code == "schema_version":
+            return SchemaVersionError(first.message)
+        if first.code == "artifact_validation":
+            return ArtifactValidationError(first.message)
         return DatasetFormatError(first.message)
 
 

@@ -20,6 +20,78 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+# Dependency-free Offline Dataset I/O. This target is intentionally declared
+# before the radio/DSP dependencies so Dataset format tests can run on a clean
+# C++17 host without UHD, AFF3CT, FFTW, ZeroMQ, or yaml-cpp.
+option(
+    OPENISAC_OFFLINE_CORE_ONLY
+    "Configure only dependency-free Offline Dataset I/O and its tests"
+    OFF
+)
+option(
+    OPENISAC_BUILD_OFFLINE_TESTS
+    "Build dependency-free Offline Dataset I/O tests"
+    ${OPENISAC_OFFLINE_CORE_ONLY}
+)
+
+add_library(OpenISACOfflineIO STATIC
+    src/offline/BinaryWriter.cpp
+    src/offline/NpyWriter.cpp
+)
+target_include_directories(OpenISACOfflineIO PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/include
+)
+target_compile_features(OpenISACOfflineIO PUBLIC cxx_std_17)
+if(MSVC)
+    target_compile_options(OpenISACOfflineIO PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(OpenISACOfflineIO PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+
+if(OPENISAC_BUILD_OFFLINE_TESTS)
+    enable_testing()
+    find_package(Python3 3.10 REQUIRED COMPONENTS Interpreter)
+
+    add_executable(OfflineWriterTests tests/offline_writer_tests.cpp)
+    target_link_libraries(OfflineWriterTests PRIVATE OpenISACOfflineIO)
+    if(MSVC)
+        target_compile_options(OfflineWriterTests PRIVATE /W4 /permissive-)
+    else()
+        target_compile_options(OfflineWriterTests PRIVATE -Wall -Wextra -Wpedantic)
+    endif()
+    add_test(NAME OfflineWriterCppUnit COMMAND OfflineWriterTests)
+
+    add_executable(OfflineWriterFixture tests/offline_writer_fixture.cpp)
+    target_link_libraries(OfflineWriterFixture PRIVATE OpenISACOfflineIO)
+    if(MSVC)
+        target_compile_options(OfflineWriterFixture PRIVATE /W4 /permissive-)
+    else()
+        target_compile_options(OfflineWriterFixture PRIVATE -Wall -Wextra -Wpedantic)
+    endif()
+
+    add_test(
+        NAME OfflineWriterPythonInterop
+        COMMAND
+            ${Python3_EXECUTABLE}
+            -B
+            ${CMAKE_CURRENT_SOURCE_DIR}/offline/tests/verify_cpp_writer_interop.py
+            $<TARGET_FILE:OfflineWriterFixture>
+    )
+    set_tests_properties(
+        OfflineWriterPythonInterop
+        PROPERTIES WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+    )
+endif()
+
+if(NOT OPENISAC_OFFLINE_CORE_ONLY AND NOT OPENISAC_BUILD_OFFLINE_TESTS)
+    set_target_properties(OpenISACOfflineIO PROPERTIES EXCLUDE_FROM_ALL TRUE)
+endif()
+
+if(OPENISAC_OFFLINE_CORE_ONLY)
+    message(STATUS "Configuring dependency-free OpenISAC Offline Dataset I/O only")
+    return()
+endif()
+
 # Find required libraries
 find_package(UHD REQUIRED)
 
