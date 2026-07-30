@@ -1,5 +1,16 @@
-"""OpenISAC offline dataset package (Phase 0)."""
+"""OpenISAC offline dataset and communication-metrics package."""
 
+from .BER import (
+    MetricResult,
+    ber,
+    bit_error_rate,
+    bler,
+    block_error_rate,
+    coded_ber,
+    information_ber,
+    packet_error_rate,
+    per,
+)
 from .DatasetLoader import (
     ArtifactValidationError,
     DatasetFormatError,
@@ -11,6 +22,13 @@ from .DatasetLoader import (
     SchemaVersionError,
     ValidationIssue,
     ValidationReport,
+)
+from .SER import (
+    EvmResult,
+    error_vector_magnitude,
+    evm,
+    ser,
+    symbol_error_rate,
 )
 from .schema import (
     ARTIFACT_CHANNEL_ANCHOR_SYMBOLS_NPY,
@@ -86,6 +104,20 @@ from .schema import (
 )
 
 __all__ = [
+    "MetricResult",
+    "EvmResult",
+    "bit_error_rate",
+    "information_ber",
+    "coded_ber",
+    "block_error_rate",
+    "packet_error_rate",
+    "symbol_error_rate",
+    "error_vector_magnitude",
+    "ber",
+    "bler",
+    "per",
+    "ser",
+    "evm",
     "DATASET_SCHEMA",
     "DATASET_VERSION",
     "FRAME_SCHEMA",

@@ -34,14 +34,18 @@ option(
     ${OPENISAC_OFFLINE_CORE_ONLY}
 )
 
+find_package(Threads REQUIRED)
+
 add_library(OpenISACOfflineIO STATIC
     src/offline/BinaryWriter.cpp
     src/offline/NpyWriter.cpp
+    src/offline/RecorderManager.cpp
 )
 target_include_directories(OpenISACOfflineIO PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/include
 )
 target_compile_features(OpenISACOfflineIO PUBLIC cxx_std_17)
+target_link_libraries(OpenISACOfflineIO PUBLIC Threads::Threads)
 if(MSVC)
     target_compile_options(OpenISACOfflineIO PRIVATE /W4 /permissive-)
 else()
@@ -52,6 +56,20 @@ if(OPENISAC_BUILD_OFFLINE_TESTS)
     enable_testing()
     find_package(Python3 3.10 REQUIRED COMPONENTS Interpreter)
 
+    add_test(
+        NAME OfflinePythonUnit
+        COMMAND
+            ${Python3_EXECUTABLE}
+            -B
+            -m unittest discover
+            -s ${CMAKE_CURRENT_SOURCE_DIR}/offline/tests
+            -p test_*.py
+    )
+    set_tests_properties(
+        OfflinePythonUnit
+        PROPERTIES WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+    )
+
     add_executable(OfflineWriterTests tests/offline_writer_tests.cpp)
     target_link_libraries(OfflineWriterTests PRIVATE OpenISACOfflineIO)
     if(MSVC)
@@ -60,6 +78,15 @@ if(OPENISAC_BUILD_OFFLINE_TESTS)
         target_compile_options(OfflineWriterTests PRIVATE -Wall -Wextra -Wpedantic)
     endif()
     add_test(NAME OfflineWriterCppUnit COMMAND OfflineWriterTests)
+
+    add_executable(OfflineRecorderTests tests/offline_recorder_tests.cpp)
+    target_link_libraries(OfflineRecorderTests PRIVATE OpenISACOfflineIO)
+    if(MSVC)
+        target_compile_options(OfflineRecorderTests PRIVATE /W4 /permissive-)
+    else()
+        target_compile_options(OfflineRecorderTests PRIVATE -Wall -Wextra -Wpedantic)
+    endif()
+    add_test(NAME OfflineRecorderCppUnit COMMAND OfflineRecorderTests)
 
     add_executable(OfflineWriterFixture tests/offline_writer_fixture.cpp)
     target_link_libraries(OfflineWriterFixture PRIVATE OpenISACOfflineIO)
@@ -81,6 +108,26 @@ if(OPENISAC_BUILD_OFFLINE_TESTS)
         OfflineWriterPythonInterop
         PROPERTIES WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
     )
+
+    add_executable(OfflineRecorderFixture tests/offline_recorder_fixture.cpp)
+    target_link_libraries(OfflineRecorderFixture PRIVATE OpenISACOfflineIO)
+    if(MSVC)
+        target_compile_options(OfflineRecorderFixture PRIVATE /W4 /permissive-)
+    else()
+        target_compile_options(OfflineRecorderFixture PRIVATE -Wall -Wextra -Wpedantic)
+    endif()
+    add_test(
+        NAME OfflineRecorderPythonInterop
+        COMMAND
+            ${Python3_EXECUTABLE}
+            -B
+            ${CMAKE_CURRENT_SOURCE_DIR}/offline/tests/verify_cpp_recorder_interop.py
+            $<TARGET_FILE:OfflineRecorderFixture>
+    )
+    set_tests_properties(
+        OfflineRecorderPythonInterop
+        PROPERTIES WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+    )
 endif()
 
 if(NOT OPENISAC_OFFLINE_CORE_ONLY AND NOT OPENISAC_BUILD_OFFLINE_TESTS)
@@ -98,7 +145,6 @@ find_package(UHD REQUIRED)
 set(Boost_NO_BOOST_CMAKE ON)
 find_package(Boost 1.66 REQUIRED)
 
-find_package(Threads REQUIRED)
 find_package(OpenMP QUIET)
 if(NOT OpenMP_CXX_FOUND AND APPLE AND CMAKE_CXX_COMPILER_ID MATCHES "Clang")
     find_path(OPENMP_INCLUDE_DIR
@@ -354,6 +400,7 @@ target_include_directories(BS PRIVATE
 )
 
 target_link_libraries(BS PRIVATE
+    OpenISACOfflineIO
     ${UHD_LIBRARIES}
     Threads::Threads
     OpenMP::OpenMP_CXX
@@ -395,6 +442,7 @@ target_include_directories(UE PRIVATE
 )
 
 target_link_libraries(UE PRIVATE
+    OpenISACOfflineIO
     ${UHD_LIBRARIES}
     ${FFTW3f_LIBRARIES}
     ${FFTW3f_THREADS_LIBRARY}

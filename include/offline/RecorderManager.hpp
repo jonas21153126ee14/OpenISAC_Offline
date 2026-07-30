@@ -1,0 +1,95 @@
+#pragma once
+
+#include "offline/CaptureQueue.hpp"
+#include "offline/RecorderConfig.hpp"
+#include "offline/RecorderTypes.hpp"
+
+#include <atomic>
+#include <condition_variable>
+#include <cstdint>
+#include <filesystem>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <thread>
+#include <vector>
+
+namespace openisac::offline {
+
+class RecorderManager final {
+public:
+    RecorderManager(RecorderConfig config, RecorderSessionInfo session_info);
+    ~RecorderManager();
+
+    void start();
+    void stop() noexcept;
+
+    bool enabled() const noexcept;
+    bool accepting() const noexcept;
+
+    /**
+     * Apply start/max/stride filters before expensive capture copies.
+     *
+     * The returned index is stable even if the later non-blocking submission
+     * is dropped, so gaps remain observable.
+     */
+    std::optional<std::uint64_t> reserve(std::uint64_t source_frame_index) noexcept;
+
+    bool submit(CaptureRecord&& record) noexcept;
+    bool emit_event(RecorderEvent&& event) noexcept;
+
+    const RecorderConfig& config() const noexcept;
+    const std::filesystem::path& session_root() const noexcept;
+    RecorderStats stats() const noexcept;
+
+    RecorderManager(const RecorderManager&) = delete;
+    RecorderManager& operator=(const RecorderManager&) = delete;
+
+private:
+    struct Snapshot {
+        std::string name;
+        std::vector<std::uint8_t> bytes;
+        std::string sha256;
+    };
+
+    void writer_loop() noexcept;
+    void write_session_start();
+    void write_session_final(bool failed);
+    void write_record(CaptureRecord& record);
+    void write_event(const RecorderEvent& event);
+    void note_queue_depth(std::uint64_t depth) noexcept;
+
+    RecorderConfig config_;
+    RecorderSessionInfo session_info_;
+    std::filesystem::path session_root_;
+    std::string created_utc_;
+    std::vector<Snapshot> snapshots_;
+    CaptureQueue<CaptureRecord> records_;
+    CaptureQueue<RecorderEvent> events_;
+
+    std::atomic<bool> started_{false};
+    std::atomic<bool> accepting_{false};
+    std::atomic<bool> stop_requested_{false};
+    std::atomic<bool> writer_failed_{false};
+    std::thread writer_thread_;
+    std::condition_variable wake_;
+    std::mutex wake_mutex_;
+
+    std::atomic<std::uint64_t> frames_considered_{0};
+    std::atomic<std::uint64_t> frames_selected_{0};
+    std::atomic<std::uint64_t> frames_accepted_{0};
+    std::atomic<std::uint64_t> frames_committed_{0};
+    std::atomic<std::uint64_t> frames_dropped_queue_full_{0};
+    std::atomic<std::uint64_t> frames_rejected_filter_{0};
+    std::atomic<std::uint64_t> writer_failures_{0};
+    std::atomic<std::uint64_t> events_dropped_queue_full_{0};
+    std::atomic<std::uint64_t> bytes_written_{0};
+    std::atomic<std::uint64_t> max_queue_depth_{0};
+    std::atomic<std::uint64_t> total_write_latency_ns_{0};
+    std::atomic<std::uint64_t> maximum_write_latency_ns_{0};
+    std::atomic<std::uint64_t> writer_sequence_{0};
+};
+
+std::int64_t recorder_host_time_ns() noexcept;
+
+}  // namespace openisac::offline

@@ -57,6 +57,7 @@
 #include <yaml-cpp/yaml.h>
 #include "AsyncLogger.hpp"
 #include "ZmqTransport.hpp"
+#include "offline/RecorderConfig.hpp"
 
 /**
  * @brief STL-compliant Aligned Memory Allocator.
@@ -1325,6 +1326,7 @@ struct Config {
     LoggingConfig logging;
     ResourcePreviewConfig resource_preview;
     LdpcDecodeConfig ldpc;
+    openisac::offline::RecorderConfig offline_recorder;
 
     // Calculate total samples per frame
     size_t samples_per_frame() const { 
@@ -3109,6 +3111,60 @@ inline void load_value(const YAML::Node& section, const char* key, T& value) {
     }
 }
 
+inline bool load_offline_recorder_config(
+    const YAML::Node& section,
+    openisac::offline::RecorderConfig& recorder)
+{
+    if (!section) {
+        return true;
+    }
+    try {
+        load_value(section, "enable", recorder.enable);
+        if (section["output_dir"]) {
+            recorder.output_dir = section["output_dir"].as<std::string>();
+        }
+        load_value(section, "dataset_id", recorder.dataset_id);
+        load_value(section, "node_id", recorder.node_id);
+        if (section["profile"]) {
+            recorder.profile = openisac::offline::parse_capture_profile(
+                section["profile"].as<std::string>());
+        }
+        load_value(
+            section, "queue_capacity_frames", recorder.queue_capacity_frames);
+        load_value(section, "start_frame", recorder.start_frame);
+        load_value(section, "max_frames", recorder.max_frames);
+        load_value(section, "frame_stride", recorder.frame_stride);
+        if (section["drop_policy"]) {
+            recorder.drop_policy = openisac::offline::parse_drop_policy(
+                section["drop_policy"].as<std::string>());
+        }
+        auto load_optional_bool = [&](const char* key, std::optional<bool>& value) {
+            if (section[key]) value = section[key].as<bool>();
+        };
+        load_optional_bool("save_raw_iq", recorder.save_raw_iq);
+        load_optional_bool("save_grid", recorder.save_grid);
+        load_optional_bool("save_bits", recorder.save_bits);
+        load_optional_bool("save_channel", recorder.save_channel);
+        load_optional_bool("save_llr", recorder.save_llr);
+        load_optional_bool("save_rd", recorder.save_rd);
+        if (section["yaml_snapshots"]) {
+            if (!section["yaml_snapshots"].IsSequence()) {
+                throw std::invalid_argument(
+                    "offline_recorder.yaml_snapshots must be a sequence");
+            }
+            recorder.yaml_snapshots.clear();
+            for (const auto& snapshot : section["yaml_snapshots"]) {
+                recorder.yaml_snapshots.emplace_back(snapshot.as<std::string>());
+            }
+        }
+        openisac::offline::validate_recorder_config(recorder);
+        return true;
+    } catch (const std::exception& error) {
+        LOG_G_ERROR_M(Config) << "Invalid offline_recorder config: " << error.what();
+        return false;
+    }
+}
+
 inline void load_logging_config(const YAML::Node& config, LoggingConfig& logging) {
     const YAML::Node section = section_node(config, "logging");
     if (!section) {
@@ -3424,9 +3480,15 @@ inline bool load_bs_config_from_yaml(Config& cfg, const std::string& filepath) {
         const YAML::Node runtime = config_detail::section_node(config, "runtime");
         const YAML::Node resource_preview = config_detail::section_node(config, "resource_preview");
         const YAML::Node ldpc = config_detail::section_node(config, "ldpc");
+        const YAML::Node offline_recorder =
+            config_detail::section_node(config, "offline_recorder");
 
         config_detail::load_value(ldpc, "fixed_point", cfg.ldpc.fixed_point);
         config_detail::load_value(ldpc, "fixed_point_scale", cfg.ldpc.fixed_point_scale);
+        if (!config_detail::load_offline_recorder_config(
+                offline_recorder, cfg.offline_recorder)) {
+            return false;
+        }
 
         config_detail::load_value(ofdm, "fft_size", cfg.ofdm.fft_size);
         config_detail::load_value(ofdm, "cp_length", cfg.ofdm.cp_length);
@@ -3843,9 +3905,15 @@ inline bool load_ue_config_from_yaml(Config& cfg, const std::string& filepath) {
         const YAML::Node runtime = config_detail::section_node(config, "runtime");
         const YAML::Node resource_preview = config_detail::section_node(config, "resource_preview");
         const YAML::Node ldpc = config_detail::section_node(config, "ldpc");
+        const YAML::Node offline_recorder =
+            config_detail::section_node(config, "offline_recorder");
 
         config_detail::load_value(ldpc, "fixed_point", cfg.ldpc.fixed_point);
         config_detail::load_value(ldpc, "fixed_point_scale", cfg.ldpc.fixed_point_scale);
+        if (!config_detail::load_offline_recorder_config(
+                offline_recorder, cfg.offline_recorder)) {
+            return false;
+        }
 
         config_detail::load_value(ofdm, "fft_size", cfg.ofdm.fft_size);
         config_detail::load_value(ofdm, "cp_length", cfg.ofdm.cp_length);

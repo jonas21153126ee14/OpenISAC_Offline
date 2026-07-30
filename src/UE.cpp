@@ -29,6 +29,7 @@
 #include "OFDMCore.hpp"
 #include "SensingChannel.hpp"
 #include "RadioBackend.hpp"
+#include "offline/RecorderManager.hpp"
 
 namespace {
 inline int64_t host_now_ns() {
@@ -202,6 +203,23 @@ AlignedVector make_cfo_training_sequence(const Config& cfg)
         cfg.ofdm.fft_size,
         cfg.ofdm.cfo_training_period_samples);
 }
+
+openisac::offline::RecorderSessionInfo make_ue_recorder_session_info(const Config& cfg)
+{
+    openisac::offline::RecorderSessionInfo info;
+    info.application = "UE";
+    info.radio_backend = cfg.radio.radio_backend;
+    info.device_args_redacted = cfg.usrp_device.device_args.empty() ? "" : "[redacted]";
+    info.clock_source = cfg.clock_time.clock_source;
+    info.time_source = cfg.clock_time.time_source;
+    info.sample_rate_hz = cfg.rf_sampling.sample_rate;
+#if defined(NDEBUG)
+    info.build_type = "Release";
+#else
+    info.build_type = "Debug";
+#endif
+    return info;
+}
 } // namespace
 
 /**
@@ -219,6 +237,7 @@ class UEEngine {
 public:
     explicit UEEngine(const Config& cfg)
         : cfg_(cfg),
+          _offline_recorder(cfg.offline_recorder, make_ue_recorder_session_info(cfg)),
           _measurement_enabled(measurement_mode_enabled(cfg)),
           _duplex_layout(build_duplex_frame_layout(cfg)),
           _data_resource_layout(build_data_resource_grid_layout(cfg)),
@@ -373,6 +392,7 @@ public:
     }
 
     void start() {
+        _offline_recorder.start();
         _control_handler.start();
         _ue_timing_advance.store(cfg_.uplink.ue_timing_advance, std::memory_order_relaxed);
         log_duplex_summary(cfg_, "UE");
@@ -451,6 +471,7 @@ public:
         uplink_self_scan_sender_.stop();
         ertm_debug_sender_.stop();
         _control_handler.stop();
+        _offline_recorder.stop();
     }
 
 private:
@@ -490,6 +511,7 @@ private:
     enum class RxState { SYNC_SEARCH, ALIGNMENT, NORMAL };
 
     Config cfg_;
+    openisac::offline::RecorderManager _offline_recorder;
     const bool _measurement_enabled;
     const DuplexFrameLayout _duplex_layout;
     const DataResourceGridLayout _data_resource_layout;
@@ -1225,6 +1247,7 @@ private:
     // frame; pooled objects (frame, sense_frame, llr) move through.
     struct CpuDemodResult {
         RxFrame frame;
+        std::unique_ptr<openisac::offline::CaptureRecord> offline_capture;
         uint64_t generation = 0;
         bool dropped = false;   // stale-generation fast-drop token
         bool debug_frame = false; // strided debug-publish frame
@@ -1259,6 +1282,7 @@ private:
         int64_t frame_dequeue_time_ns = 0;
         float llr_scale_snapshot = 2.0f;
         bool want_debug_copies = false;
+        std::optional<std::uint64_t> offline_capture_index;
     };
 
     struct CpuDemodSlot {
@@ -2046,6 +2070,9 @@ private:
     ObjectPool<SensingFrame> _sensing_frame_pool; // Pool for sensing frames
     std::vector<std::unique_ptr<CpuDemodSlot>> _cpu_demod_slots;
     std::vector<std::unique_ptr<CpuDemodWorkerContext>> _cpu_demod_contexts;
+    std::uint64_t _offline_rx_source_index = 0;
+    std::uint64_t _offline_last_reported_rx_overflows = 0;
+    std::optional<std::uint64_t> _offline_last_reported_generation;
     std::vector<std::unique_ptr<CpuLdpcSlot>> _cpu_ldpc_slots;
     std::vector<std::unique_ptr<CpuLdpcWorkerContext>> _cpu_ldpc_contexts;
 
@@ -4235,11 +4262,17 @@ private:
                 const int64_t frame_dequeue_time_ns = do_latency_profile ? host_now_ns() : 0;
                 const float llr_scale_snapshot =
                     _llr_scale_snapshot.load(std::memory_order_acquire);
+                std::optional<std::uint64_t> offline_capture_index;
+                if (_offline_recorder.enabled()) {
+                    offline_capture_index =
+                        _offline_recorder.reserve(_offline_rx_source_index++);
+                }
                 CpuDemodTask task{
                     std::move(frame),
                     frame_dequeue_time_ns,
                     llr_scale_snapshot,
                     (_constellation_frame_counter++ % kDebugPublishStride) == 0,
+                    offline_capture_index,
                 };
                 if (spsc_wait_push(launch_slot.task_queue, std::move(task), [this]() {
                         return !running_.load(std::memory_order_acquire);
@@ -4475,6 +4508,7 @@ private:
         result.cfo_sfo_estimate_valid = false;
         result.alpha = 0.0f;
         result.beta = 0.0f;
+        result.offline_capture.reset();
         result.profile.reset();
         result.profile.frame_count = 1;
 
@@ -4489,6 +4523,51 @@ private:
                 << _sync_generation.load(std::memory_order_relaxed);
             result.dropped = true;
             return;
+        }
+
+        if (task.offline_capture_index.has_value()) {
+            result.offline_capture =
+                std::make_unique<openisac::offline::CaptureRecord>();
+            auto& capture = *result.offline_capture;
+            capture.role = openisac::offline::CaptureRole::UeDownlinkRx;
+            capture.identity.local_capture_index =
+                *task.offline_capture_index;
+            capture.identity.radio_time_ns = result.frame.usrp_time_ns;
+            if (result.frame.usrp_time_ns >= 0) {
+                capture.identity.first_sample_index =
+                    static_cast<std::int64_t>(std::llround(
+                        static_cast<double>(result.frame.usrp_time_ns) *
+                        cfg_.rf_sampling.sample_rate / 1.0e9));
+            }
+            capture.identity.generation = result.frame.generation;
+            capture.identity.host_time_ns =
+                result.frame.host_enqueue_time_ns != 0
+                    ? result.frame.host_enqueue_time_ns
+                    : openisac::offline::recorder_host_time_ns();
+            capture.ofdm.fft_size = cfg_.ofdm.fft_size;
+            capture.ofdm.cp_length = cfg_.ofdm.cp_length;
+            capture.ofdm.num_symbols = cfg_.ofdm.num_symbols;
+            capture.ofdm.sync_pos = cfg_.ofdm.sync_pos;
+            capture.ofdm.sample_rate_hz = cfg_.rf_sampling.sample_rate;
+            capture.ofdm.bandwidth_hz = cfg_.rf_sampling.bandwidth;
+            capture.rf.center_frequency_hz = cfg_.downlink.center_freq;
+            capture.rf.rx_gain_db = cfg_.rf_sampling.rx_gain;
+            capture.rf.clock_source = cfg_.clock_time.clock_source;
+            capture.rf.time_source = cfg_.clock_time.time_source;
+            capture.rf.duplex_mode =
+                duplex_mode_to_string(cfg_.uplink.duplex.mode);
+            capture.rx_grid_stage = "post_fft_pre_equalizer";
+            capture.channel_estimator = "sync_lmmse_midframe_ls";
+            capture.channel_stage = "pre_equalizer";
+            if (_offline_recorder.config().wants_raw_iq()) {
+                capture.artifacts.raw_iq.assign(
+                    result.frame.frame_data.begin(),
+                    result.frame.frame_data.end());
+            }
+            if (_offline_recorder.config().wants_grid()) {
+                capture.artifacts.rx_symbol_grid.resize(
+                    cfg_.ofdm.num_symbols * cfg_.ofdm.fft_size);
+            }
         }
 
         const bool sensing_enabled = static_cast<bool>(_bistatic_sensing_channel);
@@ -4524,7 +4603,25 @@ private:
                       ctx.fft_input.begin());
             fftwf_execute(ctx.fft_plan);
             const std::complex<float>* __restrict__ src = ctx.fft_output.data();
-            if (sensing_enabled) {
+            std::complex<float>* offline_rx = nullptr;
+            if (result.offline_capture &&
+                !result.offline_capture->artifacts.rx_symbol_grid.empty()) {
+                offline_rx =
+                    result.offline_capture->artifacts.rx_symbol_grid.data() +
+                    i * scale_n;
+            }
+            if (offline_rx != nullptr) {
+                std::complex<float>* sensing_rx = sensing_enabled
+                    ? result.sense_frame.rx_symbols[i].data()
+                    : nullptr;
+                #pragma omp simd
+                for (size_t j = 0; j < scale_n; ++j) {
+                    const std::complex<float> value = src[j] * scale;
+                    if (dst != nullptr) dst[j] = value;
+                    offline_rx[j] = value;
+                    if (sensing_rx != nullptr) sensing_rx[j] = value;
+                }
+            } else if (sensing_enabled) {
                 std::complex<float>* __restrict__ rx = result.sense_frame.rx_symbols[i].data();
                 #pragma omp simd
                 for (size_t j = 0; j < scale_n; ++j) {
@@ -4568,6 +4665,23 @@ private:
                     _midframe_pilot_seqs[static_cast<size_t>(source)],
                     ctx.channel_anchor_h[a]);
             }
+        }
+        if (result.offline_capture &&
+            _offline_recorder.config().wants_channel()) {
+            auto& artifacts = result.offline_capture->artifacts;
+            artifacts.channel_anchor_count = ctx.channel_anchor_h.size();
+            artifacts.channel_est.clear();
+            artifacts.channel_est.reserve(
+                ctx.channel_anchor_h.size() * cfg_.ofdm.fft_size);
+            for (const auto& anchor : ctx.channel_anchor_h) {
+                artifacts.channel_est.insert(
+                    artifacts.channel_est.end(),
+                    anchor.begin(),
+                    anchor.end());
+            }
+            artifacts.channel_anchor_symbols.assign(
+                ctx.channel_anchor_symbols.begin(),
+                ctx.channel_anchor_symbols.end());
         }
         prof_step_end = ProfileClock::now();
         result.profile.channel_est_total += std::chrono::duration<double, std::micro>(
@@ -4710,6 +4824,29 @@ private:
             prof_eq_sub_end = eq_tick();
             eq_accum(prof_eq_apply_us, prof_eq_sub_start, prof_eq_sub_end);
         }
+        if (result.offline_capture &&
+            _offline_recorder.config().wants_grid()) {
+            auto& equalized =
+                result.offline_capture->artifacts.rx_equalized_grid;
+            equalized.assign(
+                cfg_.ofdm.num_symbols * cfg_.ofdm.fft_size,
+                std::complex<float>(0.0F, 0.0F));
+            for (size_t data_symbol = 0;
+                 data_symbol < ctx.symbols.size();
+                 ++data_symbol) {
+                const int actual_symbol =
+                    _data_resource_layout.data_symbol_to_actual_symbol[data_symbol];
+                if (actual_symbol < 0 ||
+                    static_cast<size_t>(actual_symbol) >= cfg_.ofdm.num_symbols) {
+                    continue;
+                }
+                std::copy(
+                    ctx.symbols[data_symbol].begin(),
+                    ctx.symbols[data_symbol].end(),
+                    equalized.begin() +
+                        static_cast<size_t>(actual_symbol) * cfg_.ofdm.fft_size);
+            }
+        }
         prof_step_end = ProfileClock::now();
         result.profile.equalization_total += std::chrono::duration<double, std::micro>(
             prof_step_end - prof_step_start).count();
@@ -4826,6 +4963,23 @@ private:
                 result.has_llr_float = true;
             }
         }
+        if (result.offline_capture &&
+            _offline_recorder.config().wants_llr()) {
+            auto& capture = *result.offline_capture;
+            capture.llr_noise_variance = equalized_noise_var;
+            if (result.has_llr_i16) {
+                capture.llr_scale =
+                    scale_llr * static_cast<float>(cfg_.ldpc.fixed_point_scale);
+                capture.artifacts.llr_i16.assign(
+                    result.llr_i16.begin(),
+                    result.llr_i16.end());
+            } else if (result.has_llr_float) {
+                capture.llr_scale = scale_llr;
+                capture.artifacts.llr.assign(
+                    result.llr.begin(),
+                    result.llr.end());
+            }
+        }
         prof_step_end = ProfileClock::now();
         result.profile.llr_total += std::chrono::duration<double, std::micro>(
             prof_step_end - prof_step_start).count();
@@ -4842,6 +4996,7 @@ private:
     // pre-sized slot buffers (h_est / delay_spectrum / constellation_symbol)
     // are left untouched so the ring slot keeps its capacity.
     void _release_cpu_demod_result(CpuDemodResult& result) {
+        result.offline_capture.reset();
         if (!result.frame.frame_data.empty()) {
             _rx_frame_pool.release(std::move(result.frame));
         }
@@ -4898,6 +5053,41 @@ private:
                 << _sync_generation.load(std::memory_order_relaxed);
             _release_cpu_demod_result(result);
             return true;
+        }
+
+        // Recorder events are emitted only by this ordered collector. Keeping a
+        // single producer preserves the event queue's SPSC contract even though
+        // the underlying counters are updated by RX/control threads.
+        if (_offline_recorder.enabled()) {
+            const std::uint64_t overflows =
+                _rx_overflow_count.load(std::memory_order_relaxed);
+            if (overflows > _offline_last_reported_rx_overflows) {
+                openisac::offline::RecorderEvent event;
+                event.event = "rx_overflow";
+                event.detail =
+                    "count_delta=" +
+                    std::to_string(overflows - _offline_last_reported_rx_overflows) +
+                    ", count_total=" + std::to_string(overflows);
+                event.generation = result.generation;
+                event.host_time_ns = openisac::offline::recorder_host_time_ns();
+                _offline_recorder.emit_event(std::move(event));
+                _offline_last_reported_rx_overflows = overflows;
+            }
+
+            if (!_offline_last_reported_generation.has_value()) {
+                _offline_last_reported_generation = result.generation;
+            } else if (*_offline_last_reported_generation != result.generation) {
+                openisac::offline::RecorderEvent event;
+                event.event = "generation_reset";
+                event.detail =
+                    "previous_generation=" +
+                    std::to_string(*_offline_last_reported_generation) +
+                    ", current_generation=" + std::to_string(result.generation);
+                event.generation = result.generation;
+                event.host_time_ns = openisac::offline::recorder_host_time_ns();
+                _offline_recorder.emit_event(std::move(event));
+                _offline_last_reported_generation = result.generation;
+            }
         }
 
         auto prof_step_start = ProfileClock::now();
@@ -5367,6 +5557,13 @@ private:
         prof_step_end = ProfileClock::now();
         result.profile.udp_send_total += std::chrono::duration<double, std::micro>(
             prof_step_end - prof_step_start).count();
+
+        if (result.offline_capture) {
+            result.offline_capture->identity.host_time_ns =
+                openisac::offline::recorder_host_time_ns();
+            _offline_recorder.submit(std::move(*result.offline_capture));
+            result.offline_capture.reset();
+        }
 
         const int64_t demod_done_time_ns = do_latency_profile ? host_now_ns() : 0;
         if (result.has_llr_i16) {

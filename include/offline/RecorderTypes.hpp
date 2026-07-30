@@ -1,0 +1,148 @@
+#pragma once
+
+#include <complex>
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace openisac::offline {
+
+enum class CaptureRole {
+    BsDownlinkTx,
+    UeDownlinkRx,
+};
+
+inline const char* to_string(CaptureRole role) noexcept {
+    switch (role) {
+    case CaptureRole::BsDownlinkTx:
+        return "bs_downlink_tx";
+    case CaptureRole::UeDownlinkRx:
+        return "ue_downlink_rx";
+    }
+    return "unknown";
+}
+
+struct FrameIdentity {
+    std::uint64_t local_capture_index = 0;
+    std::optional<std::uint64_t> air_frame_seq;
+    std::optional<std::uint64_t> frame_start_symbol_index;
+    std::optional<std::int64_t> radio_time_ns;
+    std::optional<std::int64_t> first_sample_index;
+    std::uint64_t generation = 0;
+    std::int64_t host_time_ns = 0;
+};
+
+struct OfdmMetadata {
+    std::size_t fft_size = 0;
+    std::size_t cp_length = 0;
+    std::size_t num_symbols = 0;
+    std::size_t sync_pos = 0;
+    double sample_rate_hz = 0.0;
+    double bandwidth_hz = 0.0;
+};
+
+struct RfMetadata {
+    double center_frequency_hz = 0.0;
+    double tx_gain_db = 0.0;
+    double rx_gain_db = 0.0;
+    std::string clock_source;
+    std::string time_source;
+    std::string duplex_mode;
+};
+
+struct TxPacketGroundTruth {
+    std::uint16_t packet_sequence = 0;
+    std::uint8_t flags = 0;
+    std::size_t payload_offset = 0;
+    std::size_t payload_size = 0;
+    std::size_t information_bit_offset = 0;
+    std::size_t information_bit_count = 0;
+    std::size_t coded_bit_offset = 0;
+    std::size_t coded_bit_count = 0;
+    std::size_t qpsk_offset = 0;
+    std::size_t qpsk_count = 0;
+};
+
+struct CaptureArtifacts {
+    // Grids use OpenISAC internal contiguous [symbol][subcarrier] order.
+    std::vector<std::complex<float>> raw_iq;
+    std::vector<std::complex<float>> tx_symbol_grid;
+    std::vector<std::complex<float>> rx_symbol_grid;
+    std::vector<std::complex<float>> rx_equalized_grid;
+    std::vector<std::complex<float>> channel_est;
+    std::size_t channel_anchor_count = 0;
+    std::vector<std::int32_t> channel_anchor_symbols;
+
+    std::vector<std::uint8_t> tx_payload;
+    std::vector<std::uint8_t> tx_information_bits;
+    std::vector<std::uint8_t> tx_coded_bits;
+    std::vector<std::uint8_t> tx_qpsk_indices;
+    std::vector<std::uint8_t> tx_resource_type;
+    std::vector<TxPacketGroundTruth> tx_packets;
+
+    std::vector<float> llr;
+    std::vector<std::int16_t> llr_i16;
+};
+
+struct CaptureRecord {
+    CaptureRole role = CaptureRole::BsDownlinkTx;
+    FrameIdentity identity;
+    OfdmMetadata ofdm;
+    RfMetadata rf;
+    CaptureArtifacts artifacts;
+
+    std::string rx_grid_stage;
+    std::string channel_estimator;
+    std::string channel_stage;
+    bool channel_calibration_applied = false;
+    bool contains_cp = true;
+    bool contains_full_frame = true;
+    bool contains_full_duplex_period = true;
+    float digital_scale = 1.0F;
+    float llr_scale = 1.0F;
+    double llr_noise_variance = 0.0;
+    bool tx_send_complete = true;
+};
+
+struct RecorderSessionInfo {
+    std::string application;
+    std::string radio_backend;
+    std::string device_args_redacted;
+    std::string clock_source;
+    std::string time_source;
+    double sample_rate_hz = 0.0;
+    std::string git_commit{"unknown"};
+    std::optional<bool> git_dirty;
+    std::string build_type{"unknown"};
+    std::string compiler{"unknown"};
+};
+
+struct RecorderEvent {
+    std::string event;
+    std::string detail;
+    std::optional<std::uint64_t> local_capture_index;
+    std::optional<std::uint64_t> air_frame_seq;
+    std::uint64_t generation = 0;
+    std::int64_t host_time_ns = 0;
+};
+
+struct RecorderStats {
+    std::uint64_t frames_considered = 0;
+    std::uint64_t frames_selected = 0;
+    std::uint64_t frames_accepted = 0;
+    std::uint64_t frames_not_submitted = 0;
+    std::uint64_t frames_committed = 0;
+    std::uint64_t frames_dropped_queue_full = 0;
+    std::uint64_t frames_rejected_filter = 0;
+    std::uint64_t writer_failures = 0;
+    std::uint64_t events_dropped_queue_full = 0;
+    std::uint64_t bytes_written = 0;
+    std::uint64_t max_queue_depth = 0;
+    double average_write_latency_ms = 0.0;
+    double maximum_write_latency_ms = 0.0;
+};
+
+}  // namespace openisac::offline

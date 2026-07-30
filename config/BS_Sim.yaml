@@ -203,3 +203,17 @@ logging:
   timestamps: false  # Prefix each line with local HH:MM:SS.uuuuuu
   force_error: true  # Always emit Error (unrecoverable failures only)
   modules: {}  # Optional overrides, e.g. demod.ldpc: debug, cuda.demod: warn, ul_rx: warn
+
+# ===== Offline Dataset recorder =====
+offline_recorder:
+  enable: false  # Default-off: no capture copies, queue traffic, or filesystem writes
+  output_dir: capture
+  dataset_id: openisac_bs_sim
+  node_id: bs0
+  profile: communication_full
+  queue_capacity_frames: 8
+  start_frame: 0
+  max_frames: 0  # 0 = unlimited
+  frame_stride: 1
+  drop_policy: drop_newest  # drop_newest or stop_recording; never blocks radio threads
+  yaml_snapshots: [BS.yaml, UE.yaml]

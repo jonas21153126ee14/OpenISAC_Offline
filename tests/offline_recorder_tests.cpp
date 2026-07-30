@@ -1,0 +1,272 @@
+#include "offline/CaptureQueue.hpp"
+#include "offline/RecorderConfig.hpp"
+#include "offline/RecorderManager.hpp"
+
+#include <chrono>
+#include <complex>
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+namespace {
+
+using openisac::offline::CaptureProfile;
+using openisac::offline::CaptureQueue;
+using openisac::offline::CaptureRecord;
+using openisac::offline::CaptureRole;
+using openisac::offline::DropPolicy;
+using openisac::offline::RecorderConfig;
+using openisac::offline::RecorderManager;
+using openisac::offline::RecorderSessionInfo;
+
+class TemporaryDirectory final {
+public:
+    TemporaryDirectory() {
+        const auto nonce = std::chrono::high_resolution_clock::now().time_since_epoch().count();
+        path_ = std::filesystem::temp_directory_path() /
+                ("openisac-offline-recorder-tests-" + std::to_string(nonce));
+        if (!std::filesystem::create_directory(path_)) {
+            throw std::runtime_error("failed to create test directory");
+        }
+    }
+
+    ~TemporaryDirectory() {
+        std::error_code error;
+        std::filesystem::remove_all(path_, error);
+    }
+
+    const std::filesystem::path& path() const noexcept { return path_; }
+
+private:
+    std::filesystem::path path_;
+};
+
+class TestContext final {
+public:
+    void check(bool condition, const std::string& message) {
+        ++checks_;
+        if (!condition) {
+            ++failures_;
+            std::cerr << "FAIL: " << message << '\n';
+        }
+    }
+
+    template <typename Callable>
+    void expect_throw(Callable&& callable, const std::string& message) {
+        ++checks_;
+        try {
+            callable();
+            ++failures_;
+            std::cerr << "FAIL: expected exception: " << message << '\n';
+        } catch (const std::exception&) {
+        }
+    }
+
+    int result() const {
+        if (failures_ == 0) {
+            std::cout << "OfflineRecorderTests: " << checks_ << " checks passed\n";
+            return 0;
+        }
+        std::cerr << "OfflineRecorderTests: " << failures_ << " of " << checks_
+                  << " checks failed\n";
+        return 1;
+    }
+
+private:
+    std::size_t checks_ = 0;
+    std::size_t failures_ = 0;
+};
+
+std::string read_text(const std::filesystem::path& path) {
+    std::ifstream in(path, std::ios::binary);
+    if (!in.is_open()) throw std::runtime_error("failed to read " + path.string());
+    return std::string(
+        std::istreambuf_iterator<char>(in),
+        std::istreambuf_iterator<char>());
+}
+
+void write_snapshot(const std::filesystem::path& path, const std::string& text) {
+    std::ofstream out(path, std::ios::binary);
+    out << text;
+    if (!out) throw std::runtime_error("failed to write snapshot");
+}
+
+void test_config(TestContext& test) {
+    RecorderConfig config;
+    test.check(!config.enable, "recorder must be disabled by default");
+    test.check(config.wants_raw_iq(), "communication_full defaults to raw IQ");
+    test.check(config.wants_grid(), "communication_full defaults to grids");
+    test.check(config.wants_bits(), "communication_full defaults to bits");
+    test.check(config.wants_channel(), "communication_full defaults to channel");
+    test.check(config.wants_llr(), "communication_full defaults to LLR");
+    test.check(!config.wants_rd(), "communication_full does not default to RD");
+
+    config.profile = CaptureProfile::MetadataOnly;
+    test.check(!config.wants_raw_iq(), "metadata_only excludes raw IQ");
+    test.check(!config.wants_grid(), "metadata_only excludes grids");
+    config.save_grid = true;
+    test.check(config.wants_grid(), "explicit artifact flag overrides profile");
+
+    test.check(
+        openisac::offline::parse_capture_profile("tx_only") == CaptureProfile::TxOnly,
+        "known profile parses");
+    test.check(
+        openisac::offline::parse_drop_policy("stop_recording") ==
+            DropPolicy::StopRecording,
+        "known drop policy parses");
+    test.expect_throw(
+        [] { (void)openisac::offline::parse_capture_profile("typo"); },
+        "unknown profile must fail");
+    test.expect_throw(
+        [] { (void)openisac::offline::parse_drop_policy("block_producer"); },
+        "unsupported blocking policy must fail");
+
+    config.enable = true;
+    config.node_id = "bs0";
+    config.queue_capacity_frames = 0;
+    test.expect_throw(
+        [&] { openisac::offline::validate_recorder_config(config); },
+        "zero queue capacity must fail");
+    config.queue_capacity_frames = 1;
+    config.dataset_id = "../escape";
+    test.expect_throw(
+        [&] { openisac::offline::validate_recorder_config(config); },
+        "unsafe dataset identifier must fail");
+}
+
+void test_queue(TestContext& test) {
+    CaptureQueue<int> queue(2);
+    test.check(queue.capacity() == 2, "queue reports exact requested capacity");
+    test.check(queue.try_push(10), "first queue push succeeds");
+    test.check(queue.try_push(20), "second queue push succeeds");
+    test.check(!queue.try_push(30), "full queue rejects newest without blocking");
+    test.check(queue.size() == 2, "full queue size is bounded");
+    int value = 0;
+    test.check(queue.try_pop(value) && value == 10, "queue preserves FIFO item 1");
+    test.check(queue.try_pop(value) && value == 20, "queue preserves FIFO item 2");
+    test.check(!queue.try_pop(value), "empty queue returns immediately");
+}
+
+CaptureRecord make_metadata_record(std::uint64_t local_capture_index) {
+    CaptureRecord record;
+    record.role = CaptureRole::BsDownlinkTx;
+    record.identity.local_capture_index = local_capture_index;
+    record.identity.air_frame_seq = 7;
+    record.identity.frame_start_symbol_index = 70;
+    record.identity.radio_time_ns = 1'000'000;
+    record.identity.first_sample_index = 1000;
+    record.identity.generation = 1;
+    record.identity.host_time_ns = openisac::offline::recorder_host_time_ns();
+    record.ofdm.fft_size = 4;
+    record.ofdm.cp_length = 1;
+    record.ofdm.num_symbols = 2;
+    record.ofdm.sync_pos = 0;
+    record.ofdm.sample_rate_hz = 1.0e6;
+    record.ofdm.bandwidth_hz = 1.0e6;
+    record.rf.center_frequency_hz = 2.4e9;
+    record.rf.duplex_mode = "tdd";
+    return record;
+}
+
+void test_manager_lifecycle(TestContext& test, const std::filesystem::path& root) {
+    const auto bs_yaml = root / "BS.yaml";
+    const auto ue_yaml = root / "UE.yaml";
+    write_snapshot(bs_yaml, "offline_recorder:\n  enable: true\n");
+    write_snapshot(ue_yaml, "offline_recorder:\n  enable: true\n");
+
+    RecorderConfig config;
+    config.enable = true;
+    config.output_dir = root;
+    config.dataset_id = "unit_dataset";
+    config.node_id = "bs0";
+    config.profile = CaptureProfile::MetadataOnly;
+    config.queue_capacity_frames = 2;
+    config.start_frame = 2;
+    config.frame_stride = 2;
+    config.max_frames = 1;
+    config.yaml_snapshots = {bs_yaml, ue_yaml};
+
+    RecorderSessionInfo info;
+    info.application = "BS";
+    info.radio_backend = "sim";
+    info.sample_rate_hz = 1.0e6;
+
+    RecorderManager manager(config, info);
+    manager.start();
+    test.check(manager.accepting(), "started recorder accepts frames");
+    test.check(!manager.reserve(1).has_value(), "start_frame filters earlier source frame");
+    const auto local = manager.reserve(2);
+    test.check(local.has_value() && *local == 0, "first selected frame gets local index zero");
+    test.check(!manager.reserve(4).has_value(), "max_frames filters later eligible frame");
+    test.check(manager.submit(make_metadata_record(*local)), "selected frame submits");
+    manager.stop();
+    manager.stop();
+
+    const auto session = root / "unit_dataset";
+    test.check(
+        std::filesystem::is_regular_file(session / "dataset.json"),
+        "session manifest exists");
+    test.check(
+        std::filesystem::is_regular_file(session / "recorder_stats.json"),
+        "final statistics exist");
+    test.check(
+        std::filesystem::is_regular_file(session / "index.jsonl"),
+        "index stream exists");
+    test.check(
+        std::filesystem::is_regular_file(session / "events.jsonl"),
+        "event stream exists");
+    test.check(
+        std::filesystem::is_regular_file(
+            session /
+            "nodes/bs0/roles/bs_downlink_tx/frames/frame000000000/metadata.json"),
+        "frame transaction committed");
+    test.check(
+        read_text(session / "dataset.json").find("\"status\": \"complete\"") !=
+            std::string::npos,
+        "clean stop marks session complete");
+    test.check(
+        read_text(session / "recorder_stats.json").find("\"frames_committed\": 1") !=
+            std::string::npos,
+        "statistics report committed frame");
+
+    RecorderManager collision(config, info);
+    test.expect_throw([&] { collision.start(); }, "existing session must not be overwritten");
+
+    config.dataset_id = "abandoned_selection";
+    config.start_frame = 0;
+    config.frame_stride = 1;
+    RecorderManager abandoned(config, info);
+    abandoned.start();
+    test.check(
+        abandoned.reserve(0).has_value(),
+        "abandoned-selection fixture reserves one frame");
+    abandoned.stop();
+    test.check(
+        read_text(root / "abandoned_selection/dataset.json").find(
+            "\"status\": \"complete_with_drops\"") != std::string::npos,
+        "selected but unsubmitted frame marks session complete_with_drops");
+    test.check(
+        read_text(root / "abandoned_selection/recorder_stats.json").find(
+            "\"frames_not_submitted\": 1") != std::string::npos,
+        "statistics expose selected frames that never reached the writer");
+}
+
+}  // namespace
+
+int main() {
+    try {
+        TemporaryDirectory temporary;
+        TestContext test;
+        test_config(test);
+        test_queue(test);
+        test_manager_lifecycle(test, temporary.path());
+        return test.result();
+    } catch (const std::exception& error) {
+        std::cerr << "OfflineRecorderTests fatal error: " << error.what() << '\n';
+        return 2;
+    }
+}

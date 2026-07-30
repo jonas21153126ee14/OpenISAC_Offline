@@ -1,0 +1,1150 @@
+#include "offline/RecorderManager.hpp"
+
+#include "offline/BinaryWriter.hpp"
+#include "offline/NpyWriter.hpp"
+
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <cmath>
+#include <cstring>
+#include <fstream>
+#include <iomanip>
+#include <limits>
+#include <sstream>
+#include <stdexcept>
+#include <system_error>
+
+namespace openisac::offline {
+namespace {
+
+constexpr const char* kDatasetSchema = "openisac-offline-dataset";
+constexpr const char* kDatasetVersion = "1.0";
+constexpr const char* kFrameSchema = "openisac-offline-frame";
+constexpr const char* kFrameVersion = "1.0";
+constexpr const char* kRecorderVersion = "1.0.0";
+
+std::string json_escape(const std::string& value) {
+    std::ostringstream out;
+    for (const unsigned char ch : value) {
+        switch (ch) {
+        case '"':
+            out << "\\\"";
+            break;
+        case '\\':
+            out << "\\\\";
+            break;
+        case '\b':
+            out << "\\b";
+            break;
+        case '\f':
+            out << "\\f";
+            break;
+        case '\n':
+            out << "\\n";
+            break;
+        case '\r':
+            out << "\\r";
+            break;
+        case '\t':
+            out << "\\t";
+            break;
+        default:
+            if (ch < 0x20U) {
+                out << "\\u" << std::hex << std::setw(4) << std::setfill('0')
+                    << static_cast<unsigned int>(ch) << std::dec;
+            } else {
+                out << static_cast<char>(ch);
+            }
+        }
+    }
+    return out.str();
+}
+
+std::string json_quote(const std::string& value) {
+    return "\"" + json_escape(value) + "\"";
+}
+
+template <typename T>
+std::string optional_integer_json(const std::optional<T>& value) {
+    return value.has_value() ? std::to_string(*value) : "null";
+}
+
+std::string optional_bool_json(const std::optional<bool>& value) {
+    if (!value.has_value()) return "null";
+    return *value ? "true" : "false";
+}
+
+std::string finite_number(double value) {
+    if (!std::isfinite(value)) return "null";
+    std::ostringstream out;
+    out << std::setprecision(17) << value;
+    return out.str();
+}
+
+std::string utc_now() {
+    const auto now = std::chrono::system_clock::now();
+    const auto seconds = std::chrono::time_point_cast<std::chrono::seconds>(now);
+    const auto micros =
+        std::chrono::duration_cast<std::chrono::microseconds>(now - seconds).count();
+    const std::time_t time = std::chrono::system_clock::to_time_t(now);
+    std::tm tm{};
+#if defined(_WIN32)
+    gmtime_s(&tm, &time);
+#else
+    gmtime_r(&time, &tm);
+#endif
+    std::ostringstream out;
+    out << std::put_time(&tm, "%Y-%m-%dT%H:%M:%S")
+        << '.' << std::setw(6) << std::setfill('0') << micros << 'Z';
+    return out.str();
+}
+
+std::vector<std::uint8_t> read_file(const std::filesystem::path& path) {
+    std::ifstream in(path, std::ios::binary);
+    if (!in.is_open()) {
+        throw std::runtime_error("failed to open recorder snapshot: " + path.string());
+    }
+    in.seekg(0, std::ios::end);
+    const auto end = in.tellg();
+    if (end < 0) {
+        throw std::runtime_error("failed to size recorder snapshot: " + path.string());
+    }
+    std::vector<std::uint8_t> bytes(static_cast<std::size_t>(end));
+    in.seekg(0, std::ios::beg);
+    if (!bytes.empty()) {
+        in.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+        if (!in) {
+            throw std::runtime_error("failed to read recorder snapshot: " + path.string());
+        }
+    }
+    return bytes;
+}
+
+void write_raw_file(
+    const std::filesystem::path& path,
+    const std::uint8_t* bytes,
+    std::size_t size,
+    bool overwrite = false)
+{
+    if (!overwrite && std::filesystem::exists(path)) {
+        throw std::runtime_error("refusing to overwrite recorder file: " + path.string());
+    }
+    std::ofstream out(path, std::ios::binary | std::ios::trunc);
+    if (!out.is_open()) {
+        throw std::runtime_error("failed to create recorder file: " + path.string());
+    }
+    if (size != 0) {
+        out.write(reinterpret_cast<const char*>(bytes), static_cast<std::streamsize>(size));
+    }
+    out.flush();
+    if (!out) {
+        throw std::runtime_error("failed to write recorder file: " + path.string());
+    }
+}
+
+void write_text_file(
+    const std::filesystem::path& path,
+    const std::string& text,
+    bool overwrite = false)
+{
+    write_raw_file(
+        path,
+        reinterpret_cast<const std::uint8_t*>(text.data()),
+        text.size(),
+        overwrite);
+}
+
+void replace_text_file_atomic(const std::filesystem::path& path, const std::string& text) {
+    const std::filesystem::path temporary = path.string() + ".tmp";
+    std::error_code error;
+    std::filesystem::remove(temporary, error);
+    write_text_file(temporary, text);
+    std::filesystem::remove(path, error);
+    error.clear();
+    std::filesystem::rename(temporary, path, error);
+    if (error) {
+        throw std::runtime_error(
+            "failed to atomically replace recorder file " + path.string() + ": " +
+            error.message());
+    }
+}
+
+void append_jsonl(const std::filesystem::path& path, const std::string& row) {
+    std::ofstream out(path, std::ios::binary | std::ios::app);
+    if (!out.is_open()) {
+        throw std::runtime_error("failed to append recorder stream: " + path.string());
+    }
+    out << row << '\n';
+    out.flush();
+    if (!out) {
+        throw std::runtime_error("failed to flush recorder stream: " + path.string());
+    }
+}
+
+std::uint32_t rotate_right(std::uint32_t value, unsigned int count) {
+    return (value >> count) | (value << (32U - count));
+}
+
+std::string sha256(const std::vector<std::uint8_t>& input) {
+    static constexpr std::array<std::uint32_t, 64> constants{{
+        0x428a2f98U, 0x71374491U, 0xb5c0fbcfU, 0xe9b5dba5U,
+        0x3956c25bU, 0x59f111f1U, 0x923f82a4U, 0xab1c5ed5U,
+        0xd807aa98U, 0x12835b01U, 0x243185beU, 0x550c7dc3U,
+        0x72be5d74U, 0x80deb1feU, 0x9bdc06a7U, 0xc19bf174U,
+        0xe49b69c1U, 0xefbe4786U, 0x0fc19dc6U, 0x240ca1ccU,
+        0x2de92c6fU, 0x4a7484aaU, 0x5cb0a9dcU, 0x76f988daU,
+        0x983e5152U, 0xa831c66dU, 0xb00327c8U, 0xbf597fc7U,
+        0xc6e00bf3U, 0xd5a79147U, 0x06ca6351U, 0x14292967U,
+        0x27b70a85U, 0x2e1b2138U, 0x4d2c6dfcU, 0x53380d13U,
+        0x650a7354U, 0x766a0abbU, 0x81c2c92eU, 0x92722c85U,
+        0xa2bfe8a1U, 0xa81a664bU, 0xc24b8b70U, 0xc76c51a3U,
+        0xd192e819U, 0xd6990624U, 0xf40e3585U, 0x106aa070U,
+        0x19a4c116U, 0x1e376c08U, 0x2748774cU, 0x34b0bcb5U,
+        0x391c0cb3U, 0x4ed8aa4aU, 0x5b9cca4fU, 0x682e6ff3U,
+        0x748f82eeU, 0x78a5636fU, 0x84c87814U, 0x8cc70208U,
+        0x90befffaU, 0xa4506cebU, 0xbef9a3f7U, 0xc67178f2U,
+    }};
+    std::array<std::uint32_t, 8> hash{{
+        0x6a09e667U, 0xbb67ae85U, 0x3c6ef372U, 0xa54ff53aU,
+        0x510e527fU, 0x9b05688cU, 0x1f83d9abU, 0x5be0cd19U,
+    }};
+
+    std::vector<std::uint8_t> padded = input;
+    const std::uint64_t bit_count = static_cast<std::uint64_t>(input.size()) * 8U;
+    padded.push_back(0x80U);
+    while ((padded.size() % 64U) != 56U) padded.push_back(0U);
+    for (int shift = 56; shift >= 0; shift -= 8) {
+        padded.push_back(static_cast<std::uint8_t>((bit_count >> shift) & 0xffU));
+    }
+
+    for (std::size_t block = 0; block < padded.size(); block += 64U) {
+        std::array<std::uint32_t, 64> words{};
+        for (std::size_t i = 0; i < 16U; ++i) {
+            const std::size_t offset = block + i * 4U;
+            words[i] =
+                (static_cast<std::uint32_t>(padded[offset]) << 24U) |
+                (static_cast<std::uint32_t>(padded[offset + 1U]) << 16U) |
+                (static_cast<std::uint32_t>(padded[offset + 2U]) << 8U) |
+                static_cast<std::uint32_t>(padded[offset + 3U]);
+        }
+        for (std::size_t i = 16U; i < words.size(); ++i) {
+            const std::uint32_t s0 =
+                rotate_right(words[i - 15U], 7U) ^
+                rotate_right(words[i - 15U], 18U) ^
+                (words[i - 15U] >> 3U);
+            const std::uint32_t s1 =
+                rotate_right(words[i - 2U], 17U) ^
+                rotate_right(words[i - 2U], 19U) ^
+                (words[i - 2U] >> 10U);
+            words[i] = words[i - 16U] + s0 + words[i - 7U] + s1;
+        }
+
+        std::uint32_t a = hash[0];
+        std::uint32_t b = hash[1];
+        std::uint32_t c = hash[2];
+        std::uint32_t d = hash[3];
+        std::uint32_t e = hash[4];
+        std::uint32_t f = hash[5];
+        std::uint32_t g = hash[6];
+        std::uint32_t h = hash[7];
+        for (std::size_t i = 0; i < words.size(); ++i) {
+            const std::uint32_t sum1 =
+                rotate_right(e, 6U) ^ rotate_right(e, 11U) ^ rotate_right(e, 25U);
+            const std::uint32_t choose = (e & f) ^ ((~e) & g);
+            const std::uint32_t temporary1 = h + sum1 + choose + constants[i] + words[i];
+            const std::uint32_t sum0 =
+                rotate_right(a, 2U) ^ rotate_right(a, 13U) ^ rotate_right(a, 22U);
+            const std::uint32_t majority = (a & b) ^ (a & c) ^ (b & c);
+            const std::uint32_t temporary2 = sum0 + majority;
+            h = g;
+            g = f;
+            f = e;
+            e = d + temporary1;
+            d = c;
+            c = b;
+            b = a;
+            a = temporary1 + temporary2;
+        }
+        hash[0] += a;
+        hash[1] += b;
+        hash[2] += c;
+        hash[3] += d;
+        hash[4] += e;
+        hash[5] += f;
+        hash[6] += g;
+        hash[7] += h;
+    }
+
+    std::ostringstream out;
+    out << std::hex << std::setfill('0');
+    for (const std::uint32_t value : hash) {
+        out << std::setw(8) << value;
+    }
+    return out.str();
+}
+
+std::string frame_name(std::uint64_t local_capture_index) {
+    std::ostringstream out;
+    out << "frame" << std::setw(9) << std::setfill('0') << local_capture_index;
+    return out.str();
+}
+
+std::uint64_t directory_bytes(const std::filesystem::path& root) {
+    std::uint64_t total = 0;
+    for (const auto& entry : std::filesystem::recursive_directory_iterator(root)) {
+        if (entry.is_regular_file()) {
+            total += static_cast<std::uint64_t>(entry.file_size());
+        }
+    }
+    return total;
+}
+
+std::vector<std::uint8_t> transpose_u8_grid(
+    const std::vector<std::uint8_t>& symbol_major,
+    std::size_t num_symbols,
+    std::size_t fft_size)
+{
+    if (symbol_major.size() != num_symbols * fft_size) {
+        throw std::invalid_argument("resource grid size does not match OFDM dimensions");
+    }
+    std::vector<std::uint8_t> canonical(symbol_major.size());
+    for (std::size_t symbol = 0; symbol < num_symbols; ++symbol) {
+        for (std::size_t subcarrier = 0; subcarrier < fft_size; ++subcarrier) {
+            canonical[subcarrier * num_symbols + symbol] =
+                symbol_major[symbol * fft_size + subcarrier];
+        }
+    }
+    return canonical;
+}
+
+std::string link_direction(CaptureRole role) {
+    switch (role) {
+    case CaptureRole::BsDownlinkTx:
+    case CaptureRole::UeDownlinkRx:
+        return "downlink";
+    }
+    return "derived";
+}
+
+std::string compiler_string() {
+#if defined(__clang__)
+    return std::string("Clang ") + __clang_version__;
+#elif defined(__GNUC__)
+    return std::string("GNU ") + __VERSION__;
+#elif defined(_MSC_VER)
+    return std::string("MSVC ") + std::to_string(_MSC_VER);
+#else
+    return "unknown";
+#endif
+}
+
+}  // namespace
+
+std::int64_t recorder_host_time_ns() noexcept {
+    return std::chrono::duration_cast<std::chrono::nanoseconds>(
+        std::chrono::system_clock::now().time_since_epoch()).count();
+}
+
+RecorderManager::RecorderManager(RecorderConfig config, RecorderSessionInfo session_info)
+    : config_(std::move(config)),
+      session_info_(std::move(session_info)),
+      session_root_(config_.output_dir / config_.dataset_id),
+      records_(std::max<std::size_t>(1, config_.queue_capacity_frames)),
+      events_(std::max<std::size_t>(64, config_.queue_capacity_frames * 4U))
+{
+    validate_recorder_config(config_);
+    if (session_info_.compiler == "unknown") {
+        session_info_.compiler = compiler_string();
+    }
+}
+
+RecorderManager::~RecorderManager() {
+    stop();
+}
+
+void RecorderManager::start() {
+    if (!config_.enable) return;
+    bool expected = false;
+    if (!started_.compare_exchange_strong(expected, true, std::memory_order_acq_rel)) {
+        return;
+    }
+
+    try {
+        snapshots_.clear();
+        for (const auto& source : config_.yaml_snapshots) {
+            if (!std::filesystem::is_regular_file(source)) {
+                throw std::runtime_error(
+                    "offline recorder YAML snapshot is not a regular file: " + source.string());
+            }
+            Snapshot snapshot;
+            snapshot.name = source.filename().string();
+            if (snapshot.name.empty()) {
+                throw std::runtime_error(
+                    "offline recorder YAML snapshot has no filename: " + source.string());
+            }
+            const auto duplicate = std::find_if(
+                snapshots_.begin(), snapshots_.end(), [&](const Snapshot& existing) {
+                    return existing.name == snapshot.name;
+                });
+            if (duplicate != snapshots_.end()) {
+                throw std::runtime_error(
+                    "duplicate offline recorder YAML snapshot filename: " + snapshot.name);
+            }
+            snapshot.bytes = read_file(source);
+            snapshot.sha256 = sha256(snapshot.bytes);
+            snapshots_.push_back(std::move(snapshot));
+        }
+
+        std::filesystem::create_directories(config_.output_dir);
+        if (!std::filesystem::create_directory(session_root_)) {
+            throw std::runtime_error(
+                "offline recorder session already exists; refusing to overwrite: " +
+                session_root_.string());
+        }
+        created_utc_ = utc_now();
+        write_session_start();
+        stop_requested_.store(false, std::memory_order_release);
+        writer_failed_.store(false, std::memory_order_release);
+        accepting_.store(true, std::memory_order_release);
+        writer_thread_ = std::thread(&RecorderManager::writer_loop, this);
+    } catch (...) {
+        accepting_.store(false, std::memory_order_release);
+        started_.store(false, std::memory_order_release);
+        throw;
+    }
+}
+
+void RecorderManager::stop() noexcept {
+    if (!config_.enable || !started_.load(std::memory_order_acquire)) return;
+    accepting_.store(false, std::memory_order_release);
+    stop_requested_.store(true, std::memory_order_release);
+    wake_.notify_one();
+    if (writer_thread_.joinable()) {
+        writer_thread_.join();
+    }
+    try {
+        write_event(RecorderEvent{
+            "recording_stopped",
+            "",
+            std::nullopt,
+            std::nullopt,
+            0,
+            recorder_host_time_ns(),
+        });
+        write_session_final(writer_failed_.load(std::memory_order_acquire));
+    } catch (...) {
+        writer_failed_.store(true, std::memory_order_release);
+    }
+    started_.store(false, std::memory_order_release);
+}
+
+bool RecorderManager::enabled() const noexcept {
+    return config_.enable;
+}
+
+bool RecorderManager::accepting() const noexcept {
+    return accepting_.load(std::memory_order_acquire);
+}
+
+std::optional<std::uint64_t> RecorderManager::reserve(
+    std::uint64_t source_frame_index) noexcept
+{
+    if (!accepting()) return std::nullopt;
+    frames_considered_.fetch_add(1, std::memory_order_relaxed);
+    if (source_frame_index < config_.start_frame ||
+        ((source_frame_index - config_.start_frame) % config_.frame_stride) != 0U) {
+        frames_rejected_filter_.fetch_add(1, std::memory_order_relaxed);
+        return std::nullopt;
+    }
+
+    std::uint64_t selected = frames_selected_.load(std::memory_order_relaxed);
+    while (true) {
+        if (config_.max_frames != 0 && selected >= config_.max_frames) {
+            frames_rejected_filter_.fetch_add(1, std::memory_order_relaxed);
+            return std::nullopt;
+        }
+        if (frames_selected_.compare_exchange_weak(
+                selected, selected + 1U, std::memory_order_acq_rel, std::memory_order_relaxed)) {
+            return selected;
+        }
+    }
+}
+
+bool RecorderManager::submit(CaptureRecord&& record) noexcept {
+    if (!accepting()) return false;
+    const std::uint64_t local_capture_index = record.identity.local_capture_index;
+    const std::uint64_t air_frame_seq = record.identity.air_frame_seq.value_or(0);
+    const bool has_air_frame_seq = record.identity.air_frame_seq.has_value();
+    const std::uint64_t generation = record.identity.generation;
+    if (!records_.try_push(std::move(record))) {
+        frames_dropped_queue_full_.fetch_add(1, std::memory_order_relaxed);
+        RecorderEvent event;
+        event.event = "recorder_queue_drop";
+        event.detail = "capture record queue full";
+        event.local_capture_index = local_capture_index;
+        if (has_air_frame_seq) event.air_frame_seq = air_frame_seq;
+        event.generation = generation;
+        event.host_time_ns = recorder_host_time_ns();
+        emit_event(std::move(event));
+        if (config_.drop_policy == DropPolicy::StopRecording) {
+            accepting_.store(false, std::memory_order_release);
+        }
+        return false;
+    }
+    frames_accepted_.fetch_add(1, std::memory_order_relaxed);
+    note_queue_depth(static_cast<std::uint64_t>(records_.size()));
+    wake_.notify_one();
+    return true;
+}
+
+bool RecorderManager::emit_event(RecorderEvent&& event) noexcept {
+    if (!started_.load(std::memory_order_acquire)) return false;
+    if (event.host_time_ns == 0) event.host_time_ns = recorder_host_time_ns();
+    if (!events_.try_push(std::move(event))) {
+        events_dropped_queue_full_.fetch_add(1, std::memory_order_relaxed);
+        return false;
+    }
+    wake_.notify_one();
+    return true;
+}
+
+const RecorderConfig& RecorderManager::config() const noexcept {
+    return config_;
+}
+
+const std::filesystem::path& RecorderManager::session_root() const noexcept {
+    return session_root_;
+}
+
+RecorderStats RecorderManager::stats() const noexcept {
+    RecorderStats result;
+    result.frames_considered = frames_considered_.load(std::memory_order_relaxed);
+    result.frames_selected = frames_selected_.load(std::memory_order_relaxed);
+    result.frames_accepted = frames_accepted_.load(std::memory_order_relaxed);
+    result.frames_not_submitted =
+        result.frames_selected > result.frames_accepted
+            ? result.frames_selected - result.frames_accepted
+            : 0;
+    result.frames_committed = frames_committed_.load(std::memory_order_relaxed);
+    result.frames_dropped_queue_full =
+        frames_dropped_queue_full_.load(std::memory_order_relaxed);
+    result.frames_rejected_filter = frames_rejected_filter_.load(std::memory_order_relaxed);
+    result.writer_failures = writer_failures_.load(std::memory_order_relaxed);
+    result.events_dropped_queue_full =
+        events_dropped_queue_full_.load(std::memory_order_relaxed);
+    result.bytes_written = bytes_written_.load(std::memory_order_relaxed);
+    result.max_queue_depth = max_queue_depth_.load(std::memory_order_relaxed);
+    const std::uint64_t committed = result.frames_committed;
+    const std::uint64_t total_ns = total_write_latency_ns_.load(std::memory_order_relaxed);
+    result.average_write_latency_ms =
+        committed == 0 ? 0.0 : static_cast<double>(total_ns) / committed / 1.0e6;
+    result.maximum_write_latency_ms =
+        static_cast<double>(maximum_write_latency_ns_.load(std::memory_order_relaxed)) / 1.0e6;
+    return result;
+}
+
+void RecorderManager::note_queue_depth(std::uint64_t depth) noexcept {
+    std::uint64_t maximum = max_queue_depth_.load(std::memory_order_relaxed);
+    while (maximum < depth &&
+           !max_queue_depth_.compare_exchange_weak(
+               maximum, depth, std::memory_order_relaxed, std::memory_order_relaxed)) {
+    }
+}
+
+void RecorderManager::writer_loop() noexcept {
+    while (true) {
+        bool did_work = false;
+        RecorderEvent event;
+        while (events_.try_pop(event)) {
+            did_work = true;
+            try {
+                write_event(event);
+            } catch (...) {
+                writer_failures_.fetch_add(1, std::memory_order_relaxed);
+                writer_failed_.store(true, std::memory_order_release);
+                accepting_.store(false, std::memory_order_release);
+            }
+        }
+
+        CaptureRecord record;
+        while (records_.try_pop(record)) {
+            did_work = true;
+            const auto started = std::chrono::steady_clock::now();
+            try {
+                write_record(record);
+                frames_committed_.fetch_add(1, std::memory_order_relaxed);
+            } catch (const std::exception& error) {
+                writer_failures_.fetch_add(1, std::memory_order_relaxed);
+                writer_failed_.store(true, std::memory_order_release);
+                accepting_.store(false, std::memory_order_release);
+                try {
+                    write_event(RecorderEvent{
+                        "writer_error",
+                        error.what(),
+                        record.identity.local_capture_index,
+                        record.identity.air_frame_seq,
+                        record.identity.generation,
+                        recorder_host_time_ns(),
+                    });
+                } catch (...) {
+                }
+            }
+            const auto elapsed = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                std::chrono::steady_clock::now() - started);
+            const auto latency = static_cast<std::uint64_t>(elapsed.count());
+            total_write_latency_ns_.fetch_add(latency, std::memory_order_relaxed);
+            std::uint64_t maximum =
+                maximum_write_latency_ns_.load(std::memory_order_relaxed);
+            while (maximum < latency &&
+                   !maximum_write_latency_ns_.compare_exchange_weak(
+                       maximum, latency, std::memory_order_relaxed, std::memory_order_relaxed)) {
+            }
+        }
+
+        if (stop_requested_.load(std::memory_order_acquire) &&
+            records_.empty() && events_.empty()) {
+            break;
+        }
+        if (!did_work) {
+            std::unique_lock<std::mutex> lock(wake_mutex_);
+            wake_.wait_for(lock, std::chrono::milliseconds(10));
+        }
+    }
+}
+
+void RecorderManager::write_session_start() {
+    const std::filesystem::path configs_dir = session_root_ / "configs";
+    const std::filesystem::path node_dir = session_root_ / "nodes" / config_.node_id;
+    std::filesystem::create_directories(configs_dir);
+    std::filesystem::create_directories(node_dir);
+    for (const Snapshot& snapshot : snapshots_) {
+        write_raw_file(
+            configs_dir / snapshot.name,
+            snapshot.bytes.data(),
+            snapshot.bytes.size());
+    }
+
+    std::ostringstream manifest;
+    manifest << "{\n"
+             << "  \"schema\": " << json_quote(kDatasetSchema) << ",\n"
+             << "  \"version\": " << json_quote(kDatasetVersion) << ",\n"
+             << "  \"dataset_id\": " << json_quote(config_.dataset_id) << ",\n"
+             << "  \"created_utc\": " << json_quote(created_utc_) << ",\n"
+             << "  \"status\": \"recording\",\n"
+             << "  \"endianness\": \"little\",\n"
+             << "  \"complex_layout\": \"interleaved_iq\",\n"
+             << "  \"grid_axis_order\": [\"subcarrier\", \"ofdm_symbol\"],\n"
+             << "  \"git_commit\": " << json_quote(session_info_.git_commit) << ",\n"
+             << "  \"git_dirty\": " << optional_bool_json(session_info_.git_dirty) << ",\n"
+             << "  \"build_type\": " << json_quote(session_info_.build_type) << ",\n"
+             << "  \"compiler\": " << json_quote(session_info_.compiler) << ",\n"
+             << "  \"recorder_version\": " << json_quote(kRecorderVersion) << ",\n"
+             << "  \"profile\": " << json_quote(to_string(config_.profile)) << ",\n"
+             << "  \"drop_policy\": " << json_quote(to_string(config_.drop_policy)) << ",\n"
+             << "  \"nodes\": [" << json_quote(config_.node_id) << "]\n"
+             << "}\n";
+    write_text_file(session_root_ / "dataset.json", manifest.str());
+    write_text_file(session_root_ / "index.jsonl", "");
+    write_text_file(session_root_ / "events.jsonl", "");
+
+    auto snapshot_json = [&](const char* name) {
+        const auto it = std::find_if(
+            snapshots_.begin(), snapshots_.end(), [&](const Snapshot& snapshot) {
+                return snapshot.name == name;
+            });
+        if (it == snapshots_.end()) return std::string("null");
+        return std::string("{\"path\": ") +
+               json_quote(std::string("../../configs/") + it->name) +
+               ", \"sha256\": " + json_quote(it->sha256) + "}";
+    };
+    std::ostringstream node;
+    node << "{\n"
+         << "  \"node_id\": " << json_quote(config_.node_id) << ",\n"
+         << "  \"application\": " << json_quote(session_info_.application) << ",\n"
+         << "  \"radio_backend\": " << json_quote(session_info_.radio_backend) << ",\n"
+         << "  \"device_args_redacted\": " << json_quote(session_info_.device_args_redacted) << ",\n"
+         << "  \"clock_source\": " << json_quote(session_info_.clock_source) << ",\n"
+         << "  \"time_source\": " << json_quote(session_info_.time_source) << ",\n"
+         << "  \"sample_rate_hz\": " << finite_number(session_info_.sample_rate_hz) << ",\n"
+         << "  \"config_snapshots\": {\n"
+         << "    \"BS.yaml\": " << snapshot_json("BS.yaml") << ",\n"
+         << "    \"UE.yaml\": " << snapshot_json("UE.yaml") << "\n"
+         << "  }\n"
+         << "}\n";
+    write_text_file(node_dir / "node.json", node.str());
+    write_event(RecorderEvent{
+        "recording_started",
+        "",
+        std::nullopt,
+        std::nullopt,
+        0,
+        recorder_host_time_ns(),
+    });
+}
+
+void RecorderManager::write_session_final(bool failed) {
+    const RecorderStats current = stats();
+    const bool has_drops =
+        current.frames_not_submitted != 0 ||
+        current.frames_dropped_queue_full != 0 ||
+        current.events_dropped_queue_full != 0;
+    const char* status = failed
+        ? "failed"
+        : (has_drops ? "complete_with_drops" : "complete");
+
+    std::ostringstream manifest;
+    manifest << "{\n"
+             << "  \"schema\": " << json_quote(kDatasetSchema) << ",\n"
+             << "  \"version\": " << json_quote(kDatasetVersion) << ",\n"
+             << "  \"dataset_id\": " << json_quote(config_.dataset_id) << ",\n"
+             << "  \"created_utc\": " << json_quote(created_utc_) << ",\n"
+             << "  \"status\": " << json_quote(status) << ",\n"
+             << "  \"endianness\": \"little\",\n"
+             << "  \"complex_layout\": \"interleaved_iq\",\n"
+             << "  \"grid_axis_order\": [\"subcarrier\", \"ofdm_symbol\"],\n"
+             << "  \"git_commit\": " << json_quote(session_info_.git_commit) << ",\n"
+             << "  \"git_dirty\": " << optional_bool_json(session_info_.git_dirty) << ",\n"
+             << "  \"build_type\": " << json_quote(session_info_.build_type) << ",\n"
+             << "  \"compiler\": " << json_quote(session_info_.compiler) << ",\n"
+             << "  \"recorder_version\": " << json_quote(kRecorderVersion) << ",\n"
+             << "  \"profile\": " << json_quote(to_string(config_.profile)) << ",\n"
+             << "  \"drop_policy\": " << json_quote(to_string(config_.drop_policy)) << ",\n"
+             << "  \"nodes\": [" << json_quote(config_.node_id) << "]\n"
+             << "}\n";
+    replace_text_file_atomic(session_root_ / "dataset.json", manifest.str());
+
+    std::ostringstream stats_json;
+    stats_json << "{\n"
+               << "  \"frames_considered\": " << current.frames_considered << ",\n"
+               << "  \"frames_selected\": " << current.frames_selected << ",\n"
+               << "  \"frames_accepted\": " << current.frames_accepted << ",\n"
+               << "  \"frames_not_submitted\": "
+               << current.frames_not_submitted << ",\n"
+               << "  \"frames_committed\": " << current.frames_committed << ",\n"
+               << "  \"frames_dropped_queue_full\": "
+               << current.frames_dropped_queue_full << ",\n"
+               << "  \"frames_rejected_filter\": " << current.frames_rejected_filter << ",\n"
+               << "  \"writer_failures\": " << current.writer_failures << ",\n"
+               << "  \"events_dropped_queue_full\": "
+               << current.events_dropped_queue_full << ",\n"
+               << "  \"bytes_written\": " << current.bytes_written << ",\n"
+               << "  \"max_queue_depth\": " << current.max_queue_depth << ",\n"
+               << "  \"average_write_latency_ms\": "
+               << finite_number(current.average_write_latency_ms) << ",\n"
+               << "  \"maximum_write_latency_ms\": "
+               << finite_number(current.maximum_write_latency_ms) << "\n"
+               << "}\n";
+    replace_text_file_atomic(session_root_ / "recorder_stats.json", stats_json.str());
+}
+
+void RecorderManager::write_event(const RecorderEvent& event) {
+    std::ostringstream row;
+    row << "{\"event\": " << json_quote(event.event)
+        << ", \"node_id\": " << json_quote(config_.node_id)
+        << ", \"detail\": " << json_quote(event.detail)
+        << ", \"local_capture_index\": " << optional_integer_json(event.local_capture_index)
+        << ", \"air_frame_seq\": " << optional_integer_json(event.air_frame_seq)
+        << ", \"generation\": " << event.generation
+        << ", \"host_time_ns\": " << event.host_time_ns << "}";
+    append_jsonl(session_root_ / "events.jsonl", row.str());
+}
+
+void RecorderManager::write_record(CaptureRecord& record) {
+    if (record.ofdm.fft_size == 0 || record.ofdm.num_symbols == 0) {
+        throw std::invalid_argument("capture record has invalid OFDM dimensions");
+    }
+    const std::uint64_t writer_sequence =
+        writer_sequence_.fetch_add(1, std::memory_order_relaxed);
+    const std::string final_name = frame_name(record.identity.local_capture_index);
+    std::ostringstream partial_suffix;
+    partial_suffix << final_name << ".partial.writer"
+                   << std::setw(9) << std::setfill('0') << writer_sequence;
+    const std::filesystem::path frames_dir =
+        session_root_ / "nodes" / config_.node_id / "roles" /
+        to_string(record.role) / "frames";
+    const std::filesystem::path partial_dir = frames_dir / partial_suffix.str();
+    const std::filesystem::path final_dir = frames_dir / final_name;
+    std::filesystem::create_directories(frames_dir);
+    if (std::filesystem::exists(final_dir) || std::filesystem::exists(partial_dir)) {
+        throw std::runtime_error(
+            "offline recorder frame transaction collision: " + final_dir.string());
+    }
+    std::filesystem::create_directory(partial_dir);
+
+    std::vector<std::string> artifact_json;
+    std::vector<std::string> artifact_names;
+    auto add_artifact = [&](const std::string& name, const std::string& json) {
+        artifact_names.push_back(name);
+        artifact_json.push_back(json_quote(name) + ": " + json);
+    };
+    const auto one_dimensional = [](const char* path, const char* dtype, std::size_t count) {
+        std::ostringstream json;
+        json << "{\"path\": " << json_quote(path)
+             << ", \"dtype\": " << json_quote(dtype)
+             << ", \"shape\": [" << count << "]}";
+        return json.str();
+    };
+    const std::size_t grid_count = record.ofdm.fft_size * record.ofdm.num_symbols;
+
+    if (!record.artifacts.raw_iq.empty()) {
+        const char* path = record.role == CaptureRole::BsDownlinkTx
+            ? "tx_raw_iq.bin" : "rx_raw_iq.bin";
+        const char* name = record.role == CaptureRole::BsDownlinkTx
+            ? "tx_raw_iq" : "rx_raw_iq";
+        BinaryWriter::write_complex64_iq_le(
+            partial_dir / path,
+            record.artifacts.raw_iq.data(),
+            record.artifacts.raw_iq.size());
+        std::ostringstream json;
+        json << "{\"path\": " << json_quote(path)
+             << ", \"dtype\": \"<f4-iq-interleaved\""
+             << ", \"shape\": [" << record.artifacts.raw_iq.size() * 2U << "]"
+             << ", \"sample_count\": " << record.artifacts.raw_iq.size()
+             << ", \"sample_rate_hz\": " << finite_number(record.ofdm.sample_rate_hz)
+             << ", \"contains_cp\": " << (record.contains_cp ? "true" : "false")
+             << ", \"contains_full_frame\": "
+             << (record.contains_full_frame ? "true" : "false")
+             << ", \"contains_full_duplex_period\": "
+             << (record.contains_full_duplex_period ? "true" : "false")
+             << ", \"digital_scale\": " << finite_number(record.digital_scale)
+             << ", \"stage\": "
+             << json_quote(record.role == CaptureRole::BsDownlinkTx ? "post_ifft_cp" : "aligned_rx")
+             << "}";
+        add_artifact(name, json.str());
+    }
+
+    auto write_grid = [&](const char* name,
+                          const char* path,
+                          const std::vector<std::complex<float>>& values,
+                          const char* stage) {
+        if (values.empty()) return;
+        if (values.size() != grid_count) {
+            throw std::invalid_argument(std::string(name) + " size does not match OFDM dimensions");
+        }
+        NpyWriter::write_complex64_grid_symbol_major(
+            partial_dir / path,
+            values.data(),
+            record.ofdm.num_symbols,
+            record.ofdm.fft_size);
+        std::ostringstream json;
+        json << "{\"path\": " << json_quote(path)
+             << ", \"dtype\": \"<c8\", \"shape\": ["
+             << record.ofdm.fft_size << ", " << record.ofdm.num_symbols
+             << "], \"axes\": [\"subcarrier\", \"ofdm_symbol\"]"
+             << ", \"fft_index_order\": \"native\", \"stage\": " << json_quote(stage) << "}";
+        add_artifact(name, json.str());
+    };
+    write_grid(
+        "tx_symbol_grid",
+        "tx_symbol_grid.npy",
+        record.artifacts.tx_symbol_grid,
+        "post_resource_mapping_pre_ifft");
+    write_grid(
+        "rx_symbol_grid",
+        "rx_symbol_grid.npy",
+        record.artifacts.rx_symbol_grid,
+        "post_fft_pre_equalizer");
+    write_grid(
+        "rx_equalized_grid",
+        "rx_equalized_grid.npy",
+        record.artifacts.rx_equalized_grid,
+        "post_equalizer");
+
+    if (!record.artifacts.tx_resource_type.empty()) {
+        const auto canonical = transpose_u8_grid(
+            record.artifacts.tx_resource_type,
+            record.ofdm.num_symbols,
+            record.ofdm.fft_size);
+        NpyWriter::write_uint8(
+            partial_dir / "tx_resource_type.npy",
+            canonical.data(),
+            canonical.size(),
+            {record.ofdm.fft_size, record.ofdm.num_symbols});
+        std::ostringstream json;
+        json << "{\"path\": \"tx_resource_type.npy\", \"dtype\": \"|u1\", \"shape\": ["
+             << record.ofdm.fft_size << ", " << record.ofdm.num_symbols
+             << "], \"axes\": [\"subcarrier\", \"ofdm_symbol\"], \"stage\": \"resource_map\"}";
+        add_artifact("tx_resource_type", json.str());
+    }
+
+    if (!record.artifacts.tx_payload.empty()) {
+        BinaryWriter::write_bytes(
+            partial_dir / "tx_payload.bin",
+            record.artifacts.tx_payload.data(),
+            record.artifacts.tx_payload.size());
+        add_artifact(
+            "tx_payload",
+            one_dimensional("tx_payload.bin", "|u1", record.artifacts.tx_payload.size()));
+    }
+    if (!record.artifacts.tx_information_bits.empty()) {
+        BinaryWriter::write_bits_u8(
+            partial_dir / "tx_bits.bin",
+            record.artifacts.tx_information_bits.data(),
+            record.artifacts.tx_information_bits.size());
+        add_artifact(
+            "tx_bits",
+            one_dimensional("tx_bits.bin", "|u1", record.artifacts.tx_information_bits.size()));
+    }
+    if (!record.artifacts.tx_coded_bits.empty()) {
+        BinaryWriter::write_bits_u8(
+            partial_dir / "tx_coded_bits.bin",
+            record.artifacts.tx_coded_bits.data(),
+            record.artifacts.tx_coded_bits.size());
+        add_artifact(
+            "tx_coded_bits",
+            one_dimensional(
+                "tx_coded_bits.bin", "|u1", record.artifacts.tx_coded_bits.size()));
+    }
+    if (!record.artifacts.tx_qpsk_indices.empty()) {
+        NpyWriter::write_uint8(
+            partial_dir / "tx_qpsk_indices.npy",
+            record.artifacts.tx_qpsk_indices.data(),
+            record.artifacts.tx_qpsk_indices.size(),
+            {record.artifacts.tx_qpsk_indices.size()});
+        add_artifact(
+            "tx_qpsk_indices",
+            one_dimensional(
+                "tx_qpsk_indices.npy", "|u1", record.artifacts.tx_qpsk_indices.size()));
+    }
+
+    if (!record.artifacts.channel_est.empty()) {
+        std::vector<std::size_t> shape;
+        std::string axes;
+        if (record.artifacts.channel_anchor_count > 1) {
+            if (record.artifacts.channel_est.size() !=
+                record.artifacts.channel_anchor_count * record.ofdm.fft_size) {
+                throw std::invalid_argument("channel anchor data size mismatch");
+            }
+            shape = {record.artifacts.channel_anchor_count, record.ofdm.fft_size};
+            axes = "[\"anchor\", \"subcarrier\"]";
+        } else {
+            if (record.artifacts.channel_est.size() != record.ofdm.fft_size) {
+                throw std::invalid_argument("channel estimate size mismatch");
+            }
+            shape = {record.ofdm.fft_size};
+            axes = "[\"subcarrier\"]";
+        }
+        NpyWriter::write_complex64(
+            partial_dir / "channel_est.npy",
+            record.artifacts.channel_est.data(),
+            record.artifacts.channel_est.size(),
+            shape);
+        std::ostringstream json;
+        json << "{\"path\": \"channel_est.npy\", \"dtype\": \"<c8\", \"shape\": [";
+        for (std::size_t i = 0; i < shape.size(); ++i) {
+            if (i != 0) json << ", ";
+            json << shape[i];
+        }
+        json << "], \"axes\": " << axes
+             << ", \"estimator\": " << json_quote(record.channel_estimator)
+             << ", \"stage\": " << json_quote(record.channel_stage)
+             << ", \"fft_index_order\": \"native\", \"calibration_applied\": "
+             << (record.channel_calibration_applied ? "true" : "false") << "}";
+        add_artifact("channel_est", json.str());
+    }
+    if (!record.artifacts.channel_anchor_symbols.empty()) {
+        NpyWriter::write_int32(
+            partial_dir / "channel_anchor_symbols.npy",
+            record.artifacts.channel_anchor_symbols.data(),
+            record.artifacts.channel_anchor_symbols.size(),
+            {record.artifacts.channel_anchor_symbols.size()});
+        add_artifact(
+            "channel_anchor_symbols",
+            one_dimensional(
+                "channel_anchor_symbols.npy",
+                "<i4",
+                record.artifacts.channel_anchor_symbols.size()));
+    }
+    if (!record.artifacts.llr.empty()) {
+        NpyWriter::write_float32(
+            partial_dir / "llr.npy",
+            record.artifacts.llr.data(),
+            record.artifacts.llr.size(),
+            {record.artifacts.llr.size()});
+        std::ostringstream json;
+        json << "{\"path\": \"llr.npy\", \"dtype\": \"<f4\", \"shape\": ["
+             << record.artifacts.llr.size()
+             << "], \"llr_convention\": \"positive_is_bit_0\""
+             << ", \"bit_order\": \"payload_resource_then_iq\""
+             << ", \"scale\": " << finite_number(record.llr_scale)
+             << ", \"noise_variance\": " << finite_number(record.llr_noise_variance)
+             << ", \"resource_order\": \"ofdm_symbol_then_subcarrier\"}";
+        add_artifact("llr", json.str());
+    }
+    if (!record.artifacts.llr_i16.empty()) {
+        NpyWriter::write_int16(
+            partial_dir / "llr_i16.npy",
+            record.artifacts.llr_i16.data(),
+            record.artifacts.llr_i16.size(),
+            {record.artifacts.llr_i16.size()});
+        std::ostringstream json;
+        json << "{\"path\": \"llr_i16.npy\", \"dtype\": \"<i2\", \"shape\": ["
+             << record.artifacts.llr_i16.size()
+             << "], \"llr_convention\": \"positive_is_bit_0\""
+             << ", \"bit_order\": \"payload_resource_then_iq\""
+             << ", \"scale\": " << finite_number(record.llr_scale)
+             << ", \"noise_variance\": " << finite_number(record.llr_noise_variance)
+             << ", \"resource_order\": \"ofdm_symbol_then_subcarrier\"}";
+        add_artifact("llr_i16", json.str());
+    }
+
+    const std::filesystem::path frame_config_dir = partial_dir / "config";
+    std::filesystem::create_directory(frame_config_dir);
+    auto snapshot_entry = [&](const char* name) {
+        const auto it = std::find_if(
+            snapshots_.begin(), snapshots_.end(), [&](const Snapshot& snapshot) {
+                return snapshot.name == name;
+            });
+        if (it == snapshots_.end()) {
+            return std::string("{\"path\": null, \"sha256\": null}");
+        }
+        const std::filesystem::path destination = frame_config_dir / it->name;
+        std::error_code error;
+        std::filesystem::create_hard_link(
+            session_root_ / "configs" / it->name,
+            destination,
+            error);
+        if (error) {
+            error.clear();
+            std::filesystem::copy_file(
+                session_root_ / "configs" / it->name,
+                destination,
+                std::filesystem::copy_options::none,
+                error);
+            if (error) {
+                throw std::runtime_error(
+                    "failed to copy config snapshot into frame: " + error.message());
+            }
+        }
+        return std::string("{\"path\": ") +
+               json_quote(std::string("config/") + it->name) +
+               ", \"sha256\": " + json_quote(it->sha256) + "}";
+    };
+    const std::string bs_snapshot = snapshot_entry("BS.yaml");
+    const std::string ue_snapshot = snapshot_entry("UE.yaml");
+
+    std::ostringstream metadata;
+    metadata << "{\n"
+             << "  \"schema\": " << json_quote(kFrameSchema) << ",\n"
+             << "  \"version\": " << json_quote(kFrameVersion) << ",\n"
+             << "  \"status\": \"complete\",\n"
+             << "  \"dataset_id\": " << json_quote(config_.dataset_id) << ",\n"
+             << "  \"node_id\": " << json_quote(config_.node_id) << ",\n"
+             << "  \"role\": " << json_quote(to_string(record.role)) << ",\n"
+             << "  \"link_direction\": " << json_quote(link_direction(record.role)) << ",\n"
+             << "  \"local_capture_index\": " << record.identity.local_capture_index << ",\n"
+             << "  \"identity\": {\n"
+             << "    \"air_frame_seq\": "
+             << optional_integer_json(record.identity.air_frame_seq) << ",\n"
+             << "    \"frame_start_symbol_index\": "
+             << optional_integer_json(record.identity.frame_start_symbol_index) << ",\n"
+             << "    \"radio_time_ns\": "
+             << optional_integer_json(record.identity.radio_time_ns) << ",\n"
+             << "    \"first_sample_index\": "
+             << optional_integer_json(record.identity.first_sample_index) << ",\n"
+             << "    \"generation\": " << record.identity.generation << ",\n"
+             << "    \"host_time_ns\": " << record.identity.host_time_ns << "\n"
+             << "  },\n"
+             << "  \"ofdm\": {\n"
+             << "    \"fft_size\": " << record.ofdm.fft_size << ",\n"
+             << "    \"cp_length\": " << record.ofdm.cp_length << ",\n"
+             << "    \"num_symbols\": " << record.ofdm.num_symbols << ",\n"
+             << "    \"sync_pos\": " << record.ofdm.sync_pos << ",\n"
+             << "    \"sample_rate_hz\": " << finite_number(record.ofdm.sample_rate_hz) << ",\n"
+             << "    \"bandwidth_hz\": " << finite_number(record.ofdm.bandwidth_hz) << ",\n"
+             << "    \"fft_index_order\": \"native\"\n"
+             << "  },\n"
+             << "  \"rf\": {\n"
+             << "    \"center_frequency_hz\": "
+             << finite_number(record.rf.center_frequency_hz) << ",\n"
+             << "    \"tx_gain_db\": " << finite_number(record.rf.tx_gain_db) << ",\n"
+             << "    \"rx_gain_db\": " << finite_number(record.rf.rx_gain_db) << ",\n"
+             << "    \"clock_source\": " << json_quote(record.rf.clock_source) << ",\n"
+             << "    \"time_source\": " << json_quote(record.rf.time_source) << "\n"
+             << "  },\n"
+             << "  \"waveform\": {\"modulation\": \"QPSK\", \"channel_code\": \"LDPC\", "
+             << "\"duplex_mode\": " << json_quote(record.rf.duplex_mode) << "},\n"
+             << "  \"provenance\": {\n"
+             << "    \"tx_grid_source\": "
+             << (record.role == CaptureRole::BsDownlinkTx
+                     ? "\"transmitter_ground_truth\"" : "null")
+             << ",\n"
+             << "    \"rx_grid_stage\": "
+             << (record.rx_grid_stage.empty() ? "null" : json_quote(record.rx_grid_stage))
+             << ",\n"
+             << "    \"channel_stage\": "
+             << (record.channel_stage.empty() ? "null" : json_quote(record.channel_stage))
+             << "\n"
+             << "  },\n"
+             << "  \"ground_truth_provenance\": {\"tx_grid_source\": "
+             << (record.role == CaptureRole::BsDownlinkTx
+                     ? "\"transmitter_ground_truth\"" : "null")
+             << "},\n"
+             << "  \"tx_send_complete\": "
+             << (record.tx_send_complete ? "true" : "false") << ",\n"
+             << "  \"configs\": {\n"
+             << "    \"BS.yaml\": " << bs_snapshot << ",\n"
+             << "    \"UE.yaml\": " << ue_snapshot << "\n"
+             << "  },\n"
+             << "  \"tx_packets\": [";
+    for (std::size_t i = 0; i < record.artifacts.tx_packets.size(); ++i) {
+        const auto& packet = record.artifacts.tx_packets[i];
+        if (i != 0) metadata << ", ";
+        metadata << "{\"packet_sequence\": " << packet.packet_sequence
+                 << ", \"flags\": " << static_cast<unsigned int>(packet.flags)
+                 << ", \"payload_offset\": " << packet.payload_offset
+                 << ", \"payload_size\": " << packet.payload_size
+                 << ", \"information_bit_offset\": " << packet.information_bit_offset
+                 << ", \"information_bit_count\": " << packet.information_bit_count
+                 << ", \"coded_bit_offset\": " << packet.coded_bit_offset
+                 << ", \"coded_bit_count\": " << packet.coded_bit_count
+                 << ", \"qpsk_offset\": " << packet.qpsk_offset
+                 << ", \"qpsk_count\": " << packet.qpsk_count << "}";
+    }
+    metadata << "],\n"
+             << "  \"artifacts\": {\n";
+    for (std::size_t i = 0; i < artifact_json.size(); ++i) {
+        metadata << "    " << artifact_json[i];
+        if (i + 1U != artifact_json.size()) metadata << ',';
+        metadata << '\n';
+    }
+    metadata << "  },\n"
+             << "  \"build\": {\"git_commit\": " << json_quote(session_info_.git_commit)
+             << ", \"build_type\": " << json_quote(session_info_.build_type)
+             << ", \"recorder_version\": " << json_quote(kRecorderVersion) << "}\n"
+             << "}\n";
+    write_text_file(partial_dir / "metadata.json", metadata.str());
+
+    std::error_code rename_error;
+    std::filesystem::rename(partial_dir, final_dir, rename_error);
+    if (rename_error) {
+        throw std::runtime_error(
+            "failed to commit offline recorder frame transaction: " +
+            rename_error.message());
+    }
+    const std::uint64_t frame_bytes = directory_bytes(final_dir);
+    bytes_written_.fetch_add(frame_bytes, std::memory_order_relaxed);
+
+    const std::filesystem::path relative =
+        std::filesystem::relative(final_dir, session_root_);
+    std::ostringstream index;
+    index << "{\"node_id\": " << json_quote(config_.node_id)
+          << ", \"role\": " << json_quote(to_string(record.role))
+          << ", \"local_capture_index\": " << record.identity.local_capture_index
+          << ", \"path\": " << json_quote(relative.generic_string())
+          << ", \"radio_time_ns\": " << optional_integer_json(record.identity.radio_time_ns)
+          << ", \"air_frame_seq\": " << optional_integer_json(record.identity.air_frame_seq)
+          << ", \"generation\": " << record.identity.generation
+          << ", \"status\": \"complete\""
+          << ", \"bytes\": " << frame_bytes
+          << ", \"artifacts\": [";
+    for (std::size_t i = 0; i < artifact_names.size(); ++i) {
+        if (i != 0) index << ", ";
+        index << json_quote(artifact_names[i]);
+    }
+    index << "], \"committed_utc\": " << json_quote(utc_now()) << "}";
+    append_jsonl(session_root_ / "index.jsonl", index.str());
+}
+
+}  // namespace openisac::offline

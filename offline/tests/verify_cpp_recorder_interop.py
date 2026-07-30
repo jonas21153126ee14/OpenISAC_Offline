@@ -1,0 +1,74 @@
+"""Verify that the C++ Phase 1 recorder produces a DatasetLoader-compatible tree."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+import numpy as np
+
+# CTest invokes this script by absolute path, so add the repository root.
+_REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
+if str(_REPOSITORY_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPOSITORY_ROOT))
+
+from offline import DatasetLoader
+
+
+def main() -> int:
+    if len(sys.argv) != 2:
+        raise SystemExit("usage: verify_cpp_recorder_interop.py <fixture-executable>")
+
+    executable = Path(sys.argv[1]).resolve()
+    with tempfile.TemporaryDirectory(prefix="openisac-cpp-recorder-") as temporary:
+        completed = subprocess.run(
+            [str(executable), temporary],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        dataset_root = Path(completed.stdout.strip())
+        loader = DatasetLoader(dataset_root)
+        frames = loader.list_frames()
+        if len(frames) != 2:
+            raise AssertionError(f"expected two C++ recorder frames, got {len(frames)}")
+
+        tx = loader.get_frame("node0", "bs_downlink_tx", 0)
+        rx = loader.get_frame("node0", "ue_downlink_rx", 1)
+
+        tx_grid = tx.load_npy("tx_symbol_grid")
+        if tx_grid is None or tx_grid.shape != (3, 2):
+            raise AssertionError("TX grid shape is not canonical")
+        np.testing.assert_equal(tx_grid[2, 1], np.complex64(102 + 112j))
+        tx_iq = tx.load_iq("tx_raw_iq")
+        if tx_iq is None or tx_iq.shape != (8,):
+            raise AssertionError("TX IQ did not load")
+        tx_bits = np.frombuffer(tx.load_bytes("tx_bits", required=True), dtype=np.uint8)
+        np.testing.assert_array_equal(tx_bits, np.array([1, 0, 1, 0, 0, 1, 0, 1], dtype=np.uint8))
+
+        rx_grid = rx.load_npy("rx_symbol_grid")
+        eq_grid = rx.load_npy("rx_equalized_grid")
+        channel = rx.load_npy("channel_est")
+        llr = rx.load_npy("llr")
+        if rx_grid is None or eq_grid is None or channel is None or llr is None:
+            raise AssertionError("RX artifacts did not load")
+        if rx_grid.shape != (3, 2) or eq_grid.shape != (3, 2):
+            raise AssertionError("RX grid shapes are not canonical")
+        if channel.shape != (2, 3):
+            raise AssertionError(f"channel anchor shape mismatch: {channel.shape}")
+        np.testing.assert_allclose(llr, np.array([2, -2, 1, -1], dtype=np.float32))
+
+        with (dataset_root / "recorder_stats.json").open("r", encoding="utf-8") as stream:
+            stats = json.load(stream)
+        if stats["frames_committed"] != 2 or stats["writer_failures"] != 0:
+            raise AssertionError(f"unexpected recorder statistics: {stats}")
+
+    print("C++ recorder -> NumPy -> DatasetLoader interoperability passed")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
