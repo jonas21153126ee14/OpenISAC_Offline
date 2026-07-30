@@ -1,5 +1,17 @@
 """OpenISAC offline schema package (Phase 0 / Step 1)."""
 
+from .DatasetLoader import (
+    ArtifactValidationError,
+    DatasetFormatError,
+    DatasetLoader,
+    DuplicateFrameError,
+    MissingArtifactError,
+    OfflineDatasetError,
+    OfflineFrame,
+    SchemaVersionError,
+    ValidationIssue,
+    ValidationReport,
+)
 from .schema import (
     ARTIFACT_CHANNEL_ANCHOR_SYMBOLS_NPY,
     ARTIFACT_CHANNEL_EST_NPY,
@@ -144,4 +156,14 @@ __all__ = [
     "is_monostatic_role",
     "parse_monostatic_channel",
     "major_version",
+    "DatasetLoader",
+    "OfflineFrame",
+    "ValidationReport",
+    "ValidationIssue",
+    "OfflineDatasetError",
+    "DatasetFormatError",
+    "SchemaVersionError",
+    "MissingArtifactError",
+    "ArtifactValidationError",
+    "DuplicateFrameError",
 ]

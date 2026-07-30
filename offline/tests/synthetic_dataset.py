@@ -24,6 +24,17 @@ def _sha256_hex(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def _yaml_snapshot_bytes(text: str) -> bytes:
+    return text.encode(schema.JSON_ENCODING)
+
+
+def _write_yaml_snapshot(path: Path, text: str) -> str:
+    data = _yaml_snapshot_bytes(text)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+    return _sha256_hex(data)
+
+
 def _write_json(path: Path, obj: object) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", encoding=schema.JSON_ENCODING) as f:
@@ -64,15 +75,13 @@ def _prepare_common_root(root: Path, dataset_id: str, node_id: str) -> Dict[str,
     dataset_root.mkdir(parents=True, exist_ok=True)
     configs_dir = dataset_root / "configs"
     configs_dir.mkdir(exist_ok=True)
-    bs_bytes = _BS_CONFIG_TEXT.encode(schema.JSON_ENCODING)
-    ue_bytes = _UE_CONFIG_TEXT.encode(schema.JSON_ENCODING)
-    (configs_dir / schema.ARTIFACT_CONFIG_BS_YAML).write_bytes(bs_bytes)
-    (configs_dir / schema.ARTIFACT_CONFIG_UE_YAML).write_bytes(ue_bytes)
+    bs_sha256 = _write_yaml_snapshot(configs_dir / schema.ARTIFACT_CONFIG_BS_YAML, _BS_CONFIG_TEXT)
+    ue_sha256 = _write_yaml_snapshot(configs_dir / schema.ARTIFACT_CONFIG_UE_YAML, _UE_CONFIG_TEXT)
     return {
         "dataset_id": dataset_id,
         "node_id": node_id,
-        "bs_sha256": _sha256_hex(bs_bytes),
-        "ue_sha256": _sha256_hex(ue_bytes),
+        "bs_sha256": bs_sha256,
+        "ue_sha256": ue_sha256,
     }
 
 
@@ -125,8 +134,8 @@ def build_synthetic_bs_dataset(root: Path, seed: int = SEED, include_partial: bo
     frame_name = "frame000000000"
     frame_dir = dataset_root / "nodes" / info["node_id"] / "roles" / role / "frames" / frame_name
     (frame_dir / "config").mkdir(parents=True, exist_ok=True)
-    (frame_dir / "config" / schema.ARTIFACT_CONFIG_BS_YAML).write_text(_BS_CONFIG_TEXT, encoding=schema.JSON_ENCODING)
-    (frame_dir / "config" / schema.ARTIFACT_CONFIG_UE_YAML).write_text(_UE_CONFIG_TEXT, encoding=schema.JSON_ENCODING)
+    _write_yaml_snapshot(frame_dir / "config" / schema.ARTIFACT_CONFIG_BS_YAML, _BS_CONFIG_TEXT)
+    _write_yaml_snapshot(frame_dir / "config" / schema.ARTIFACT_CONFIG_UE_YAML, _UE_CONFIG_TEXT)
 
     rng = np.random.default_rng(seed)
     grid = _grid_pattern(N_SUBCARRIERS, M_SYMBOLS)
@@ -316,8 +325,8 @@ def build_synthetic_ue_dataset(root: Path, seed: int = SEED, include_partial: bo
     frame_name = "frame000000000"
     frame_dir = dataset_root / "nodes" / info["node_id"] / "roles" / role / "frames" / frame_name
     (frame_dir / "config").mkdir(parents=True, exist_ok=True)
-    (frame_dir / "config" / schema.ARTIFACT_CONFIG_BS_YAML).write_text(_BS_CONFIG_TEXT, encoding=schema.JSON_ENCODING)
-    (frame_dir / "config" / schema.ARTIFACT_CONFIG_UE_YAML).write_text(_UE_CONFIG_TEXT, encoding=schema.JSON_ENCODING)
+    _write_yaml_snapshot(frame_dir / "config" / schema.ARTIFACT_CONFIG_BS_YAML, _BS_CONFIG_TEXT)
+    _write_yaml_snapshot(frame_dir / "config" / schema.ARTIFACT_CONFIG_UE_YAML, _UE_CONFIG_TEXT)
 
     rng = np.random.default_rng(seed)
     rx_grid = _grid_pattern(N_SUBCARRIERS, M_SYMBOLS)

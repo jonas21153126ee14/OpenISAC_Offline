@@ -1,0 +1,611 @@
+"""Dataset loader and validator for OpenISAC Offline Dataset v1."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import warnings
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Dict, Iterator, Optional
+
+import numpy as np
+
+from . import schema
+
+_FRAME_DIR_RE = re.compile(r"^frame([0-9]{9})$")
+_SUPPORTED_MAJOR = schema.major_version(schema.DATASET_VERSION)
+_SUPPORTED_MINOR = int(schema.DATASET_VERSION.split(".", 1)[1])
+_IDENTITY_REQUIRED_KEYS = (
+    "air_frame_seq",
+    "frame_start_symbol_index",
+    "radio_time_ns",
+    "first_sample_index",
+    "generation",
+    "host_time_ns",
+)
+_STANDARD_GAP_EVENTS = frozenset(
+    {
+        "recorder_queue_drop",
+        "writer_error",
+        "tx_blank_frame",
+        "tx_partial_send",
+        "tx_frame_skip",
+        "rx_overflow",
+        "rx_partial_frame",
+        "pairing_miss",
+        "generation_reset",
+        "stream_restart",
+    }
+)
+_BIT_ARTIFACT_KEYS = frozenset({"tx_bits", "tx_coded_bits", "rx_hard_bits"})
+
+
+class OfflineDatasetError(Exception):
+    """Base error for offline dataset loading."""
+
+
+class DatasetFormatError(OfflineDatasetError):
+    """Raised when dataset content violates the contract."""
+
+
+class SchemaVersionError(DatasetFormatError):
+    """Raised when schema or version is unsupported."""
+
+
+class MissingArtifactError(OfflineDatasetError):
+    """Raised when a required artifact is not declared or missing."""
+
+
+class ArtifactValidationError(DatasetFormatError):
+    """Raised when artifact metadata or content is invalid."""
+
+
+class DuplicateFrameError(DatasetFormatError):
+    """Raised when duplicate frame identity exists in index."""
+
+
+@dataclass(frozen=True)
+class ValidationIssue:
+    severity: str
+    code: str
+    message: str
+    path: Optional[str] = None
+
+
+@dataclass
+class ValidationReport:
+    issues: list[ValidationIssue] = field(default_factory=list)
+
+    def add(self, severity: str, code: str, message: str, path: Optional[str] = None) -> None:
+        self.issues.append(ValidationIssue(severity=severity, code=code, message=message, path=path))
+
+    @property
+    def errors(self) -> list[ValidationIssue]:
+        return [issue for issue in self.issues if issue.severity == "error"]
+
+    @property
+    def warnings(self) -> list[ValidationIssue]:
+        return [issue for issue in self.issues if issue.severity == "warning"]
+
+    @property
+    def has_errors(self) -> bool:
+        return bool(self.errors)
+
+
+@dataclass(frozen=True)
+class OfflineFrame:
+    path: Path
+    index_entry: Dict[str, Any]
+    metadata: Dict[str, Any]
+
+    @property
+    def identity(self) -> Dict[str, Any]:
+        return dict(self.metadata.get("identity", {}))
+
+    def has_artifact(self, name: str) -> bool:
+        artifacts = self.metadata.get("artifacts", {})
+        return isinstance(artifacts, dict) and name in artifacts
+
+    def artifact_info(self, name: str) -> Optional[Dict[str, Any]]:
+        artifacts = self.metadata.get("artifacts", {})
+        if not isinstance(artifacts, dict):
+            return None
+        info = artifacts.get(name)
+        if info is None or not isinstance(info, dict):
+            return None
+        return dict(info)
+
+    def _get_artifact_info_required(self, name: str, required: bool) -> Optional[Dict[str, Any]]:
+        info = self.artifact_info(name)
+        if info is None:
+            if required:
+                raise MissingArtifactError(f"Artifact '{name}' is not declared in metadata")
+            return None
+        return info
+
+    def _artifact_path(self, name: str, info: Dict[str, Any]) -> Path:
+        rel_path = info.get("path")
+        if not isinstance(rel_path, str) or not rel_path:
+            raise ArtifactValidationError(f"Artifact '{name}' has invalid path metadata")
+        if Path(rel_path).is_absolute():
+            raise ArtifactValidationError(f"Artifact '{name}' path must be relative: {rel_path}")
+        artifact_path = (self.path / rel_path).resolve()
+        frame_root = self.path.resolve()
+        if not _is_within(artifact_path, frame_root):
+            raise ArtifactValidationError(f"Artifact '{name}' path escapes frame directory: {rel_path}")
+        if not artifact_path.exists():
+            raise MissingArtifactError(f"Artifact '{name}' declared but missing: {rel_path}")
+        return artifact_path
+
+    def load_npy(self, name: str, mmap_mode: str = "r", required: bool = False) -> Optional[np.ndarray]:
+        info = self._get_artifact_info_required(name, required=required)
+        if info is None:
+            return None
+        path = self._artifact_path(name, info)
+        return np.load(path, mmap_mode=mmap_mode)
+
+    def load_bytes(self, name: str, required: bool = False) -> Optional[bytes]:
+        info = self._get_artifact_info_required(name, required=required)
+        if info is None:
+            return None
+        path = self._artifact_path(name, info)
+        return path.read_bytes()
+
+    def load_iq(self, name: str, mmap_mode: str = "r", required: bool = False) -> Optional[np.ndarray]:
+        info = self._get_artifact_info_required(name, required=required)
+        if info is None:
+            return None
+        path = self._artifact_path(name, info)
+        sample_count = info.get("sample_count")
+        if not isinstance(sample_count, int) or sample_count < 0:
+            raise ArtifactValidationError(f"Artifact '{name}' must declare non-negative integer sample_count")
+        expected_size = sample_count * 2 * np.dtype(schema.FLOAT32_LE).itemsize
+        actual_size = path.stat().st_size
+        if actual_size != expected_size:
+            raise ArtifactValidationError(
+                f"Artifact '{name}' size mismatch: expected {expected_size} bytes, got {actual_size} bytes"
+            )
+        raw = np.memmap(path, dtype=np.dtype(schema.FLOAT32_LE), mode=mmap_mode)
+        if raw.size != sample_count * 2:
+            raise ArtifactValidationError(f"Artifact '{name}' has invalid interleaved IQ sample count")
+        return (raw[0::2] + 1j * raw[1::2]).astype(np.complex64)
+
+
+class DatasetLoader:
+    """Load and validate OpenISAC Offline Dataset."""
+
+    def __init__(self, root: Path | str, validate: bool = True):
+        self.root = Path(root).resolve()
+        self._manifest: Dict[str, Any] = {}
+        self._index_entries: list[Dict[str, Any]] = []
+        self._events: list[Dict[str, Any]] = []
+        self._frames_by_identity: dict[tuple[str, str, int], OfflineFrame] = {}
+        self._report = ValidationReport()
+        self._validated = False
+        self._load()
+        self._validated = True
+        if validate and self._report.has_errors:
+            raise self._raise_from_report()
+
+    @property
+    def manifest(self) -> Dict[str, Any]:
+        return dict(self._manifest)
+
+    def validate(self) -> ValidationReport:
+        return self._report
+
+    def list_nodes(self) -> list[str]:
+        nodes = set()
+        manifest_nodes = self._manifest.get("nodes")
+        if isinstance(manifest_nodes, list):
+            nodes.update(node for node in manifest_nodes if isinstance(node, str))
+        for entry in self._index_entries:
+            node_id = entry.get("node_id")
+            if isinstance(node_id, str):
+                nodes.add(node_id)
+        return sorted(nodes)
+
+    def list_roles(self, node_id: Optional[str] = None) -> list[str]:
+        roles = set()
+        for entry in self._index_entries:
+            if node_id is not None and entry.get("node_id") != node_id:
+                continue
+            role = entry.get("role")
+            if isinstance(role, str):
+                roles.add(role)
+        return sorted(roles)
+
+    def list_frames(self, node_id: Optional[str] = None, role: Optional[str] = None) -> list[OfflineFrame]:
+        frames = []
+        for key, frame in self._frames_by_identity.items():
+            frame_node_id, frame_role, _ = key
+            if node_id is not None and frame_node_id != node_id:
+                continue
+            if role is not None and frame_role != role:
+                continue
+            frames.append(frame)
+        return sorted(frames, key=lambda f: int(f.index_entry["local_capture_index"]))
+
+    def get_frame(self, node_id: str, role: str, local_capture_index: int) -> OfflineFrame:
+        key = (node_id, role, local_capture_index)
+        frame = self._frames_by_identity.get(key)
+        if frame is None:
+            raise DatasetFormatError(f"Frame not found: node_id={node_id}, role={role}, local_capture_index={local_capture_index}")
+        return frame
+
+    def iter_events(self) -> Iterator[Dict[str, Any]]:
+        for event in self._events:
+            yield dict(event)
+
+    def list_gaps(self, node_id: Optional[str] = None, role: Optional[str] = None) -> list[Dict[str, Any]]:
+        gaps: list[Dict[str, Any]] = []
+        grouped: dict[tuple[str, str], list[int]] = {}
+        for frame in self.list_frames(node_id=node_id, role=role):
+            key = (frame.index_entry["node_id"], frame.index_entry["role"])
+            grouped.setdefault(key, []).append(frame.index_entry["local_capture_index"])
+
+        for (entry_node_id, entry_role), indices in sorted(grouped.items()):
+            if not indices:
+                continue
+            sorted_indices = sorted(indices)
+            start = sorted_indices[0]
+            end = sorted_indices[-1]
+            existing = set(sorted_indices)
+            for missing_index in range(start, end + 1):
+                if missing_index not in existing:
+                    gaps.append(
+                        {
+                            "type": "index_hole",
+                            "node_id": entry_node_id,
+                            "role": entry_role,
+                            "local_capture_index": missing_index,
+                        }
+                    )
+
+        for event in self._events:
+            event_name = event.get("event")
+            if event_name not in _STANDARD_GAP_EVENTS:
+                continue
+            event_node = event.get("node_id")
+            event_role = event.get("role")
+            if node_id is not None and event_node != node_id:
+                continue
+            if role is not None and event_role != role:
+                continue
+            gaps.append({"type": "event", **event})
+        return gaps
+
+    def _load(self) -> None:
+        self._manifest = self._load_manifest()
+        self._index_entries = self._load_jsonl_objects(self.root / "index.jsonl", "index.jsonl")
+        self._events = self._load_jsonl_objects(self.root / "events.jsonl", "events.jsonl")
+        self._build_frames()
+
+    def _load_manifest(self) -> Dict[str, Any]:
+        manifest_path = self.root / "dataset.json"
+        if not manifest_path.exists():
+            raise DatasetFormatError(f"Missing dataset manifest: {manifest_path}")
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding=schema.JSON_ENCODING))
+        except json.JSONDecodeError as exc:
+            raise DatasetFormatError(f"dataset.json is not valid JSON: {exc}") from exc
+        if not isinstance(manifest, dict):
+            raise DatasetFormatError("dataset.json must be a JSON object")
+
+        if manifest.get("schema") != schema.DATASET_SCHEMA:
+            raise SchemaVersionError(
+                f"Unsupported dataset schema: expected '{schema.DATASET_SCHEMA}', got {manifest.get('schema')!r}"
+            )
+        version = manifest.get("version")
+        if not isinstance(version, str):
+            raise SchemaVersionError("dataset.json version must be a string")
+        try:
+            major, minor = _parse_version(version)
+        except ValueError as exc:
+            raise SchemaVersionError(str(exc)) from exc
+        if major != _SUPPORTED_MAJOR:
+            raise SchemaVersionError(
+                f"Unsupported dataset major version {major}, supported major is {_SUPPORTED_MAJOR}"
+            )
+        if minor > _SUPPORTED_MINOR:
+            message = (
+                f"Dataset minor version {version} is newer than supported {schema.DATASET_VERSION}; "
+                "loading with forward-compatible assumptions."
+            )
+            warnings.warn(message, stacklevel=2)
+            self._report.add(
+                "warning",
+                "newer_minor_version",
+                message,
+                path=str(manifest_path),
+            )
+        return manifest
+
+    def _load_jsonl_objects(self, path: Path, label: str) -> list[Dict[str, Any]]:
+        if not path.exists():
+            raise DatasetFormatError(f"Missing {label}: {path}")
+        rows: list[Dict[str, Any]] = []
+        with path.open("r", encoding=schema.JSON_ENCODING) as f:
+            for lineno, line in enumerate(f, start=1):
+                text = line.strip()
+                if not text:
+                    continue
+                try:
+                    obj = json.loads(text)
+                except json.JSONDecodeError as exc:
+                    raise DatasetFormatError(f"{label}:{lineno} is not valid JSON: {exc}") from exc
+                if not isinstance(obj, dict):
+                    raise DatasetFormatError(f"{label}:{lineno} must be a JSON object")
+                rows.append(obj)
+        return rows
+
+    def _build_frames(self) -> None:
+        identities_seen: set[tuple[str, str, int]] = set()
+        for entry in self._index_entries:
+            try:
+                frame = self._build_frame_from_index_entry(entry)
+            except DatasetFormatError as exc:
+                self._report.add("error", "invalid_index_entry", str(exc))
+                continue
+            identity_key = (
+                frame.index_entry["node_id"],
+                frame.index_entry["role"],
+                frame.index_entry["local_capture_index"],
+            )
+            if identity_key in identities_seen:
+                duplicate_message = (
+                    "Duplicate frame identity in index: "
+                    f"node_id={identity_key[0]}, role={identity_key[1]}, local_capture_index={identity_key[2]}"
+                )
+                self._report.add("error", "duplicate_frame_identity", duplicate_message)
+                continue
+            identities_seen.add(identity_key)
+            self._frames_by_identity[identity_key] = frame
+
+    def _build_frame_from_index_entry(self, entry: Dict[str, Any]) -> OfflineFrame:
+        node_id = entry.get("node_id")
+        role = entry.get("role")
+        local_capture_index = entry.get("local_capture_index")
+        rel_path = entry.get("path")
+
+        if not isinstance(node_id, str) or not node_id:
+            raise DatasetFormatError("index entry missing non-empty node_id")
+        if not isinstance(role, str) or not role:
+            raise DatasetFormatError("index entry missing non-empty role")
+        if not isinstance(local_capture_index, int) or local_capture_index < 0:
+            raise DatasetFormatError("index entry local_capture_index must be a non-negative integer")
+        frame_dir = _safe_resolve_relative(
+            rel_path,
+            base=self.root,
+            dataset_root=self.root,
+            label="index path",
+        )
+        if ".partial" in frame_dir.name:
+            raise DatasetFormatError(f"index must not contain partial frame directory: {frame_dir.name}")
+        if not frame_dir.is_dir():
+            raise DatasetFormatError(f"index frame directory does not exist: {frame_dir}")
+
+        frame_name_match = _FRAME_DIR_RE.fullmatch(frame_dir.name)
+        if frame_name_match is None:
+            raise DatasetFormatError(f"invalid frame directory name: {frame_dir.name}")
+        frame_index_from_name = int(frame_name_match.group(1))
+        if frame_index_from_name != local_capture_index:
+            raise DatasetFormatError(
+                f"frame directory index mismatch: directory={frame_index_from_name}, index={local_capture_index}"
+            )
+
+        metadata_path = frame_dir / schema.ARTIFACT_METADATA_JSON
+        if not metadata_path.exists():
+            raise DatasetFormatError(f"missing metadata.json: {metadata_path}")
+        metadata = _load_json_object(metadata_path, "metadata.json")
+        self._validate_frame_metadata(metadata=metadata, metadata_path=metadata_path, entry=entry)
+        self._validate_artifacts(frame_dir=frame_dir, metadata=metadata)
+        return OfflineFrame(path=frame_dir, index_entry=dict(entry), metadata=metadata)
+
+    def _validate_frame_metadata(self, metadata: Dict[str, Any], metadata_path: Path, entry: Dict[str, Any]) -> None:
+        if metadata.get("schema") != schema.FRAME_SCHEMA:
+            raise DatasetFormatError(f"{metadata_path} has invalid schema: {metadata.get('schema')!r}")
+        if metadata.get("status") != schema.FRAME_STATUS_COMPLETE:
+            raise DatasetFormatError(f"{metadata_path} status must be '{schema.FRAME_STATUS_COMPLETE}'")
+
+        expected_dataset_id = self._manifest.get("dataset_id")
+        if metadata.get("dataset_id") != expected_dataset_id:
+            raise DatasetFormatError(
+                f"{metadata_path} dataset_id mismatch: {metadata.get('dataset_id')!r} != {expected_dataset_id!r}"
+            )
+        if metadata.get("node_id") != entry.get("node_id"):
+            raise DatasetFormatError(
+                f"{metadata_path} node_id mismatch: {metadata.get('node_id')!r} != {entry.get('node_id')!r}"
+            )
+        if metadata.get("role") != entry.get("role"):
+            raise DatasetFormatError(
+                f"{metadata_path} role mismatch: {metadata.get('role')!r} != {entry.get('role')!r}"
+            )
+        if metadata.get("local_capture_index") != entry.get("local_capture_index"):
+            raise DatasetFormatError(
+                f"{metadata_path} local_capture_index mismatch: "
+                f"{metadata.get('local_capture_index')!r} != {entry.get('local_capture_index')!r}"
+            )
+
+        identity = metadata.get("identity")
+        if not isinstance(identity, dict):
+            raise DatasetFormatError(f"{metadata_path} identity must be an object")
+        for key in _IDENTITY_REQUIRED_KEYS:
+            if key not in identity:
+                raise DatasetFormatError(f"{metadata_path} identity missing required key: {key}")
+            value = identity[key]
+            if value == "":
+                raise DatasetFormatError(f"{metadata_path} identity key '{key}' cannot be empty string")
+            if value is not None and not isinstance(value, int):
+                raise DatasetFormatError(f"{metadata_path} identity key '{key}' must be int or null")
+
+        provenance = metadata.get("provenance")
+        if isinstance(provenance, dict):
+            rx_grid_stage = provenance.get("rx_grid_stage")
+            if "rx_symbol_grid" in metadata.get("artifacts", {}) and rx_grid_stage != "post_fft_pre_equalizer":
+                raise DatasetFormatError(
+                    f"{metadata_path} provenance.rx_grid_stage must be 'post_fft_pre_equalizer' when rx_symbol_grid exists"
+                )
+
+    def _validate_artifacts(self, frame_dir: Path, metadata: Dict[str, Any]) -> None:
+        artifacts = metadata.get("artifacts")
+        if artifacts is None:
+            return
+        if not isinstance(artifacts, dict):
+            raise ArtifactValidationError(f"{frame_dir} metadata artifacts must be an object")
+
+        ofdm = metadata.get("ofdm", {})
+        fft_size = ofdm.get("fft_size")
+        num_symbols = ofdm.get("num_symbols")
+
+        for artifact_name, info in artifacts.items():
+            if not isinstance(info, dict):
+                raise ArtifactValidationError(f"{frame_dir} artifact '{artifact_name}' metadata must be an object")
+            artifact_path = _safe_resolve_relative(
+                info.get("path"),
+                base=frame_dir,
+                dataset_root=self.root,
+                label=f"artifact path {artifact_name}",
+            )
+            if not _is_within(artifact_path, frame_dir.resolve()):
+                raise ArtifactValidationError(
+                    f"Artifact '{artifact_name}' path must stay inside frame directory: {info.get('path')}"
+                )
+            if not artifact_path.exists():
+                raise MissingArtifactError(f"Artifact '{artifact_name}' declared but missing: {artifact_path}")
+
+            dtype = info.get("dtype")
+            if str(info.get("path", "")).endswith(".npy"):
+                arr = np.load(artifact_path, mmap_mode="r")
+                if isinstance(dtype, str) and dtype != arr.dtype.str:
+                    raise ArtifactValidationError(
+                        f"Artifact '{artifact_name}' dtype mismatch: metadata={dtype}, actual={arr.dtype.str}"
+                    )
+                expected_shape = info.get("shape")
+                if expected_shape is not None:
+                    expected_shape_tuple = _parse_shape(expected_shape, artifact_name)
+                    if tuple(arr.shape) != expected_shape_tuple:
+                        raise ArtifactValidationError(
+                            f"Artifact '{artifact_name}' shape mismatch: metadata={expected_shape_tuple}, actual={tuple(arr.shape)}"
+                        )
+                axes = info.get("axes")
+                if artifact_name in {"tx_symbol_grid", "rx_symbol_grid", "rx_equalized_grid"}:
+                    if tuple(arr.shape) != (fft_size, num_symbols):
+                        raise ArtifactValidationError(
+                            f"Artifact '{artifact_name}' shape must match (fft_size, num_symbols)"
+                        )
+                    if axes is not None and tuple(axes) != tuple(schema.GRID_AXIS_ORDER):
+                        raise ArtifactValidationError(
+                            f"Artifact '{artifact_name}' axes mismatch: expected {schema.GRID_AXIS_ORDER}, got {axes}"
+                        )
+                if artifact_name == "channel_est":
+                    if not isinstance(axes, list):
+                        raise ArtifactValidationError("Artifact 'channel_est' must declare axes")
+                    if "subcarrier" not in axes:
+                        raise ArtifactValidationError("Artifact 'channel_est' axes must include 'subcarrier'")
+                    subcarrier_axis = axes.index("subcarrier")
+                    if arr.shape[subcarrier_axis] != fft_size:
+                        raise ArtifactValidationError("Artifact 'channel_est' subcarrier axis size must equal fft_size")
+            else:
+                if artifact_name in _BIT_ARTIFACT_KEYS:
+                    raw = np.fromfile(artifact_path, dtype=np.uint8)
+                    if raw.size and not np.isin(raw, np.array([0, 1], dtype=np.uint8)).all():
+                        raise ArtifactValidationError(f"Artifact '{artifact_name}' must contain only 0/1 bits")
+                if dtype == "<f4-iq-interleaved":
+                    sample_count = info.get("sample_count")
+                    if not isinstance(sample_count, int) or sample_count < 0:
+                        raise ArtifactValidationError(
+                            f"Artifact '{artifact_name}' must declare non-negative integer sample_count"
+                        )
+                    expected_size = sample_count * 2 * np.dtype(schema.FLOAT32_LE).itemsize
+                    actual_size = artifact_path.stat().st_size
+                    if expected_size != actual_size:
+                        raise ArtifactValidationError(
+                            f"Artifact '{artifact_name}' size mismatch: expected {expected_size}, actual {actual_size}"
+                        )
+
+        self._validate_config_hashes(frame_dir=frame_dir, metadata=metadata)
+
+    def _validate_config_hashes(self, frame_dir: Path, metadata: Dict[str, Any]) -> None:
+        configs = metadata.get("configs")
+        if not isinstance(configs, dict):
+            raise ArtifactValidationError(f"{frame_dir} metadata configs must be an object")
+        for cfg_name in (schema.ARTIFACT_CONFIG_BS_YAML, schema.ARTIFACT_CONFIG_UE_YAML):
+            cfg_info = configs.get(cfg_name)
+            if not isinstance(cfg_info, dict):
+                raise ArtifactValidationError(f"{frame_dir} configs missing entry for {cfg_name}")
+            path_value = cfg_info.get("path")
+            sha_expected = cfg_info.get("sha256")
+            if path_value is None and sha_expected is None:
+                continue
+            cfg_path = _safe_resolve_relative(
+                path_value,
+                base=frame_dir,
+                dataset_root=self.root,
+                label=f"config path {cfg_name}",
+            )
+            if not _is_within(cfg_path, frame_dir.resolve()):
+                raise ArtifactValidationError(f"Config '{cfg_name}' path must stay inside frame directory: {path_value}")
+            if not cfg_path.exists():
+                raise MissingArtifactError(f"Config snapshot missing: {cfg_path}")
+            if not isinstance(sha_expected, str) or not sha_expected:
+                raise ArtifactValidationError(f"{frame_dir} config '{cfg_name}' sha256 must be non-empty string")
+            digest = hashlib.sha256(cfg_path.read_bytes()).hexdigest()
+            if digest != sha_expected:
+                raise ArtifactValidationError(
+                    f"{frame_dir} config '{cfg_name}' sha256 mismatch: expected {sha_expected}, got {digest}"
+                )
+
+    def _raise_from_report(self) -> DatasetFormatError:
+        if not self._report.errors:
+            return DatasetFormatError("Dataset validation failed with unknown error")
+        first = self._report.errors[0]
+        if first.code == "duplicate_frame_identity":
+            return DuplicateFrameError(first.message)
+        return DatasetFormatError(first.message)
+
+
+def _parse_shape(value: Any, artifact_name: str) -> tuple[int, ...]:
+    if not isinstance(value, list) or not all(isinstance(x, int) for x in value):
+        raise ArtifactValidationError(f"Artifact '{artifact_name}' shape must be an integer list")
+    return tuple(value)
+
+
+def _parse_version(version: str) -> tuple[int, int]:
+    m = re.fullmatch(r"([0-9]+)\.([0-9]+)", version)
+    if m is None:
+        raise ValueError(f"invalid version string: {version!r}")
+    return int(m.group(1)), int(m.group(2))
+
+
+def _is_within(path: Path, root: Path) -> bool:
+    try:
+        path.relative_to(root)
+        return True
+    except ValueError:
+        return False
+
+
+def _safe_resolve_relative(path_value: Any, base: Path, dataset_root: Path, label: str) -> Path:
+    if not isinstance(path_value, str) or not path_value:
+        raise DatasetFormatError(f"{label} must be a non-empty relative path")
+    rel = Path(path_value)
+    if rel.is_absolute():
+        raise DatasetFormatError(f"{label} must be relative: {path_value}")
+    resolved = (base / rel).resolve()
+    dataset_root_resolved = dataset_root.resolve()
+    if not _is_within(resolved, dataset_root_resolved):
+        raise DatasetFormatError(f"{label} escapes dataset root: {path_value}")
+    return resolved
+
+
+def _load_json_object(path: Path, label: str) -> Dict[str, Any]:
+    try:
+        obj = json.loads(path.read_text(encoding=schema.JSON_ENCODING))
+    except json.JSONDecodeError as exc:
+        raise DatasetFormatError(f"{label} is not valid JSON ({path}): {exc}") from exc
+    if not isinstance(obj, dict):
+        raise DatasetFormatError(f"{label} must be a JSON object ({path})")
+    return obj
