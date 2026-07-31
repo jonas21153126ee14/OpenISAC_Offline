@@ -1,229 +1,145 @@
 # Phase 1：下行通訊錄製與離線指標
 
 > 完成提交：`7af5d07`（Phase1 Complete）
+>
 > 前一階段：[Phase0_Dataset_IO_ch.md](Phase0_Dataset_IO_ch.md)
-> Dataset 規格：[Dataset_Format.md](Dataset_Format.md)
+>
+> 後續階段：[Phase2_Sensing_Capture_zh-TW.md](Phase2_Sensing_Capture_zh-TW.md)
 
-Phase 1 將 Phase 0 的 Dataset writer 接入 OpenISAC runtime，錄製 BS 下行 TX
-ground truth 與 UE 下行 RX 的各 DSP stage。Radio／DSP thread 只做 bounded、
-non-blocking submission，所有 filesystem I/O 都由 recorder writer thread 執行。
+Phase 1 將 Phase 0 的資料集 writer 接入 OpenISAC 執行期，錄製 BS 下行 TX
+ground truth，以及 UE 下行 RX 各個 DSP 階段的資料。Radio／DSP thread 只負責
+有界且不阻塞的提交，所有檔案寫入由 recorder writer thread 執行。
 
-## 1. 範圍
+## 1. 實作範圍
 
 Phase 1 包含：
 
-- BS TX payload、information bits、coded bits、QPSK index、resource map、TX grid
-  與完整 TX IQ。
-- UE aligned RX IQ、pre-EQ grid、channel anchors、post-EQ grid 與 LLR。
-- frame identity、OFDM／RF metadata、provenance 與 YAML snapshot SHA-256。
-- session manifest、node manifest、atomic frame transaction、index、events 與統計。
-- `start_frame`、`max_frames`、`frame_stride`、capture profile 與 drop policy。
+- BS TX payload、information bits、coded bits、QPSK index、resource map、
+  TX grid 與完整 TX IQ。
+- UE aligned RX IQ、equalization 前後的 grid、channel anchors 與 LLR。
+- Frame identity、OFDM／RF metadata、provenance 與 YAML snapshot SHA-256。
+- Session manifest、node manifest、atomic frame transaction、index、events 與統計。
+- `start_frame`、`max_frames`、`frame_stride`、profile 與丟棄策略。
 - Python BER、BLER、PER、SER 與 EVM。
-- recorder lifecycle、queue、C++／Python interop 及實際 simulator capture 驗證。
+- Recorder 單元測試、跨語言互通與 ChannelSimulator 整合測試。
 
-Phase 1 不包含 sensing paired capture、Range-Doppler、uplink 或 replay。相關 sensing
-profile 名稱可以存在於設定型別中，但 sensing runtime hook 是 Phase 2 才完成。
+Phase 1 不包含感知配對錄製、距離－都卜勒、上行或 replay。
 
-## 2. Runtime 結構
+## 2. 執行期結構
 
 ```mermaid
 flowchart LR
-    subgraph BS["BS process"]
-        ENC["Payload / LDPC / QPSK ground truth"] --> MOD["TX grid + TX IQ"]
-        MOD --> TX["Timed TX completion"]
-        TX --> BSR["CaptureRecord: bs_downlink_tx"]
+    subgraph BS["BS 程序"]
+        ENC["Payload／LDPC／QPSK ground truth"] --> MOD["TX grid 與 TX IQ"]
+        MOD --> TX["完整 timed TX"]
+        TX --> BSR["bs_downlink_tx record"]
     end
 
-    subgraph UE["UE process"]
-        RX["Aligned RX IQ"] --> FFT["FFT / pre-EQ grid"]
+    subgraph UE["UE 程序"]
+        RX["Aligned RX IQ"] --> FFT["FFT／pre-EQ grid"]
         FFT --> CH["Channel anchors"]
-        CH --> EQ["Post-EQ grid / LLR"]
+        CH --> EQ["Post-EQ grid／LLR"]
         EQ --> ORD["Ordered collector"]
-        ORD --> UER["CaptureRecord: ue_downlink_rx"]
+        ORD --> UER["ue_downlink_rx record"]
     end
 
-    BSR --> Q["Bounded capture queue"]
+    BSR --> Q["有界錄製佇列"]
     UER --> Q
     Q --> WR["Recorder writer thread"]
-    WR --> DS["Dataset v1 transaction"]
+    WR --> DS["資料集 v1 transaction"]
 ```
 
-BS 與 UE 是不同 process，各自擁有一個 `RecorderManager` 及一個 dataset root。
-兩邊的 `local_capture_index` 是 node-local 序號，不能假設：
+BS 與 UE 是不同程序，各自擁有一個 `RecorderManager` 和一個 dataset root。
+兩邊的 `local_capture_index` 是 node-local 序號，不可直接假設：
 
 ```text
 bs.local_capture_index == ue.local_capture_index
 ```
 
-跨節點 frame matching 應使用 air-frame identity、radio timestamp 或另外建立的
-matching report。
-
 ### 2.1 主要檔案
 
 | 路徑 | 責任 |
 |---|---|
-| `include/offline/RecorderConfig.hpp` | YAML recorder 設定、profile、drop policy 與驗證 |
-| `include/offline/RecorderTypes.hpp` | frame identity、metadata、artifact、event 與 stats 型別 |
+| `include/offline/RecorderConfig.hpp` | Recorder 設定、profile、丟棄策略與驗證 |
+| `include/offline/RecorderTypes.hpp` | Identity、metadata、artifact、event 與 stats 型別 |
 | `include/offline/CaptureQueue.hpp` | 固定容量、non-blocking SPSC queue |
-| `include/offline/RecorderManager.hpp` | recorder lifecycle、frame reserve／submit 與 event API |
-| `src/offline/RecorderManager.cpp` | writer thread、session manifest、frame transaction、index 與統計 |
+| `include/offline/RecorderManager.hpp` | Recorder lifecycle、reserve、submit 與 event API |
+| `src/offline/RecorderManager.cpp` | Writer thread、manifest、transaction、index 與統計 |
 | `include/Common.hpp` | BS／UE YAML 的 `offline_recorder` 解析 |
-| `src/BS.cpp` | BS TX ground-truth、grid、IQ 與 TX completion hook |
-| `src/UE.cpp` | UE raw IQ、pre／post-EQ、channel、LLR 與 ordered submission hook |
-| `config/BS_Sim.yaml` | simulator BS recorder 範例，預設關閉 |
-| `config/UE_Sim.yaml` | simulator UE recorder 範例，預設關閉 |
+| `src/BS.cpp` | BS TX ground truth、grid、IQ 與完整 TX 掛接點 |
+| `src/UE.cpp` | UE raw IQ、pre／post-EQ、channel、LLR 與 ordered submission |
 | `offline/BER.py` | BER、BLER、PER 與 provenance guard |
 | `offline/SER.py` | SER 與 EVM |
-| `tests/offline_recorder_tests.cpp` | config、queue、lifecycle、atomic commit 與 collision 測試 |
-| `tests/offline_recorder_fixture.cpp` | C++ recorder dataset fixture |
-| `offline/tests/verify_cpp_recorder_interop.py` | C++ recorder 到 NumPy／DatasetLoader 的互通測試 |
-| `offline/tests/validate_phase1_capture.py` | 實際 BS／UE simulator capture 驗證器 |
-| `offline/tests/test_metrics.py` | BER／BLER／PER／SER／EVM 單元測試 |
+| `offline/tests/validate_phase1_capture.py` | 實際 BS／UE capture 驗證器 |
 
-### 2.2 BS TX hook
+### 2.2 BS TX 資料
 
-BS 的錄製流程分成三個部分：
+BS 會在 encode path 保存 payload、information bits、coded bits、QPSK indices
+與 packet offset mapping；modulation path 保存 TX ground-truth grid、resource
+map 和 TX IQ；最後只有完整 timed send 成功的 frame 才會以
+`tx_send_complete: true` 提交。
 
-1. Encode path 保存原始 payload、information bits、coded bits、QPSK indices 與
-   packet offset mapping。
-2. Modulation path 保存 transmitter ground-truth grid、resource type map 與完整
-   time-domain TX IQ。
-3. TX path 只有在完整 timed send 成功後才提交 record，並寫入
-   `tx_send_complete: true`、`air_frame_seq` 與 frame start identity。
+`communication_full` 的意義是「完整保存已存在的通訊資料」，不會自動產生
+payload。若沒有程式向 BS 的 UDP input 傳送資料，frame 只會有：
 
-因此 Phase 1 的 SER／BER reference 必須來自 transmitter ground truth，不能用 UE
-hard decision 當作 ground truth。
+```text
+tx_raw_iq
+tx_symbol_grid
+tx_resource_type
+```
 
-### 2.3 UE DL RX hook
+此時會缺少：
 
-UE 在 aligned frame 建立 capture context，demod worker 依處理順序加入：
+```text
+tx_payload
+tx_bits
+tx_coded_bits
+tx_qpsk_indices
+```
 
-- aligned raw RX IQ。
+嚴格 validator 會正確地判定這種無 payload frame 不合格。
+
+### 2.3 UE DL RX 資料
+
+UE 會保存：
+
+- Aligned raw RX IQ。
 - FFT 後、equalization 前的 `rx_symbol_grid`。
-- channel estimate 與對應的 anchor symbol indices。
-- equalization 後的 `rx_equalized_grid`。
-- floating-point `llr.npy` 或 fixed-point `llr_i16.npy`。
+- Channel estimate 與 anchor symbol indices。
+- Equalization 後的 `rx_equalized_grid`。
+- `llr.npy` 或 `llr_i16.npy`。
 
-最後由 ordered collector 在 generation 檢查後提交，使 recorder 的順序和 UE
-接受的 demod result 順序一致。`rx_symbol_grid` 的 provenance 必須是
-`post_fft_pre_equalizer`，channel stage 必須是 `pre_equalizer`。
+`rx_symbol_grid` 的 provenance 必須是 `post_fft_pre_equalizer`，channel stage
+必須是 `pre_equalizer`。
 
-### 2.4 Recorder thread 與 transaction
+### 2.4 Atomic frame transaction
 
-`reserve(source_frame_index)` 先套用 start／stride／max filter，再做較昂貴的
-capture copy。`submit()` 不等待磁碟；queue 滿時依設定 drop newest 或停止接受
-新 record，並留下 stats／event。
-
-Writer thread 對每個 frame 執行：
+Writer thread 會先寫入暫存目錄：
 
 ```text
 frame000000123.partial.writerNNNNNNNNN
-  └─ 寫 artifacts、config snapshot 與 metadata.json
-       └─ rename 為 frame000000123
-            └─ append index.jsonl
 ```
 
-只有 rename 完成的 frame 才會加入 index。Loader 會忽略 `.partial.*`，避免分析
-到半寫入資料。
-
-## 3. Dataset 結構
-
-若 BS 與 UE 的 `output_dir` 都是 `/tmp/openisac-phase1`，dataset ID 分別為
-`phase1_bs_001` 和 `phase1_ue_001`，會得到：
+所有 artifacts、設定快照與 `metadata.json` 完成後，才 rename 成：
 
 ```text
-/tmp/openisac-phase1/
-├─ phase1_bs_001/
-│  ├─ dataset.json
-│  ├─ index.jsonl
-│  ├─ events.jsonl
-│  ├─ recorder_stats.json
-│  ├─ configs/
-│  │  ├─ BS.yaml
-│  │  └─ UE.yaml
-│  └─ nodes/bs0/
-│     ├─ node.json
-│     └─ roles/bs_downlink_tx/frames/frame000000000/
-└─ phase1_ue_001/
-   ├─ dataset.json
-   ├─ index.jsonl
-   ├─ events.jsonl
-   ├─ recorder_stats.json
-   ├─ configs/
-   │  ├─ BS.yaml
-   │  └─ UE.yaml
-   └─ nodes/ue0/
-      ├─ node.json
-      └─ roles/ue_downlink_rx/frames/frame000000000/
+frame000000123
 ```
 
-### 3.1 `communication_full` artifacts
+最後才 append `index.jsonl`。因此 loader 不會把半寫入 frame 當成有效資料。
 
-| Role | 預期 artifact |
-|---|---|
-| `bs_downlink_tx` | `tx_raw_iq.bin`、`tx_symbol_grid.npy`、`tx_resource_type.npy`、`tx_payload.bin`、`tx_bits.bin`、`tx_coded_bits.bin`、`tx_qpsk_indices.npy` |
-| `ue_downlink_rx` | `rx_raw_iq.bin`、`rx_symbol_grid.npy`、`rx_equalized_grid.npy`、`channel_est.npy`、`channel_anchor_symbols.npy`、`llr.npy` 或 `llr_i16.npy` |
+## 3. 測試環境
 
-每個 frame 另有 `metadata.json` 與 `config/BS.yaml`、`config/UE.yaml`。Grid 寫入
-Dataset 後的 shape 一律是 `(subcarrier, ofdm_symbol)`。
+以下命令以 VMware repository root 為例：
 
-## 4. Recorder 設定
-
-先複製 simulator 設定到 build directory，再分別修改 BS.yaml 與 UE.yaml。建議
-測試使用新的 dataset ID，因為 recorder 會拒絕覆寫既有 session。
-
-BS：
-
-```yaml
-offline_recorder:
-  enable: true
-  output_dir: /tmp/openisac-phase1
-  dataset_id: phase1_bs_001
-  node_id: bs0
-  profile: communication_full
-  queue_capacity_frames: 64
-  start_frame: 0
-  max_frames: 3
-  frame_stride: 1
-  drop_policy: drop_newest
-  yaml_snapshots: [BS.yaml, UE.yaml]
+```bash
+cd /home/jasmine/workarea/OpenISAC_Offline
+source .venv/bin/activate
 ```
 
-UE：
+若虛擬環境位於其他位置，請改用實際路徑。Python validator 需要 NumPy。
 
-```yaml
-offline_recorder:
-  enable: true
-  output_dir: /tmp/openisac-phase1
-  dataset_id: phase1_ue_001
-  node_id: ue0
-  profile: communication_full
-  queue_capacity_frames: 64
-  start_frame: 0
-  max_frames: 3
-  frame_stride: 1
-  drop_policy: drop_newest
-  yaml_snapshots: [BS.yaml, UE.yaml]
-```
-
-測試只驗證 Phase 1 通訊時，可在 BS.yaml 的 `simulation:` 設定：
-
-```yaml
-simulation:
-  enable_comm_rx: true
-  enable_sensing_rx: false
-  enable_uplink: false
-```
-
-BS.yaml 與 UE.yaml 的 `simulation.session` 必須相同。
-
-## 5. 測試層級
-
-Phase 1 應依序通過 core regression、完整 Ubuntu build 及 simulator capture。
-
-### 5.1 Core regression
-
-Core-only 測試不需要 UHD、AFF3CT、FFTW、ZeroMQ 或 yaml-cpp：
+## 4. Core regression
 
 ```bash
 cmake -S . -B build-phase1-core \
@@ -243,23 +159,10 @@ ctest --test-dir build-phase1-core \
   -R '^(OfflineWriterCppUnit|OfflineWriterPythonInterop|OfflineRecorderCppUnit|OfflineRecorderPythonInterop)$'
 ```
 
-這四個 CTest 分別驗證 Phase 0 writer、writer 跨語言互通、recorder config／queue／
-lifecycle，以及完整 recorder dataset 跨語言互通。
+Phase 1 完成提交 `7af5d07` 的完整 CTest 預期是 `5/5`。目前 `main` 已加入
+Phase 2，不使用測試名稱篩選時，CTest 數量會更多。
 
-若測試完成提交 `7af5d07` 本身，可直接執行該版本的全部 CTest：
-
-```bash
-ctest --test-dir build-phase1-core --output-on-failure
-```
-
-預期為 `100% tests passed, 0 tests failed out of 5`。目前 `main` 已加入 Phase 2，
-全部 CTest 的數量會更多；使用上面的 `-R` 可只看 Phase 0／1 的 C++ 與互通測試。
-
-### 5.2 完整 Ubuntu build
-
-這一步確認 Phase 1 hooks 能和真正的 OpenISAC BS／UE pipeline 一起編譯。Ubuntu
-環境必須已安裝 OpenISAC 的 UHD、AFF3CT、FFTW、Boost、OpenMP、yaml-cpp 與
-ZeroMQ 依賴。
+## 5. 完整 Ubuntu build
 
 ```bash
 cmake -S . -B build-phase1 \
@@ -276,113 +179,226 @@ ctest --test-dir build-phase1 \
   -R '^(OfflineWriterCppUnit|OfflineWriterPythonInterop|OfflineRecorderCppUnit|OfflineRecorderPythonInterop)$'
 ```
 
-Release 前應另建一個 Release build directory，重做相同 build 與 CTest，避免
-最佳化後才出現的錯誤：
+Release 前應以 `-DCMAKE_BUILD_TYPE=Release` 建立另一個 build directory，重做
+相同的 build 與 CTest。
 
-```bash
-cmake -S . -B build-phase1-release \
-  -DOPENISAC_BUILD_OFFLINE_TESTS=ON \
-  -DCMAKE_BUILD_TYPE=Release
+## 6. ChannelSimulator 整合測試
 
-cmake --build build-phase1-release --parallel --target \
-  BS UE ChannelSimulator \
-  OfflineWriterTests OfflineWriterFixture \
-  OfflineRecorderTests OfflineRecorderFixture
+### 6.1 準備設定
 
-ctest --test-dir build-phase1-release \
-  --output-on-failure \
-  -R '^(OfflineWriterCppUnit|OfflineWriterPythonInterop|OfflineRecorderCppUnit|OfflineRecorderPythonInterop)$'
-```
-
-### 5.3 ChannelSimulator 整合測試
-
-在 Ubuntu repository root 準備設定：
+從 repository root 複製設定：
 
 ```bash
 cp config/BS_Sim.yaml build-phase1/BS.yaml
 cp config/UE_Sim.yaml build-phase1/UE.yaml
 ```
 
-依第 4 節修改 `build-phase1/BS.yaml` 與 `build-phase1/UE.yaml`。三個 terminal
-都切到同一個 build directory，依序啟動：
+純 Phase 1 測試在 `build-phase1/BS.yaml` 使用：
 
-Terminal 1：
+```yaml
+simulation:
+  session: oisac_sim
+  enable_comm_rx: true
+  enable_sensing_rx: false
+  enable_uplink: false
+```
+
+BS 與 UE 的 `simulation.session` 必須相同。
+
+BS recorder：
+
+```yaml
+offline_recorder:
+  enable: true
+  output_dir: ./tmp/openisac-phase1
+  dataset_id: phase1_bs_001
+  node_id: bs0
+  profile: communication_full
+  queue_capacity_frames: 64
+  start_frame: 100
+  max_frames: 10
+  frame_stride: 1
+  drop_policy: drop_newest
+  yaml_snapshots: [BS.yaml, UE.yaml]
+```
+
+UE recorder：
+
+```yaml
+offline_recorder:
+  enable: true
+  output_dir: ./tmp/openisac-phase1
+  dataset_id: phase1_ue_001
+  node_id: ue0
+  profile: communication_full
+  queue_capacity_frames: 64
+  start_frame: 100
+  max_frames: 10
+  frame_stride: 1
+  drop_policy: drop_newest
+  yaml_snapshots: [BS.yaml, UE.yaml]
+```
+
+因三個程序都從 `build-phase1` 啟動，相對路徑：
+
+```text
+./tmp/openisac-phase1
+```
+
+實際會解析成：
+
+```text
+/home/jasmine/workarea/OpenISAC_Offline/build-phase1/tmp/openisac-phase1
+```
+
+每次重跑應更換 dataset ID，例如改成 `phase1_bs_002`、`phase1_ue_002`；
+recorder 會拒絕覆寫既有 session。
+
+`start_frame: 100` 讓 UDP、encode、modulation 與 UE synchronization 有暖機時間，
+避免前幾個無 payload frame 被選入。
+
+### 6.2 啟動程序
+
+Terminal 1：先啟動 ChannelSimulator。
 
 ```bash
-cd build-phase1
+cd /home/jasmine/workarea/OpenISAC_Offline/build-phase1
 ./ChannelSimulator
 ```
 
-Terminal 2：
+Terminal 2：啟動 UE，讓接收端先等待訊號。
 
 ```bash
-cd build-phase1
-./BS
-```
-
-Terminal 3：
-
-```bash
-cd build-phase1
+cd /home/jasmine/workarea/OpenISAC_Offline/build-phase1
 ./UE
 ```
 
-必須先啟動 `ChannelSimulator`，再啟動 BS 和 UE。等 BS、UE 都至少錄滿設定的
-三個 frame 後，使用正常的 `Ctrl+C` 依序停止 UE、BS，最後停止
-`ChannelSimulator`。不要用 `kill -9`，否則 recorder 沒有機會 flush queue、
-寫出 `recorder_stats.json` 及將 `dataset.json` 改成 final status。
-
-回到 repository root 執行：
+Terminal 3：在啟動 BS 前，持續向 UDP port `50000` 提供 payload。
 
 ```bash
-python3 -B offline/tests/validate_phase1_capture.py \
-  /tmp/openisac-phase1/phase1_bs_001 \
-  /tmp/openisac-phase1/phase1_ue_001 \
-  --expected-frames 3
+python3 - <<'PY'
+import socket
+import time
+
+sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+payload = bytes(i % 256 for i in range(1024))
+
+print("持續送往 127.0.0.1:50000；按 Ctrl+C 停止")
+try:
+    while True:
+        sock.sendto(payload, ("127.0.0.1", 50000))
+        time.sleep(0.01)
+except KeyboardInterrupt:
+    pass
+finally:
+    sock.close()
+PY
 ```
 
-成功時會輸出一個 JSON summary，其中 BS 與 UE 的 `frames` 都是 `3`，且程式
-exit code 為 `0`。
+Terminal 4：最後啟動 BS。
 
-## 6. 成功定義
+```bash
+cd /home/jasmine/workarea/OpenISAC_Offline/build-phase1
+./BS
+```
 
-Phase 1 只有在以下條件全部成立時才算成功：
+等待 BS 與 UE 都錄滿 10 個 frame。正常停止順序：
 
-1. Debug 與 Release 都能完成 `BS`、`UE`、`ChannelSimulator` 及 Offline 測試
-   targets 的編譯。
-2. Python unit tests 顯示 `OK`，Phase 0／1 的四個 CTest 全部 `Passed`。
-3. BS dataset 只有 node `bs0`／role `bs_downlink_tx`，UE dataset 只有 node
-   `ue0`／role `ue_downlink_rx`。
-4. validator exit code 為 `0`，兩邊 frame 數符合 `--expected-frames`，所有必要
-   artifact、dtype、shape、axis、provenance 與 config SHA-256 均通過驗證。
-5. BS 的 `air_frame_seq` 嚴格遞增，TX record 都有 `tx_send_complete: true`。
-6. 兩個 `dataset.json` 的 final status 都是 `complete`。
+1. `Ctrl+C` 停止 BS。
+2. `Ctrl+C` 停止 UE。
+3. 停止 UDP sender。
+4. 最後停止 ChannelSimulator。
+
+不要使用 `kill -9`，否則 recorder 無法排空佇列、寫入
+`recorder_stats.json`，也無法把 `dataset.json` 改成最終狀態。
+
+### 6.3 驗證資料
+
+回到 repository root：
+
+```bash
+cd /home/jasmine/workarea/OpenISAC_Offline
+
+python3 -B offline/tests/validate_phase1_capture.py \
+  ./build-phase1/tmp/openisac-phase1/phase1_bs_001 \
+  ./build-phase1/tmp/openisac-phase1/phase1_ue_001 \
+  --expected-frames 10
+```
+
+成功時會輸出類似：
+
+```json
+{
+  "bs": {"frames": 10, "payload_bytes": 10240},
+  "ue": {"frames": 10, "llrs": 123456}
+}
+```
+
+實際 `payload_bytes` 與 `llrs` 數量依 waveform 設定而定，但兩邊的 `frames`
+必須都是 10，且程式 exit code 必須是 `0`。
+
+## 7. 輸出結構
+
+```text
+build-phase1/tmp/openisac-phase1/
+├─ phase1_bs_001/
+│  ├─ dataset.json
+│  ├─ index.jsonl
+│  ├─ events.jsonl
+│  ├─ recorder_stats.json
+│  └─ nodes/bs0/roles/bs_downlink_tx/frames/
+└─ phase1_ue_001/
+   ├─ dataset.json
+   ├─ index.jsonl
+   ├─ events.jsonl
+   ├─ recorder_stats.json
+   └─ nodes/ue0/roles/ue_downlink_rx/frames/
+```
+
+`communication_full` 的必要 artifacts：
+
+| Role | 必要 artifacts |
+|---|---|
+| `bs_downlink_tx` | `tx_raw_iq`、`tx_symbol_grid`、`tx_resource_type`、`tx_payload`、`tx_bits`、`tx_coded_bits`、`tx_qpsk_indices` |
+| `ue_downlink_rx` | `rx_raw_iq`、`rx_symbol_grid`、`rx_equalized_grid`、`channel_est`、`channel_anchor_symbols`、`llr` 或 `llr_i16` |
+
+## 8. 成功定義
+
+Phase 1 必須同時符合：
+
+1. Debug 與 Release 都能編譯 BS、UE、ChannelSimulator 及 Offline 測試 targets。
+2. Python unit tests 與 Phase 0／1 CTest 全部通過。
+3. Validator exit code 為 `0`。
+4. BS 只有 `bs0/bs_downlink_tx`，UE 只有 `ue0/ue_downlink_rx`。
+5. BS `air_frame_seq` 嚴格遞增，所有 TX record 都是完整 send。
+6. 兩個 `dataset.json` 都是 `status: complete`。
 7. 兩個 `recorder_stats.json` 都符合：
 
    ```text
-   frames_selected == frames_accepted == frames_committed == expected_frames
+   frames_selected == frames_accepted == frames_committed == 10
    frames_not_submitted == 0
    frames_dropped_queue_full == 0
    writer_failures == 0
    events_dropped_queue_full == 0
    ```
 
-8. dataset tree 中沒有殘留 `.partial.*` frame directory。
+8. 沒有殘留 `.partial.*` frame directory。
 
-`frames_rejected_filter` 因 `start_frame`、`frame_stride` 或已達 `max_frames` 而大於
-零是正常的，不代表 recorder drop。BER／SER 非零也不代表 recorder 失敗；那是
-通道與解調結果，Phase 1 recorder 的成功條件是 reference、artifact 與 provenance
-正確且資料沒有非預期遺失。
+`frames_rejected_filter` 因暖機、stride 或達到 `max_frames` 而大於零是正常的。
 
-## 7. 常見失敗
+## 9. 常見訊息與問題
 
-| 現象 | 檢查方向 |
+| 訊息／現象 | 判讀 |
 |---|---|
-| `session already exists; refusing to overwrite` | 使用新的 `dataset_id`，不要直接重用舊 session root |
-| 三程序啟動後卡住 | 確認先啟動 `ChannelSimulator`，`simulation.session` 一致，且所有 enabled RX 都有 consumer |
-| YAML snapshot 找不到 | 三程序應從含有 `BS.yaml`、`UE.yaml` 的 build directory 啟動 |
-| `dataset.json` 停在 `recording` | 程序未正常 shutdown；用 `Ctrl+C`，不要用 `kill -9` |
-| `complete_with_drops` | 查看 `recorder_stats.json` 與 `events.jsonl`；測試可先提高 queue capacity、降低 frame 數並確認磁碟速度 |
-| validator frame 數不足 | 確認 `max_frames`、`start_frame`、`frame_stride`，並在 shutdown 前等兩邊錄滿 |
-| UE 缺少 LLR 或 channel | 確認使用 `communication_full`，以及 UE demod frame 有通過 ordered collector |
-| config hash mismatch | 錄製開始後不要修改 build directory 內被 snapshot 的 YAML |
+| `missing BS artifacts ['tx_bits', ...]` | BS 沒有收到 UDP payload，或選到了暖機前的空 frame |
+| `UDP recv intermediate buffer full` | Traffic generator 比 VM encoder 快；這不是 recorder queue drop，可把 sender sleep 調成 `0.02` |
+| `TX Underflow` 只出現在 `Ctrl+C` 後 | 通常是停止時中斷正在傳送的 frame；已提交資料不受影響 |
+| 正常運行期間持續 `TX Underflow` | 檢查 VM CPU、模擬器 backpressure 與程序啟動順序 |
+| `session already exists` | 更換 dataset ID |
+| `dataset.json` 停在 `recording` | 程序未正常結束；不要使用 `kill -9` |
+| `complete_with_drops` | 查看 `recorder_stats.json` 與 `events.jsonl` |
+| 找不到輸出 | 相對路徑以程序的 working directory 為基準，不是 repository root |
+
+`plot_sensing_fast.py` 不讀取 Phase 1 dataset，它顯示的是 BS 經 ZMQ 送出的即時
+感知資料。純 Phase 1 測試設定 `enable_sensing_rx: false` 時無法使用它是正常的，
+而且它不是 Phase 1 驗收項目。
