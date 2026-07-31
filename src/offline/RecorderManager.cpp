@@ -323,8 +323,38 @@ std::string link_direction(CaptureRole role) {
     case CaptureRole::BsDownlinkTx:
     case CaptureRole::UeDownlinkRx:
         return "downlink";
+    case CaptureRole::BsMonostaticRx:
+    case CaptureRole::UeBistatic:
+        return "sensing";
     }
     return "derived";
+}
+
+std::string capture_role_name(const CaptureRecord& record) {
+    if (record.role == CaptureRole::BsMonostaticRx) {
+        if (!record.logical_channel_id.has_value()) {
+            throw std::invalid_argument(
+                "monostatic sensing capture requires logical_channel_id");
+        }
+        return std::string("bs_monostatic_rx_ch") +
+               std::to_string(*record.logical_channel_id);
+    }
+    return to_string(record.role);
+}
+
+bool acquire_producer_slot(
+    std::atomic_flag& active,
+    std::size_t maximum_attempts) noexcept
+{
+    for (std::size_t attempt = 0; attempt < maximum_attempts; ++attempt) {
+        if (!active.test_and_set(std::memory_order_acquire)) {
+            return true;
+        }
+        // Compiler-only fence: keep the retry bounded and avoid a scheduler
+        // sleep on sensing compute threads.
+        std::atomic_signal_fence(std::memory_order_seq_cst);
+    }
+    return false;
 }
 
 std::string compiler_string() {
@@ -458,15 +488,47 @@ std::optional<std::uint64_t> RecorderManager::reserve(
         return std::nullopt;
     }
 
-    std::uint64_t selected = frames_selected_.load(std::memory_order_relaxed);
+    std::uint64_t selected =
+        primary_frames_selected_.load(std::memory_order_relaxed);
     while (true) {
         if (config_.max_frames != 0 && selected >= config_.max_frames) {
             frames_rejected_filter_.fetch_add(1, std::memory_order_relaxed);
             return std::nullopt;
         }
-        if (frames_selected_.compare_exchange_weak(
+        if (primary_frames_selected_.compare_exchange_weak(
                 selected, selected + 1U, std::memory_order_acq_rel, std::memory_order_relaxed)) {
-            return selected;
+            frames_selected_.fetch_add(1, std::memory_order_relaxed);
+            return next_local_capture_index_.fetch_add(
+                1, std::memory_order_relaxed);
+        }
+    }
+}
+
+std::optional<std::uint64_t> RecorderManager::reserve_sensing_batch(
+    std::uint64_t source_frame_index) noexcept
+{
+    if (!accepting()) return std::nullopt;
+    frames_considered_.fetch_add(1, std::memory_order_relaxed);
+    if (source_frame_index < config_.start_frame ||
+        ((source_frame_index - config_.start_frame) % config_.frame_stride) != 0U) {
+        frames_rejected_filter_.fetch_add(1, std::memory_order_relaxed);
+        return std::nullopt;
+    }
+
+    std::uint64_t selected =
+        sensing_batches_selected_.load(std::memory_order_relaxed);
+    while (true) {
+        if (config_.max_frames != 0 && selected >= config_.max_frames) {
+            frames_rejected_filter_.fetch_add(1, std::memory_order_relaxed);
+            return std::nullopt;
+        }
+        if (sensing_batches_selected_.compare_exchange_weak(
+                selected, selected + 1U,
+                std::memory_order_acq_rel,
+                std::memory_order_relaxed)) {
+            frames_selected_.fetch_add(1, std::memory_order_relaxed);
+            return next_local_capture_index_.fetch_add(
+                1, std::memory_order_relaxed);
         }
     }
 }
@@ -477,11 +539,23 @@ bool RecorderManager::submit(CaptureRecord&& record) noexcept {
     const std::uint64_t air_frame_seq = record.identity.air_frame_seq.value_or(0);
     const bool has_air_frame_seq = record.identity.air_frame_seq.has_value();
     const std::uint64_t generation = record.identity.generation;
-    if (!records_.try_push(std::move(record))) {
+    const std::size_t producer_attempts =
+        config_.captures_sensing() ? 64U : 1U;
+    const bool acquired = acquire_producer_slot(
+        record_producer_active_,
+        producer_attempts);
+    bool queued = false;
+    if (acquired) {
+        queued = records_.try_push(std::move(record));
+        record_producer_active_.clear(std::memory_order_release);
+    }
+    if (!queued) {
         frames_dropped_queue_full_.fetch_add(1, std::memory_order_relaxed);
         RecorderEvent event;
         event.event = "recorder_queue_drop";
-        event.detail = "capture record queue full";
+        event.detail = !acquired
+            ? "capture record producer contention"
+            : "capture record queue full";
         event.local_capture_index = local_capture_index;
         if (has_air_frame_seq) event.air_frame_seq = air_frame_seq;
         event.generation = generation;
@@ -501,7 +575,14 @@ bool RecorderManager::submit(CaptureRecord&& record) noexcept {
 bool RecorderManager::emit_event(RecorderEvent&& event) noexcept {
     if (!started_.load(std::memory_order_acquire)) return false;
     if (event.host_time_ns == 0) event.host_time_ns = recorder_host_time_ns();
-    if (!events_.try_push(std::move(event))) {
+    const bool producer_busy =
+        event_producer_active_.test_and_set(std::memory_order_acquire);
+    bool queued = false;
+    if (!producer_busy) {
+        queued = events_.try_push(std::move(event));
+        event_producer_active_.clear(std::memory_order_release);
+    }
+    if (!queued) {
         events_dropped_queue_full_.fetch_add(1, std::memory_order_relaxed);
         return false;
     }
@@ -542,6 +623,24 @@ RecorderStats RecorderManager::stats() const noexcept {
     result.maximum_write_latency_ms =
         static_cast<double>(maximum_write_latency_ns_.load(std::memory_order_relaxed)) / 1.0e6;
     return result;
+}
+
+std::string RecorderManager::file_sha256(const std::filesystem::path& path) {
+    return sha256(read_file(path));
+}
+
+std::string RecorderManager::bytes_sha256(
+    const std::uint8_t* bytes,
+    std::size_t size)
+{
+    if (size == 0) {
+        return sha256({});
+    }
+    if (bytes == nullptr) {
+        throw std::invalid_argument(
+            "cannot hash a null byte buffer with non-zero size");
+    }
+    return sha256(std::vector<std::uint8_t>(bytes, bytes + size));
 }
 
 void RecorderManager::note_queue_depth(std::uint64_t depth) noexcept {
@@ -756,13 +855,14 @@ void RecorderManager::write_record(CaptureRecord& record) {
     }
     const std::uint64_t writer_sequence =
         writer_sequence_.fetch_add(1, std::memory_order_relaxed);
+    const std::string role_name = capture_role_name(record);
     const std::string final_name = frame_name(record.identity.local_capture_index);
     std::ostringstream partial_suffix;
     partial_suffix << final_name << ".partial.writer"
                    << std::setw(9) << std::setfill('0') << writer_sequence;
     const std::filesystem::path frames_dir =
         session_root_ / "nodes" / config_.node_id / "roles" /
-        to_string(record.role) / "frames";
+        role_name / "frames";
     const std::filesystem::path partial_dir = frames_dir / partial_suffix.str();
     const std::filesystem::path final_dir = frames_dir / final_name;
     std::filesystem::create_directories(frames_dir);
@@ -989,6 +1089,28 @@ void RecorderManager::write_record(CaptureRecord& record) {
         add_artifact("llr_i16", json.str());
     }
 
+    if (!record.artifacts.sensing_channel_pre_mti.empty()) {
+        const std::size_t rows = record.sensing.symbol_count;
+        const std::size_t cols = record.sensing.range_fft_size;
+        if (rows == 0 || cols == 0 ||
+            record.artifacts.sensing_channel_pre_mti.size() != rows * cols) {
+            throw std::invalid_argument(
+                "sensing pre-MTI channel size does not match sensing dimensions");
+        }
+        NpyWriter::write_complex64(
+            partial_dir / "sensing_channel_pre_mti.npy",
+            record.artifacts.sensing_channel_pre_mti.data(),
+            record.artifacts.sensing_channel_pre_mti.size(),
+            {rows, cols});
+        std::ostringstream json;
+        json << "{\"path\": \"sensing_channel_pre_mti.npy\", "
+             << "\"dtype\": \"<c8\", \"shape\": [" << rows << ", " << cols
+             << "], \"axes\": [\"slow_time\", \"subcarrier_or_zero_pad\"], "
+             << "\"stage\": \"post_channel_estimate_post_calibration_pre_mti\", "
+             << "\"fft_index_order\": \"shifted\"}";
+        add_artifact("sensing_channel_pre_mti", json.str());
+    }
+
     const std::filesystem::path frame_config_dir = partial_dir / "config";
     std::filesystem::create_directory(frame_config_dir);
     auto snapshot_entry = [&](const char* name) {
@@ -1031,8 +1153,9 @@ void RecorderManager::write_record(CaptureRecord& record) {
              << "  \"status\": \"complete\",\n"
              << "  \"dataset_id\": " << json_quote(config_.dataset_id) << ",\n"
              << "  \"node_id\": " << json_quote(config_.node_id) << ",\n"
-             << "  \"role\": " << json_quote(to_string(record.role)) << ",\n"
+             << "  \"role\": " << json_quote(role_name) << ",\n"
              << "  \"link_direction\": " << json_quote(link_direction(record.role)) << ",\n"
+             << "  \"record_kind\": " << json_quote(to_string(record.kind)) << ",\n"
              << "  \"local_capture_index\": " << record.identity.local_capture_index << ",\n"
              << "  \"identity\": {\n"
              << "    \"air_frame_seq\": "
@@ -1067,7 +1190,7 @@ void RecorderManager::write_record(CaptureRecord& record) {
              << "\"duplex_mode\": " << json_quote(record.rf.duplex_mode) << "},\n"
              << "  \"provenance\": {\n"
              << "    \"tx_grid_source\": "
-             << (record.role == CaptureRole::BsDownlinkTx
+             << (!record.artifacts.tx_symbol_grid.empty()
                      ? "\"transmitter_ground_truth\"" : "null")
              << ",\n"
              << "    \"rx_grid_stage\": "
@@ -1078,7 +1201,7 @@ void RecorderManager::write_record(CaptureRecord& record) {
              << "\n"
              << "  },\n"
              << "  \"ground_truth_provenance\": {\"tx_grid_source\": "
-             << (record.role == CaptureRole::BsDownlinkTx
+             << (!record.artifacts.tx_symbol_grid.empty()
                      ? "\"transmitter_ground_truth\"" : "null")
              << "},\n"
              << "  \"tx_send_complete\": "
@@ -1102,7 +1225,47 @@ void RecorderManager::write_record(CaptureRecord& record) {
                  << ", \"qpsk_offset\": " << packet.qpsk_offset
                  << ", \"qpsk_count\": " << packet.qpsk_count << "}";
     }
-    metadata << "],\n"
+    metadata << "],\n";
+    if (record.kind == CaptureKind::SensingBatch ||
+        record.kind == CaptureKind::PairedRadioFrame) {
+        metadata << "  \"sensing\": {\n"
+                 << "    \"mode\": " << json_quote(record.sensing.mode) << ",\n"
+                 << "    \"logical_channel_id\": "
+                 << optional_integer_json(record.logical_channel_id) << ",\n"
+                 << "    \"symbol_count\": " << record.sensing.symbol_count << ",\n"
+                 << "    \"symbol_stride\": " << record.sensing.symbol_stride << ",\n"
+                 << "    \"range_fft_size\": " << record.sensing.range_fft_size << ",\n"
+                 << "    \"doppler_fft_size\": " << record.sensing.doppler_fft_size << ",\n"
+                 << "    \"range_window\": " << json_quote(record.sensing.range_window) << ",\n"
+                 << "    \"doppler_window\": " << json_quote(record.sensing.doppler_window) << ",\n"
+                 << "    \"fft_shift_convention\": "
+                 << json_quote(record.sensing.fft_shift_convention) << ",\n"
+                 << "    \"mti_enabled\": "
+                 << (record.sensing.mti_enabled ? "true" : "false") << ",\n"
+                 << "    \"selected_symbol_indices\": [";
+        for (std::size_t i = 0; i < record.sensing.selected_symbol_indices.size(); ++i) {
+            if (i != 0) metadata << ", ";
+            metadata << record.sensing.selected_symbol_indices[i];
+        }
+        metadata << "],\n"
+                 << "    \"selected_subcarrier_indices\": [";
+        for (std::size_t i = 0; i < record.sensing.selected_subcarrier_indices.size(); ++i) {
+            if (i != 0) metadata << ", ";
+            metadata << record.sensing.selected_subcarrier_indices[i];
+        }
+        metadata << "],\n"
+                 << "    \"calibration\": {\"applied\": "
+                 << (record.sensing.calibration_applied ? "true" : "false")
+                 << ", \"file\": "
+                 << (record.sensing.calibration_file.empty()
+                         ? "null" : json_quote(record.sensing.calibration_file))
+                 << ", \"sha256\": "
+                 << (record.sensing.calibration_sha256.empty()
+                         ? "null" : json_quote(record.sensing.calibration_sha256))
+                 << "}\n"
+                 << "  },\n";
+    }
+    metadata
              << "  \"artifacts\": {\n";
     for (std::size_t i = 0; i < artifact_json.size(); ++i) {
         metadata << "    " << artifact_json[i];
@@ -1130,8 +1293,9 @@ void RecorderManager::write_record(CaptureRecord& record) {
         std::filesystem::relative(final_dir, session_root_);
     std::ostringstream index;
     index << "{\"node_id\": " << json_quote(config_.node_id)
-          << ", \"role\": " << json_quote(to_string(record.role))
+          << ", \"role\": " << json_quote(role_name)
           << ", \"local_capture_index\": " << record.identity.local_capture_index
+          << ", \"record_kind\": " << json_quote(to_string(record.kind))
           << ", \"path\": " << json_quote(relative.generic_string())
           << ", \"radio_time_ns\": " << optional_integer_json(record.identity.radio_time_ns)
           << ", \"air_frame_seq\": " << optional_integer_json(record.identity.air_frame_seq)

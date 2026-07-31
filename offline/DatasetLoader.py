@@ -475,6 +475,35 @@ class DatasetLoader:
             raise DatasetFormatError(
                 f"{metadata_path} role mismatch: {metadata.get('role')!r} != {entry.get('role')!r}"
             )
+        role = metadata.get("role")
+        if not schema.is_standard_role(role):
+            raise DatasetFormatError(f"{metadata_path} has non-standard role: {role!r}")
+        link_direction = metadata.get("link_direction")
+        if link_direction not in schema.LINK_DIRECTIONS:
+            raise DatasetFormatError(
+                f"{metadata_path} has invalid link_direction: {link_direction!r}"
+            )
+        record_kind = metadata.get("record_kind")
+        if record_kind is not None and record_kind not in schema.RECORD_KINDS:
+            raise DatasetFormatError(
+                f"{metadata_path} has invalid record_kind: {record_kind!r}"
+            )
+        is_sensing_role = (
+            schema.is_monostatic_role(role) or role == schema.ROLE_UE_BISTATIC
+        )
+        if is_sensing_role:
+            if record_kind not in {
+                schema.RECORD_KIND_PAIRED_RADIO_FRAME,
+                schema.RECORD_KIND_SENSING_BATCH,
+            }:
+                raise DatasetFormatError(
+                    f"{metadata_path} sensing role requires paired or batch record_kind"
+                )
+            sensing = metadata.get("sensing")
+            if not isinstance(sensing, dict):
+                raise DatasetFormatError(
+                    f"{metadata_path} sensing role requires sensing metadata"
+                )
         if metadata.get("local_capture_index") != entry.get("local_capture_index"):
             raise DatasetFormatError(
                 f"{metadata_path} local_capture_index mismatch: "
@@ -560,6 +589,72 @@ class DatasetLoader:
                     subcarrier_axis = axes.index("subcarrier")
                     if arr.shape[subcarrier_axis] != fft_size:
                         raise ArtifactValidationError("Artifact 'channel_est' subcarrier axis size must equal fft_size")
+                if artifact_name == "sensing_channel_pre_mti":
+                    sensing = metadata.get("sensing")
+                    if not isinstance(sensing, dict):
+                        raise ArtifactValidationError(
+                            "Artifact 'sensing_channel_pre_mti' requires sensing metadata"
+                        )
+                    symbol_count = sensing.get("symbol_count")
+                    range_fft_size = sensing.get("range_fft_size")
+                    if (
+                        not isinstance(symbol_count, int)
+                        or symbol_count <= 0
+                        or not isinstance(range_fft_size, int)
+                        or range_fft_size <= 0
+                    ):
+                        raise ArtifactValidationError(
+                            "Sensing dimensions must be positive integers"
+                        )
+                    if tuple(arr.shape) != (symbol_count, range_fft_size):
+                        raise ArtifactValidationError(
+                            "Artifact 'sensing_channel_pre_mti' shape must match "
+                            "(sensing.symbol_count, sensing.range_fft_size)"
+                        )
+                    if axes is not None and tuple(axes) != tuple(
+                        schema.SENSING_CHANNEL_AXIS_ORDER
+                    ):
+                        raise ArtifactValidationError(
+                            "Artifact 'sensing_channel_pre_mti' axes mismatch"
+                        )
+                    selected_symbols = sensing.get("selected_symbol_indices")
+                    selected_subcarriers = sensing.get(
+                        "selected_subcarrier_indices"
+                    )
+                    if (
+                        not isinstance(selected_symbols, list)
+                        or len(selected_symbols) != symbol_count
+                        or not all(isinstance(value, int) for value in selected_symbols)
+                    ):
+                        raise ArtifactValidationError(
+                            "sensing.selected_symbol_indices must contain one "
+                            "integer per slow-time row"
+                        )
+                    if (
+                        not isinstance(selected_subcarriers, list)
+                        or not selected_subcarriers
+                        or len(selected_subcarriers) > range_fft_size
+                        or not all(
+                            isinstance(value, int) for value in selected_subcarriers
+                        )
+                    ):
+                        raise ArtifactValidationError(
+                            "sensing.selected_subcarrier_indices must be a "
+                            "non-empty integer list no longer than range_fft_size"
+                        )
+                    calibration = sensing.get("calibration")
+                    if (
+                        isinstance(calibration, dict)
+                        and calibration.get("applied") is True
+                    ):
+                        digest = calibration.get("sha256")
+                        if (
+                            not isinstance(digest, str)
+                            or re.fullmatch(r"[0-9a-f]{64}", digest) is None
+                        ):
+                            raise ArtifactValidationError(
+                                "Applied sensing calibration requires a SHA-256 digest"
+                            )
             else:
                 if artifact_name in _BIT_ARTIFACT_KEYS:
                     with artifact_path.open("rb") as bit_file:

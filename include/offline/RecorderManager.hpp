@@ -34,6 +34,11 @@ public:
      * is dropped, so gaps remain observable.
      */
     std::optional<std::uint64_t> reserve(std::uint64_t source_frame_index) noexcept;
+    // Sensing batches have a separate max_frames budget from paired radio
+    // frames so a long symbol-stride accumulation cannot be starved by the
+    // earlier raw-pair records.
+    std::optional<std::uint64_t> reserve_sensing_batch(
+        std::uint64_t source_frame_index) noexcept;
 
     bool submit(CaptureRecord&& record) noexcept;
     bool emit_event(RecorderEvent&& event) noexcept;
@@ -41,6 +46,10 @@ public:
     const RecorderConfig& config() const noexcept;
     const std::filesystem::path& session_root() const noexcept;
     RecorderStats stats() const noexcept;
+    static std::string file_sha256(const std::filesystem::path& path);
+    static std::string bytes_sha256(
+        const std::uint8_t* bytes,
+        std::size_t size);
 
     RecorderManager(const RecorderManager&) = delete;
     RecorderManager& operator=(const RecorderManager&) = delete;
@@ -66,6 +75,11 @@ private:
     std::vector<Snapshot> snapshots_;
     CaptureQueue<CaptureRecord> records_;
     CaptureQueue<RecorderEvent> events_;
+    // Serializes multiple sensing producers with a strictly bounded atomic
+    // retry. Communication TX/RX producers still make one immediate attempt,
+    // preserving their non-blocking hot path while the queue remains SPSC.
+    std::atomic_flag record_producer_active_ = ATOMIC_FLAG_INIT;
+    std::atomic_flag event_producer_active_ = ATOMIC_FLAG_INIT;
 
     std::atomic<bool> started_{false};
     std::atomic<bool> accepting_{false};
@@ -77,6 +91,9 @@ private:
 
     std::atomic<std::uint64_t> frames_considered_{0};
     std::atomic<std::uint64_t> frames_selected_{0};
+    std::atomic<std::uint64_t> primary_frames_selected_{0};
+    std::atomic<std::uint64_t> sensing_batches_selected_{0};
+    std::atomic<std::uint64_t> next_local_capture_index_{0};
     std::atomic<std::uint64_t> frames_accepted_{0};
     std::atomic<std::uint64_t> frames_committed_{0};
     std::atomic<std::uint64_t> frames_dropped_queue_full_{0};

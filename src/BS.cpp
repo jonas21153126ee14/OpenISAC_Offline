@@ -861,7 +861,8 @@ private:
                 },
                 [](size_t) {
                     return std::nullopt;
-                }
+                },
+                &_offline_recorder
             );
             channel->apply_shared_cfg(_shared_sensing_cfg);
             _sensing_channels.push_back(std::move(channel));
@@ -1799,7 +1800,9 @@ private:
             throw std::runtime_error("Failed to build symbol templates for data_resource_layout.");
         }
 
-        if (_offline_recorder.enabled() && _offline_recorder.config().wants_grid()) {
+        if (_offline_recorder.enabled() &&
+            _offline_recorder.config().captures_communication() &&
+            _offline_recorder.config().wants_grid()) {
             _offline_tx_resource_type.assign(
                 _cfg.ofdm.num_symbols * _cfg.ofdm.fft_size,
                 static_cast<std::uint8_t>(0));
@@ -1861,6 +1864,7 @@ private:
         const LDPCCodec::AlignedIntVector* exact_coded_bits = nullptr) const
     {
         if (!_offline_recorder.enabled() ||
+            !_offline_recorder.config().captures_communication() ||
             !_offline_recorder.config().wants_bits()) {
             return nullptr;
         }
@@ -1913,7 +1917,10 @@ private:
         const AlignedIntVector& qpsk_indices,
         const std::vector<EncodedPacketGroundTruth>& packet_truth) const
     {
-        if (!_offline_recorder.enabled()) return nullptr;
+        if (!_offline_recorder.enabled() ||
+            !_offline_recorder.config().captures_communication()) {
+            return nullptr;
+        }
         auto capture = std::make_unique<openisac::offline::CaptureRecord>();
         capture->role = openisac::offline::CaptureRole::BsDownlinkTx;
         capture->ofdm.fft_size = _cfg.ofdm.fft_size;
@@ -2896,7 +2903,8 @@ private:
                 // (Hard-RT is _tx_proc sample send, which never sleeps on empty.)
                 SPSCBackoff queue_backoff;
                 bool queued = false;
-                if (_offline_recorder.enabled()) {
+                if (_offline_recorder.enabled() &&
+                    _offline_recorder.config().captures_communication()) {
                     const auto local_capture_index =
                         _offline_recorder.reserve(_offline_tx_source_index++);
                     if (local_capture_index.has_value()) {

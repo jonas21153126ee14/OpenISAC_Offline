@@ -13,6 +13,8 @@ namespace openisac::offline {
 enum class CaptureRole {
     BsDownlinkTx,
     UeDownlinkRx,
+    BsMonostaticRx,
+    UeBistatic,
 };
 
 inline const char* to_string(CaptureRole role) noexcept {
@@ -21,8 +23,30 @@ inline const char* to_string(CaptureRole role) noexcept {
         return "bs_downlink_tx";
     case CaptureRole::UeDownlinkRx:
         return "ue_downlink_rx";
+    case CaptureRole::BsMonostaticRx:
+        return "bs_monostatic_rx";
+    case CaptureRole::UeBistatic:
+        return "ue_bistatic";
     }
     return "unknown";
+}
+
+enum class CaptureKind {
+    CommunicationFrame,
+    PairedRadioFrame,
+    SensingBatch,
+};
+
+inline const char* to_string(CaptureKind kind) noexcept {
+    switch (kind) {
+    case CaptureKind::CommunicationFrame:
+        return "communication_frame";
+    case CaptureKind::PairedRadioFrame:
+        return "paired_radio_frame";
+    case CaptureKind::SensingBatch:
+        return "sensing_batch";
+    }
+    return "communication_frame";
 }
 
 struct FrameIdentity {
@@ -85,14 +109,38 @@ struct CaptureArtifacts {
 
     std::vector<float> llr;
     std::vector<std::int16_t> llr_i16;
+
+    // Sensing matrices use contiguous [slow_time][subcarrier_or_range_bin]
+    // order. The writer preserves this as Dataset (K, N) C-order.
+    std::vector<std::complex<float>> sensing_channel_pre_mti;
+};
+
+struct SensingMetadata {
+    std::size_t symbol_count = 0;
+    std::size_t range_fft_size = 0;
+    std::size_t doppler_fft_size = 0;
+    std::size_t symbol_stride = 1;
+    std::vector<std::uint64_t> selected_symbol_indices;
+    std::vector<std::int32_t> selected_subcarrier_indices;
+    std::string range_window{"hamming_symmetric"};
+    std::string doppler_window{"hamming_symmetric"};
+    std::string fft_shift_convention{"range_input_fftshift_doppler_native"};
+    std::string mode;
+    bool mti_enabled = false;
+    bool calibration_applied = false;
+    std::string calibration_file;
+    std::string calibration_sha256;
 };
 
 struct CaptureRecord {
     CaptureRole role = CaptureRole::BsDownlinkTx;
+    CaptureKind kind = CaptureKind::CommunicationFrame;
+    std::optional<std::uint32_t> logical_channel_id;
     FrameIdentity identity;
     OfdmMetadata ofdm;
     RfMetadata rf;
     CaptureArtifacts artifacts;
+    SensingMetadata sensing;
 
     std::string rx_grid_stage;
     std::string channel_estimator;

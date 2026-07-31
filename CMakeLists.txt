@@ -128,6 +128,29 @@ if(OPENISAC_BUILD_OFFLINE_TESTS)
         OfflineRecorderPythonInterop
         PROPERTIES WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
     )
+
+    add_executable(
+        OfflineSensingRecorderFixture
+        tests/offline_sensing_recorder_fixture.cpp
+    )
+    target_link_libraries(OfflineSensingRecorderFixture PRIVATE OpenISACOfflineIO)
+    if(MSVC)
+        target_compile_options(OfflineSensingRecorderFixture PRIVATE /W4 /permissive-)
+    else()
+        target_compile_options(OfflineSensingRecorderFixture PRIVATE -Wall -Wextra -Wpedantic)
+    endif()
+    add_test(
+        NAME OfflineSensingRecorderPythonInterop
+        COMMAND
+            ${Python3_EXECUTABLE}
+            -B
+            ${CMAKE_CURRENT_SOURCE_DIR}/offline/tests/verify_cpp_sensing_recorder_interop.py
+            $<TARGET_FILE:OfflineSensingRecorderFixture>
+    )
+    set_tests_properties(
+        OfflineSensingRecorderPythonInterop
+        PROPERTIES WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+    )
 endif()
 
 if(NOT OPENISAC_OFFLINE_CORE_ONLY AND NOT OPENISAC_BUILD_OFFLINE_TESTS)
@@ -491,6 +514,45 @@ target_compile_options(ChannelSimulator PRIVATE
     ${COMMON_COMPILE_OPTIONS}
     -ffast-math  # Enable SIMD vectorization of complex<float> arithmetic
 )
+
+if(OPENISAC_BUILD_OFFLINE_TESTS)
+    add_executable(SensingRdFixture tests/sensing_rd_fixture.cpp)
+    target_include_directories(SensingRdFixture PRIVATE
+        ${UHD_INCLUDE_DIRS}
+        ${Boost_INCLUDE_DIRS}
+        ${FFTW3f_INCLUDE_DIRS}
+        ${YAMLCPP_INCLUDE_DIRS}
+        ${OPENISAC_ZMQ_INCLUDE_DIRS}
+        ${OPENISAC_INCLUDE_DIR}
+        ${CMAKE_CURRENT_SOURCE_DIR}
+    )
+    target_link_libraries(SensingRdFixture PRIVATE
+        OpenISACOfflineIO
+        ${UHD_LIBRARIES}
+        ${FFTW3f_LIBRARIES}
+        ${FFTW3f_THREADS_LIBRARY}
+        Threads::Threads
+        OpenMP::OpenMP_CXX
+        aff3ct::aff3ct-shared-lib
+        ${OPENISAC_YAMLCPP_TARGET}
+        ${YAMLCPP_LIBRARIES}
+        ${OPENISAC_ZMQ_LINK}
+        rt
+    )
+    target_compile_options(SensingRdFixture PRIVATE ${COMMON_COMPILE_OPTIONS})
+    add_test(
+        NAME OfflineSensingRdRuntimeInterop
+        COMMAND
+            ${Python3_EXECUTABLE}
+            -B
+            ${CMAKE_CURRENT_SOURCE_DIR}/offline/tests/verify_sensing_rd_interop.py
+            $<TARGET_FILE:SensingRdFixture>
+    )
+    set_tests_properties(
+        OfflineSensingRdRuntimeInterop
+        PROPERTIES WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+    )
+endif()
 
 #===========================================================
 # Standalone CPU LDPC fixed-point precision benchmark (no CUDA)

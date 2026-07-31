@@ -15,6 +15,7 @@
 #include "Common.hpp"
 #include "OFDMCore.hpp"
 #include "RadioBackend.hpp"
+#include "offline/RecorderManager.hpp"
 
 struct SharedSensingRuntime {
     size_t sensing_symbol_stride = 20;
@@ -61,7 +62,8 @@ public:
         std::shared_ptr<std::atomic<uint64_t>> batch_reset_symbol,
         BatchResetRequester batch_reset_requester,
         HeartbeatCallback heartbeat_sender,
-        CoreResolver core_resolver
+        CoreResolver core_resolver,
+        openisac::offline::RecorderManager* offline_recorder
     );
 
     ~SensingChannel();
@@ -202,6 +204,7 @@ private:
         std::vector<AlignedVector> compact_selected_tx_symbols;
         uint64_t next_symbol_to_sample = 0;
         uint64_t current_batch_first_symbol = 0;
+        uint64_t current_batch_generation = 0;
         bool batch_has_first_symbol = false;
         bool bistatic_active = false;
 
@@ -297,6 +300,21 @@ private:
         double prep_us,
         size_t symbol_count
     );
+    void _capture_monostatic_pair(
+        const AlignedVector& rx_frame_data,
+        const TxSymbolsFrame& tx_frame);
+    void _capture_bistatic_pair(
+        const SensingFrame& frame,
+        uint64_t frame_start_symbol_index);
+    void _capture_pre_mti_batch(
+        const AlignedVector& channel_buffer,
+        size_t range_stride,
+        size_t fft_size,
+        size_t symbol_count,
+        uint64_t first_symbol_index,
+        const std::vector<int>& selected_subcarrier_indices);
+    void _populate_sensing_record_common(
+        openisac::offline::CaptureRecord& record) const;
     void _prepare_backend_processing_state(
         SharedSensingRuntime& snapshot,
         bool& clear_micro_doppler);
@@ -343,6 +361,9 @@ private:
     BatchResetRequester _batch_reset_requester;
     HeartbeatCallback _heartbeat_sender;
     CoreResolver _core_resolver;
+    openisac::offline::RecorderManager* _offline_recorder = nullptr;
+    std::uint64_t _offline_next_local_capture_index = 0;
+    std::string _system_response_calibration_sha256;
     uint64_t _applied_batch_reset_symbol = 0;
 
     RxIoContext _rx_io;

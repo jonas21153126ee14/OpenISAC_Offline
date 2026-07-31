@@ -104,12 +104,25 @@ void test_config(TestContext& test) {
     test.check(config.wants_channel(), "communication_full defaults to channel");
     test.check(config.wants_llr(), "communication_full defaults to LLR");
     test.check(!config.wants_rd(), "communication_full does not default to RD");
+    test.check(
+        config.captures_communication(),
+        "communication_full enables communication capture");
+    test.check(
+        !config.captures_sensing(),
+        "communication_full excludes sensing capture");
 
     config.profile = CaptureProfile::MetadataOnly;
     test.check(!config.wants_raw_iq(), "metadata_only excludes raw IQ");
     test.check(!config.wants_grid(), "metadata_only excludes grids");
     config.save_grid = true;
     test.check(config.wants_grid(), "explicit artifact flag overrides profile");
+    config.profile = CaptureProfile::SensingPaired;
+    test.check(
+        !config.captures_communication(),
+        "sensing profile excludes communication hooks");
+    test.check(
+        config.captures_sensing(),
+        "sensing profile enables sensing hooks");
 
     test.check(
         openisac::offline::parse_capture_profile("tx_only") == CaptureProfile::TxOnly,

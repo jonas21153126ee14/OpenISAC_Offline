@@ -1028,7 +1028,8 @@ SensingChannel::SensingChannel(
     std::shared_ptr<std::atomic<uint64_t>> batch_reset_symbol,
     BatchResetRequester batch_reset_requester,
     HeartbeatCallback heartbeat_sender,
-    CoreResolver core_resolver
+    CoreResolver core_resolver,
+    openisac::offline::RecorderManager* offline_recorder
 )
   : _cfg(cfg),
     _role(role),
@@ -1039,6 +1040,7 @@ SensingChannel::SensingChannel(
     _batch_reset_requester(std::move(batch_reset_requester)),
     _heartbeat_sender(std::move(heartbeat_sender)),
     _core_resolver(std::move(core_resolver)),
+    _offline_recorder(offline_recorder),
     _rx_io(cfg, channel_cfg, logical_id),
     _compute(cfg, channel_cfg, logical_id, std::move(aggregated_sender), _output_ip, _output_port) {
     _rx_io.paired_queue->set_rx_recycler([this](AlignedVector&& frame) {
@@ -1062,6 +1064,20 @@ SensingChannel::SensingChannel(
     }
 
     _load_system_response_calibration();
+    {
+        std::lock_guard<std::mutex> lock(_system_response_mutex);
+        if (_system_response_calibration.loaded) {
+            try {
+                _system_response_calibration_sha256 =
+                    openisac::offline::RecorderManager::file_sha256(
+                        _system_response_calibration.file_path);
+            } catch (const std::exception& error) {
+                LOG_G_WARN_M(Sensing) << "[Sensing CH " << _rx_io.logical_id
+                             << "] failed to hash system-response calibration: "
+                             << error.what();
+            }
+        }
+    }
 
     if (_compute.delay_estimation_enabled && _compute.sensing_pipeline_disabled_by_mode) {
         LOG_G_INFO_M(Sensing) << "[Sensing CH " << _rx_io.logical_id
@@ -1122,6 +1138,234 @@ void SensingChannel::stop_bistatic() {
     _compute.sensing_sender.stop();
 }
 
+void SensingChannel::_populate_sensing_record_common(
+    openisac::offline::CaptureRecord& record) const
+{
+    record.role = _role == SensingRole::Monostatic
+        ? openisac::offline::CaptureRole::BsMonostaticRx
+        : openisac::offline::CaptureRole::UeBistatic;
+    if (_role == SensingRole::Monostatic) {
+        record.logical_channel_id = _rx_io.logical_id;
+    }
+    record.ofdm.fft_size = _cfg.ofdm.fft_size;
+    record.ofdm.cp_length = _cfg.ofdm.cp_length;
+    record.ofdm.num_symbols = _cfg.ofdm.num_symbols;
+    record.ofdm.sync_pos = _cfg.ofdm.sync_pos;
+    record.ofdm.sample_rate_hz = _cfg.rf_sampling.sample_rate;
+    record.ofdm.bandwidth_hz = _cfg.rf_sampling.bandwidth;
+    record.rf.center_frequency_hz = _cfg.downlink.center_freq;
+    record.rf.tx_gain_db = _cfg.downlink.tx_gain;
+    record.rf.rx_gain_db = _role == SensingRole::Monostatic
+        ? _rx_io.channel_cfg.rx_gain
+        : _cfg.rf_sampling.rx_gain;
+    record.rf.clock_source = _cfg.clock_time.clock_source;
+    record.rf.time_source = _cfg.clock_time.time_source;
+    record.rf.duplex_mode = duplex_mode_to_string(_cfg.uplink.duplex.mode);
+    record.sensing.mode = sensing_role_label(_role);
+    record.sensing.range_fft_size = _cfg.sensing.range_fft_size;
+    record.sensing.doppler_fft_size = _cfg.sensing.doppler_fft_size;
+    record.sensing.symbol_stride = _compute.active_stride;
+    record.sensing.mti_enabled = _compute.active_enable_mti;
+}
+
+void SensingChannel::_capture_monostatic_pair(
+    const AlignedVector& rx_frame_data,
+    const TxSymbolsFrame& tx_frame)
+{
+    if (_offline_recorder == nullptr ||
+        !_offline_recorder->config().captures_sensing()) {
+        return;
+    }
+    const auto selection =
+        _offline_recorder->reserve(tx_frame.frame_seq);
+    if (!selection.has_value() || tx_frame.symbols == nullptr) {
+        return;
+    }
+
+    openisac::offline::CaptureRecord record;
+    _populate_sensing_record_common(record);
+    record.kind = openisac::offline::CaptureKind::PairedRadioFrame;
+    record.identity.local_capture_index = _offline_next_local_capture_index++;
+    record.identity.air_frame_seq = tx_frame.frame_seq;
+    record.identity.frame_start_symbol_index =
+        tx_frame.frame_start_symbol_index;
+    record.identity.generation = tx_frame.generation;
+    record.identity.host_time_ns =
+        openisac::offline::recorder_host_time_ns();
+    record.sensing.symbol_count = tx_frame.symbols->size();
+    record.sensing.symbol_stride = 1;
+    record.sensing.selected_symbol_indices.reserve(tx_frame.symbols->size());
+    for (std::size_t symbol = 0; symbol < tx_frame.symbols->size(); ++symbol) {
+        record.sensing.selected_symbol_indices.push_back(
+            tx_frame.frame_start_symbol_index + symbol);
+    }
+
+    const auto& recorder_config = _offline_recorder->config();
+    if (recorder_config.wants_raw_iq()) {
+        record.artifacts.raw_iq.assign(
+            rx_frame_data.begin(), rx_frame_data.end());
+    }
+    if (recorder_config.wants_grid()) {
+        record.artifacts.tx_symbol_grid.reserve(
+            tx_frame.symbols->size() * _cfg.ofdm.fft_size);
+        for (const auto& symbol : *tx_frame.symbols) {
+            record.artifacts.tx_symbol_grid.insert(
+                record.artifacts.tx_symbol_grid.end(),
+                symbol.begin(),
+                symbol.end());
+        }
+    }
+    _offline_recorder->submit(std::move(record));
+}
+
+void SensingChannel::_capture_bistatic_pair(
+    const SensingFrame& frame,
+    uint64_t frame_start_symbol_index)
+{
+    if (_offline_recorder == nullptr ||
+        !_offline_recorder->config().captures_sensing()) {
+        return;
+    }
+    const std::size_t symbol_count =
+        std::min(frame.rx_symbols.size(), frame.tx_symbols.size());
+    if (symbol_count == 0) {
+        return;
+    }
+    const std::uint64_t frame_seq = _cfg.ofdm.num_symbols == 0
+        ? 0
+        : frame_start_symbol_index / _cfg.ofdm.num_symbols;
+    const auto selection =
+        _offline_recorder->reserve(frame_seq);
+    if (!selection.has_value()) {
+        return;
+    }
+
+    openisac::offline::CaptureRecord record;
+    _populate_sensing_record_common(record);
+    record.kind = openisac::offline::CaptureKind::PairedRadioFrame;
+    record.identity.local_capture_index = _offline_next_local_capture_index++;
+    record.identity.air_frame_seq = frame_seq;
+    record.identity.frame_start_symbol_index = frame_start_symbol_index;
+    record.identity.generation = frame.generation;
+    record.identity.host_time_ns =
+        openisac::offline::recorder_host_time_ns();
+    record.ofdm.num_symbols = symbol_count;
+    record.sensing.symbol_count = symbol_count;
+    record.sensing.symbol_stride = 1;
+    record.rx_grid_stage = "post_fft_pre_equalizer";
+    record.sensing.selected_symbol_indices.reserve(symbol_count);
+    for (std::size_t symbol = 0; symbol < symbol_count; ++symbol) {
+        record.sensing.selected_symbol_indices.push_back(
+            frame_start_symbol_index + symbol);
+    }
+
+    if (_offline_recorder->config().wants_grid()) {
+        record.artifacts.tx_symbol_grid.reserve(
+            symbol_count * _cfg.ofdm.fft_size);
+        record.artifacts.rx_symbol_grid.reserve(
+            symbol_count * _cfg.ofdm.fft_size);
+        for (std::size_t symbol = 0; symbol < symbol_count; ++symbol) {
+            record.artifacts.tx_symbol_grid.insert(
+                record.artifacts.tx_symbol_grid.end(),
+                frame.tx_symbols[symbol].begin(),
+                frame.tx_symbols[symbol].end());
+            record.artifacts.rx_symbol_grid.insert(
+                record.artifacts.rx_symbol_grid.end(),
+                frame.rx_symbols[symbol].begin(),
+                frame.rx_symbols[symbol].end());
+        }
+    }
+    _offline_recorder->submit(std::move(record));
+}
+
+void SensingChannel::_capture_pre_mti_batch(
+    const AlignedVector& channel_buffer,
+    size_t range_stride,
+    size_t fft_size,
+    size_t symbol_count,
+    uint64_t first_symbol_index,
+    const std::vector<int>& selected_subcarrier_indices)
+{
+    if (_offline_recorder == nullptr ||
+        !_offline_recorder->config().captures_sensing() ||
+        !_offline_recorder->config().wants_channel() ||
+        symbol_count == 0 || range_stride < fft_size ||
+        channel_buffer.size() < symbol_count * range_stride) {
+        return;
+    }
+    const std::uint64_t source_frame_index = _cfg.ofdm.num_symbols == 0
+        ? 0
+        : first_symbol_index / _cfg.ofdm.num_symbols;
+    const auto selection =
+        _offline_recorder->reserve_sensing_batch(source_frame_index);
+    if (!selection.has_value()) {
+        return;
+    }
+
+    openisac::offline::CaptureRecord record;
+    _populate_sensing_record_common(record);
+    record.kind = openisac::offline::CaptureKind::SensingBatch;
+    record.identity.local_capture_index = _offline_next_local_capture_index++;
+    record.identity.air_frame_seq = source_frame_index;
+    record.identity.frame_start_symbol_index = first_symbol_index;
+    record.identity.generation = _compute.current_batch_generation;
+    record.identity.host_time_ns =
+        openisac::offline::recorder_host_time_ns();
+    record.channel_stage =
+        "post_channel_estimate_post_calibration_pre_mti";
+    record.sensing.symbol_count = symbol_count;
+    record.sensing.range_fft_size = range_stride;
+    record.sensing.selected_symbol_indices.reserve(symbol_count);
+    for (std::size_t symbol = 0; symbol < symbol_count; ++symbol) {
+        record.sensing.selected_symbol_indices.push_back(
+            first_symbol_index + symbol * _compute.active_stride);
+    }
+
+    const std::vector<int>* raw_indices = &selected_subcarrier_indices;
+    std::vector<int> dense_indices;
+    if (raw_indices->empty()) {
+        dense_indices.resize(fft_size);
+        for (std::size_t bin = 0; bin < fft_size; ++bin) {
+            dense_indices[bin] =
+                _compute.actual_subcarrier_indices[bin];
+        }
+        raw_indices = &dense_indices;
+    }
+    const std::size_t physical_fft_size = _cfg.ofdm.fft_size;
+    const std::size_t half = raw_indices->size() / 2U;
+    record.sensing.selected_subcarrier_indices.reserve(raw_indices->size());
+    for (std::size_t shifted = 0; shifted < raw_indices->size(); ++shifted) {
+        const int raw_bin = (*raw_indices)[(shifted + half) % raw_indices->size()];
+        if (selected_subcarrier_indices.empty()) {
+            record.sensing.selected_subcarrier_indices.push_back(raw_bin);
+        } else {
+            const int signed_bin = raw_bin >= static_cast<int>(physical_fft_size / 2U)
+                ? raw_bin - static_cast<int>(physical_fft_size)
+                : raw_bin;
+            record.sensing.selected_subcarrier_indices.push_back(signed_bin);
+        }
+    }
+
+    {
+        std::lock_guard<std::mutex> lock(_system_response_mutex);
+        record.sensing.calibration_applied =
+            _system_response_calibration.loaded;
+        record.channel_calibration_applied =
+            _system_response_calibration.loaded;
+        if (_system_response_calibration.loaded) {
+            record.sensing.calibration_file =
+                _system_response_calibration.file_path;
+            record.sensing.calibration_sha256 =
+                _system_response_calibration_sha256;
+        }
+    }
+    record.artifacts.sensing_channel_pre_mti.assign(
+        channel_buffer.begin(),
+        channel_buffer.begin() +
+            static_cast<std::ptrdiff_t>(symbol_count * range_stride));
+    _offline_recorder->submit(std::move(record));
+}
+
 void SensingChannel::request_reacquire(const radio::TimeSpec& start_time, uint64_t frame_seq) {
     const uint64_t generation =
         _rx_io.pairing_generation.fetch_add(1, std::memory_order_acq_rel) + 1;
@@ -1177,6 +1421,7 @@ void SensingChannel::process_bistatic_frame(const SensingFrame& frame, uint64_t 
     if (symbols_in_frame == 0) {
         return;
     }
+    _capture_bistatic_pair(frame, frame_start_symbol_index);
     if (sensing_output_mode_is_compact_mask(_cfg)) {
         _apply_shared_sensing_if_due(frame_start_symbol_index);
         if (_compute.compact_mask_local_delay_doppler_supported) {
@@ -1217,6 +1462,7 @@ void SensingChannel::process_bistatic_frame(const SensingFrame& frame, uint64_t 
 
         if (!_compute.batch_has_first_symbol) {
             _compute.current_batch_first_symbol = _compute.next_symbol_to_sample;
+            _compute.current_batch_generation = frame.generation;
             _compute.batch_has_first_symbol = true;
         }
 
@@ -1530,6 +1776,24 @@ void SensingChannel::_accumulate_system_response_calibration(
         _role,
         _rx_io.logical_id,
         completed_symbols);
+    std::vector<std::uint8_t> calibration_bytes(
+        sizeof(header) +
+        averaged_response.size() * sizeof(std::complex<float>));
+    std::memcpy(
+        calibration_bytes.data(),
+        &header,
+        sizeof(header));
+    std::memcpy(
+        calibration_bytes.data() + sizeof(header),
+        averaged_response.data(),
+        averaged_response.size() * sizeof(std::complex<float>));
+    {
+        std::lock_guard<std::mutex> lock(_system_response_mutex);
+        _system_response_calibration_sha256 =
+            openisac::offline::RecorderManager::bytes_sha256(
+                calibration_bytes.data(),
+                calibration_bytes.size());
+    }
     LOG_RT_INFO_M(Sensing) << "[Sensing Hsys " << sensing_role_label(_role)
                   << " CH " << _rx_io.logical_id
                   << "] completed system response calibration from "
@@ -1673,6 +1937,7 @@ void SensingChannel::_apply_batch_reset_if_due(uint64_t frame_start_symbol_index
     _compute.pending_batch_gather_us = 0.0;
     _compute.batch_has_first_symbol = false;
     _compute.current_batch_first_symbol = frame_start_symbol_index;
+    _compute.current_batch_generation = 0;
     _compute.next_symbol_to_sample = frame_start_symbol_index;
     if (backend_sensing_processing_supported(_cfg)) {
         _compute.micro_doppler_state.clear();
@@ -2176,6 +2441,7 @@ void SensingChannel::_reset_monostatic_accumulators() {
     _compute.accumulated_tx_symbols.clear();
     _compute.next_symbol_to_sample = 0;
     _compute.current_batch_first_symbol = 0;
+    _compute.current_batch_generation = 0;
     _compute.batch_has_first_symbol = false;
     _compute.pending_batch_gather_us = 0.0;
 }
@@ -2193,6 +2459,7 @@ void SensingChannel::_sensing_loop() {
                 rx_frame_data, tx_frame, _rx_io.pairing_generation)) {
             break;
         }
+        _capture_monostatic_pair(rx_frame_data, tx_frame);
         if (_rx_io.compute_reset_requested.exchange(false, std::memory_order_acq_rel)) {
             _reset_monostatic_accumulators();
         }
@@ -2246,6 +2513,7 @@ void SensingChannel::_sensing_loop() {
 
             if (!_compute.batch_has_first_symbol) {
                 _compute.current_batch_first_symbol = _compute.next_symbol_to_sample;
+                _compute.current_batch_generation = tx_frame.generation;
                 _compute.batch_has_first_symbol = true;
             }
 
@@ -2468,6 +2736,7 @@ void SensingChannel::_process_regular_compact_monostatic_frame(
         if (!_compute.batch_has_first_symbol) {
             _compute.current_batch_first_symbol =
                 tx_frame.frame_start_symbol_index + static_cast<uint64_t>(symbol_idx);
+            _compute.current_batch_generation = tx_frame.generation;
             _compute.batch_has_first_symbol = true;
         }
 
@@ -2545,6 +2814,7 @@ void SensingChannel::_process_regular_compact_bistatic_frame(
         if (!_compute.batch_has_first_symbol) {
             _compute.current_batch_first_symbol =
                 frame_start_symbol_index + static_cast<uint64_t>(symbol_idx);
+            _compute.current_batch_generation = frame.generation;
             _compute.batch_has_first_symbol = true;
         }
 
@@ -2605,6 +2875,13 @@ void SensingChannel::_process_regular_compact_buffer(
         channel_buf,
         range_stride,
         symbol_count,
+        analysis.common_subcarrier_indices);
+    _capture_pre_mti_batch(
+        channel_buf,
+        range_stride,
+        compact_core.params().fft_size,
+        symbol_count,
+        frame_start_symbol_index,
         analysis.common_subcarrier_indices);
     compact_core.apply_mti(_compute.active_enable_mti, symbol_count);
 
@@ -2841,6 +3118,13 @@ void SensingChannel::_sensing_process_finalize(
         _compute.sensing_core.params().range_fft_size,
         symbol_count,
         _compute.sensing_core.params().fft_size);
+    _capture_pre_mti_batch(
+        channel_buf,
+        _compute.sensing_core.params().range_fft_size,
+        _compute.sensing_core.params().fft_size,
+        symbol_count,
+        first_symbol_index,
+        {});
     const double chest_shift_us = std::chrono::duration<double, std::micro>(
         ProfileClock::now() - chest_start).count();
     const auto mti_start = ProfileClock::now();

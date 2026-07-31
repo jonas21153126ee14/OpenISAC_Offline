@@ -2997,7 +2997,8 @@ private:
             },
             [](size_t) {
                 return std::nullopt;
-            }
+            },
+            &_offline_recorder
         );
         _bistatic_sensing_channel->apply_shared_cfg(_shared_sensing_cfg);
         _bistatic_sensing_channel->start_bistatic();
@@ -4263,7 +4264,8 @@ private:
                 const float llr_scale_snapshot =
                     _llr_scale_snapshot.load(std::memory_order_acquire);
                 std::optional<std::uint64_t> offline_capture_index;
-                if (_offline_recorder.enabled()) {
+                if (_offline_recorder.enabled() &&
+                    _offline_recorder.config().captures_communication()) {
                     offline_capture_index =
                         _offline_recorder.reserve(_offline_rx_source_index++);
                 }

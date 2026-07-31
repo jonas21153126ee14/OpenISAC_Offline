@@ -16,6 +16,16 @@ BYTE_ORDER = "little"
 COMPLEX_LAYOUT = "interleaved_iq"
 GRID_AXIS_ORDER = ("subcarrier", "ofdm_symbol")
 INTERNAL_GRID_AXIS_ORDER = ("ofdm_symbol", "subcarrier")
+SENSING_CHANNEL_AXIS_ORDER = ("slow_time", "subcarrier_or_zero_pad")
+
+RECORD_KIND_COMMUNICATION_FRAME = "communication_frame"
+RECORD_KIND_PAIRED_RADIO_FRAME = "paired_radio_frame"
+RECORD_KIND_SENSING_BATCH = "sensing_batch"
+RECORD_KINDS = (
+    RECORD_KIND_COMMUNICATION_FRAME,
+    RECORD_KIND_PAIRED_RADIO_FRAME,
+    RECORD_KIND_SENSING_BATCH,
+)
 
 DATASET_STATUS_RECORDING = "recording"
 DATASET_STATUS_COMPLETE = "complete"

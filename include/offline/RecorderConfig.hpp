@@ -135,6 +135,16 @@ struct RecorderConfig {
         if (save_rd.has_value()) return *save_rd;
         return profile == CaptureProfile::SensingFull;
     }
+
+    bool captures_communication() const noexcept {
+        return profile != CaptureProfile::SensingPaired &&
+               profile != CaptureProfile::SensingFull;
+    }
+
+    bool captures_sensing() const noexcept {
+        return profile == CaptureProfile::SensingPaired ||
+               profile == CaptureProfile::SensingFull;
+    }
 };
 
 inline bool recorder_identifier_is_safe(const std::string& value) noexcept {
