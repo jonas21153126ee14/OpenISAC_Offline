@@ -70,6 +70,29 @@ if(OPENISAC_BUILD_OFFLINE_TESTS)
         PROPERTIES WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
     )
 
+    # Phase 4 has an explicit target/test in addition to discovery so CMake
+    # users can request the replay contract directly and see it by name in CTest.
+    add_custom_target(
+        OfflineReplayCheck
+        COMMAND
+            ${Python3_EXECUTABLE}
+            -B
+            -m unittest offline.tests.test_replay
+        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+        VERBATIM
+    )
+    add_test(
+        NAME OfflineReplayPythonUnit
+        COMMAND
+            ${Python3_EXECUTABLE}
+            -B
+            -m unittest offline.tests.test_replay
+    )
+    set_tests_properties(
+        OfflineReplayPythonUnit
+        PROPERTIES WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+    )
+
     add_executable(OfflineWriterTests tests/offline_writer_tests.cpp)
     target_link_libraries(OfflineWriterTests PRIVATE OpenISACOfflineIO)
     if(MSVC)

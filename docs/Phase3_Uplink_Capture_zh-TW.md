@@ -292,5 +292,5 @@ Validator 不只檢查檔案存在，還會：
 | `complete_with_drops` | 檢查 recorder stats、events、queue capacity、磁碟與 VM CPU |
 | Output directory 已存在 | 每次使用新的 run ID；runner 為避免覆寫會拒絕重用 |
 
-Phase 3 完成後，下一階段是 Phase 4 Replay：IQ replay、grid replay、receiver DSP
+Phase 3 完成後，下一階段是 [Phase 4 Replay](Phase4_Replay_zh-TW.md)：IQ replay、grid replay、receiver DSP
 adapter 與 simulation regression。

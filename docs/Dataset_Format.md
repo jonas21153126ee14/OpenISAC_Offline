@@ -491,6 +491,13 @@ Metadata 必須包含：
 | `receiver_soft_estimate` | 否 |
 | `synthetic_replay` | 視 replay manifest |
 
+Phase 4 replay 不得改寫來源 frame。IQ 與 grid replay 必須保留來源
+`node_id`、role、`local_capture_index`、identity 與 duplex active window，並在
+衍生報告中明確標示 replay mode。若未來將 DSP 結果物化成 Dataset frame，該
+frame 使用 `role: replay`、`link_direction: derived`，且 provenance 必須指回
+來源 Dataset、node、role 與 local capture index；不得冒充 transmitter ground
+truth 或原始 receiver artifact。
+
 `rx_grid_stage` 允許值：
 
 - `post_fft_pre_equalizer`
