@@ -1546,6 +1546,7 @@ private:
         ul_rx_args.args["sim_suffix"] = "rx.ul";
         ul_rx_args.channels = {ul_rx_ch};
         _uplink_rx = std::make_unique<UplinkRxEngine>(_cfg);
+        _uplink_rx->set_offline_recorder(&_offline_recorder);
         _uplink_rx->set_rx_stream(ul_rx_dev->get_rx_stream(ul_rx_args));
         _uplink_rx->configure_rx_timing(
             ul_rx_dev->get_rx_rate(ul_rx_ch),
@@ -1801,7 +1802,7 @@ private:
         }
 
         if (_offline_recorder.enabled() &&
-            _offline_recorder.config().captures_communication() &&
+            _offline_recorder.config().captures_tx() &&
             _offline_recorder.config().wants_grid()) {
             _offline_tx_resource_type.assign(
                 _cfg.ofdm.num_symbols * _cfg.ofdm.fft_size,
@@ -1864,7 +1865,7 @@ private:
         const LDPCCodec::AlignedIntVector* exact_coded_bits = nullptr) const
     {
         if (!_offline_recorder.enabled() ||
-            !_offline_recorder.config().captures_communication() ||
+            !_offline_recorder.config().captures_tx() ||
             !_offline_recorder.config().wants_bits()) {
             return nullptr;
         }
@@ -1918,7 +1919,7 @@ private:
         const std::vector<EncodedPacketGroundTruth>& packet_truth) const
     {
         if (!_offline_recorder.enabled() ||
-            !_offline_recorder.config().captures_communication()) {
+            !_offline_recorder.config().captures_tx()) {
             return nullptr;
         }
         auto capture = std::make_unique<openisac::offline::CaptureRecord>();
@@ -2904,7 +2905,7 @@ private:
                 SPSCBackoff queue_backoff;
                 bool queued = false;
                 if (_offline_recorder.enabled() &&
-                    _offline_recorder.config().captures_communication()) {
+                    _offline_recorder.config().captures_tx()) {
                     const auto local_capture_index =
                         _offline_recorder.reserve(_offline_tx_source_index++);
                     if (local_capture_index.has_value()) {

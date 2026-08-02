@@ -2703,6 +2703,7 @@ private:
         tx_args.args["sim_suffix"] = "ul.tx";
         tx_args.channels = {cfg_.uplink.tx_channel};
         _uplink_tx = std::make_unique<UplinkTxEngine>(cfg_);
+        _uplink_tx->set_offline_recorder(&_offline_recorder);
         _uplink_tx->set_tx_stream(dev_->get_tx_stream(tx_args));
         _uplink_tx->timing_advance().store(cfg_.uplink.ue_timing_advance, std::memory_order_relaxed);
         if (LOG_MOD_ON(UlTx)) {
@@ -4265,7 +4266,7 @@ private:
                     _llr_scale_snapshot.load(std::memory_order_acquire);
                 std::optional<std::uint64_t> offline_capture_index;
                 if (_offline_recorder.enabled() &&
-                    _offline_recorder.config().captures_communication()) {
+                    _offline_recorder.config().captures_rx()) {
                     offline_capture_index =
                         _offline_recorder.reserve(_offline_rx_source_index++);
                 }

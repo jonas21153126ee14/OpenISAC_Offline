@@ -107,6 +107,8 @@ void test_config(TestContext& test) {
     test.check(
         config.captures_communication(),
         "communication_full enables communication capture");
+    test.check(config.captures_tx(), "communication_full enables TX hooks");
+    test.check(config.captures_rx(), "communication_full enables RX hooks");
     test.check(
         !config.captures_sensing(),
         "communication_full excludes sensing capture");
@@ -123,6 +125,12 @@ void test_config(TestContext& test) {
     test.check(
         config.captures_sensing(),
         "sensing profile enables sensing hooks");
+    config.profile = CaptureProfile::TxOnly;
+    test.check(config.captures_tx(), "tx_only enables TX hooks");
+    test.check(!config.captures_rx(), "tx_only disables RX hooks");
+    config.profile = CaptureProfile::RxOnly;
+    test.check(!config.captures_tx(), "rx_only disables TX hooks");
+    test.check(config.captures_rx(), "rx_only enables RX hooks");
 
     test.check(
         openisac::offline::parse_capture_profile("tx_only") == CaptureProfile::TxOnly,
@@ -266,6 +274,33 @@ void test_manager_lifecycle(TestContext& test, const std::filesystem::path& root
         read_text(root / "abandoned_selection/recorder_stats.json").find(
             "\"frames_not_submitted\": 1") != std::string::npos,
         "statistics expose selected frames that never reached the writer");
+
+    config.dataset_id = "direction_budgets";
+    config.max_frames = 1;
+    RecorderManager directions(config, info);
+    directions.start();
+    const auto downlink = directions.reserve(0);
+    const auto uplink = directions.reserve_uplink(0);
+    test.check(
+        downlink.has_value() && uplink.has_value() &&
+        *downlink == 0 && *uplink == 0,
+        "downlink and uplink have independent selection budgets");
+    test.check(
+        !directions.reserve(1).has_value() &&
+        !directions.reserve_uplink(1).has_value(),
+        "each direction independently enforces max_frames");
+    auto downlink_record = make_metadata_record(*downlink);
+    auto uplink_record = make_metadata_record(*uplink);
+    uplink_record.role = CaptureRole::BsUplinkRx;
+    test.check(
+        directions.submit(std::move(downlink_record)) &&
+        directions.submit(std::move(uplink_record)),
+        "both direction selections submit");
+    directions.stop();
+    test.check(
+        read_text(root / "direction_budgets/recorder_stats.json").find(
+            "\"frames_committed\": 2") != std::string::npos,
+        "independent direction budgets commit both records");
 }
 
 }  // namespace

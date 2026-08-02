@@ -10,7 +10,9 @@ fi
 BUILD_DIR="$(realpath "$1")"
 OUTPUT_DIR="$(realpath -m "$2")"
 RUN_SECONDS="${3:-4}"
-ROOT_DIR="$(realpath "$BUILD_DIR/..")"
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+ROOT_DIR="$(realpath "$SCRIPT_DIR/../..")"
+export OPENISAC_ASSET_DIR="$ROOT_DIR"
 
 if [[ -e "$OUTPUT_DIR" ]]; then
     echo "refusing to reuse Phase 2 output directory: $OUTPUT_DIR" >&2

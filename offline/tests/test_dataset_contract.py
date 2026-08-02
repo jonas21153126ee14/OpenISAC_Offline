@@ -53,6 +53,19 @@ class DatasetContractTest(unittest.TestCase):
         for role in roles:
             self.assertTrue(schema.is_standard_role(role), role)
 
+    def test_role_link_direction_mapping(self):
+        expected = {
+            schema.ROLE_BS_DOWNLINK_TX: schema.LINK_DIRECTION_DOWNLINK,
+            schema.ROLE_UE_DOWNLINK_RX: schema.LINK_DIRECTION_DOWNLINK,
+            schema.ROLE_UE_UPLINK_TX: schema.LINK_DIRECTION_UPLINK,
+            schema.ROLE_BS_UPLINK_RX: schema.LINK_DIRECTION_UPLINK,
+            schema.ROLE_UE_BISTATIC: schema.LINK_DIRECTION_SENSING,
+            "bs_monostatic_rx_ch3": schema.LINK_DIRECTION_SENSING,
+            schema.ROLE_REPLAY: schema.LINK_DIRECTION_DERIVED,
+        }
+        for role, direction in expected.items():
+            self.assertEqual(schema.expected_link_direction(role), direction)
+
     def test_monostatic_role_parsing(self):
         self.assertTrue(schema.is_monostatic_role("bs_monostatic_rx_ch0"))
         self.assertEqual(schema.parse_monostatic_channel("bs_monostatic_rx_ch0"), 0)

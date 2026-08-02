@@ -37,6 +37,7 @@
 #include "Common.hpp"
 #include "OFDMCore.hpp"
 #include "LDPCCodec.hpp"
+#include "offline/RecorderManager.hpp"
 
 class UplinkRxEngine {
 private:
@@ -46,6 +47,8 @@ private:
         AlignedVector samples;
         uint64_t generation = 0;
         uint64_t frame_index = 0;
+        int64_t first_sample_index = std::numeric_limits<int64_t>::min();
+        int64_t radio_time_ns = std::numeric_limits<int64_t>::min();
     };
 
     struct ReadResult {
@@ -159,6 +162,9 @@ public:
     UplinkRxEngine& operator=(const UplinkRxEngine&) = delete;
 
     void set_rx_stream(radio::IRxStreamPtr stream) { _rx_stream = std::move(stream); }
+    void set_offline_recorder(openisac::offline::RecorderManager* recorder) noexcept {
+        _offline_recorder = recorder;
+    }
 
     void configure_rx_timing(double sample_rate, double tick_rate) {
         if (sample_rate > 0.0) {
@@ -756,6 +762,21 @@ public:
                 frame->frame_index = base_frame_index + fallback_frame_offset++;
             }
             frame->generation = frame_generation;
+            if (first_sample_idx != std::numeric_limits<int64_t>::min()) {
+                frame->first_sample_index =
+                    static_cast<int64_t>(std::llround(
+                        start_time.get_real_secs() * _rx_sample_rate)) +
+                    first_sample_idx;
+                frame->radio_time_ns =
+                    static_cast<int64_t>(std::llround(
+                        (start_time.get_real_secs() +
+                         static_cast<double>(first_sample_idx) / _rx_sample_rate) *
+                        1.0e9));
+            } else {
+                frame->first_sample_index = static_cast<int64_t>(
+                    frame->frame_index * _period_samples);
+                frame->radio_time_ns = std::numeric_limits<int64_t>::min();
+            }
             _rx_frame_queue.producer_commit();
         }
 
@@ -776,7 +797,7 @@ public:
             backoff.reset();
             const uint64_t generation = frame->generation;
             if (generation == _stream_generation.load(std::memory_order_acquire)) {
-                _process_frame(frame->samples, generation, frame->frame_index);
+                _process_frame(*frame);
             } else {
                 LOG_RT_WARN_HZ_M(UlRx, 5)
                     << "[UL-RX] dropping stale signal-processing frame"
@@ -834,7 +855,71 @@ public:
         }
     }
 
-    void _process_frame(const AlignedVector& frame, uint64_t generation, uint64_t frame_index) {
+    void _process_frame(const UplinkRxFrame& rx_frame) {
+        const AlignedVector& frame = rx_frame.samples;
+        const uint64_t generation = rx_frame.generation;
+        const uint64_t frame_index = rx_frame.frame_index;
+        std::unique_ptr<openisac::offline::CaptureRecord> offline_capture;
+        if (_offline_recorder != nullptr &&
+            _offline_recorder->enabled() &&
+            _offline_recorder->config().captures_rx()) {
+            const auto local_capture_index =
+                _offline_recorder->reserve_uplink(frame_index);
+            if (local_capture_index.has_value()) {
+                offline_capture =
+                    std::make_unique<openisac::offline::CaptureRecord>();
+                auto& capture = *offline_capture;
+                capture.role = openisac::offline::CaptureRole::BsUplinkRx;
+                capture.identity.local_capture_index = *local_capture_index;
+                capture.identity.air_frame_seq = frame_index;
+                capture.identity.frame_start_symbol_index =
+                    frame_index * _link_cfg.ofdm.num_symbols +
+                    (_duplex.mode == DuplexMode::TDD ? _duplex.ul_start : 0U);
+                if (rx_frame.radio_time_ns !=
+                    std::numeric_limits<int64_t>::min()) {
+                    capture.identity.radio_time_ns = rx_frame.radio_time_ns;
+                }
+                if (rx_frame.first_sample_index !=
+                    std::numeric_limits<int64_t>::min()) {
+                    capture.identity.first_sample_index =
+                        rx_frame.first_sample_index;
+                }
+                capture.identity.generation = generation;
+                capture.identity.host_time_ns =
+                    openisac::offline::recorder_host_time_ns();
+                capture.ofdm.fft_size = _cfg.ofdm.fft_size;
+                capture.ofdm.cp_length = _cfg.ofdm.cp_length;
+                capture.ofdm.num_symbols = _cfg.ofdm.num_symbols;
+                capture.ofdm.sync_pos = _cfg.ofdm.sync_pos;
+                capture.ofdm.sample_rate_hz = _link_cfg.rf_sampling.sample_rate;
+                capture.ofdm.bandwidth_hz = _link_cfg.rf_sampling.bandwidth;
+                capture.rf.center_frequency_hz =
+                    (_link_cfg.uplink.duplex.mode == DuplexMode::FDD &&
+                     _link_cfg.uplink.duplex.ul_center_freq > 0.0)
+                        ? _link_cfg.uplink.duplex.ul_center_freq
+                        : _link_cfg.downlink.center_freq;
+                capture.rf.rx_gain_db = _link_cfg.uplink.rx_gain;
+                capture.rf.clock_source =
+                    _link_cfg.uplink.rx_clock_source.empty()
+                        ? _link_cfg.clock_time.clock_source
+                        : _link_cfg.uplink.rx_clock_source;
+                capture.rf.time_source =
+                    _link_cfg.uplink.rx_time_source.empty()
+                        ? _link_cfg.clock_time.time_source
+                        : _link_cfg.uplink.rx_time_source;
+                capture.rf.duplex_mode =
+                    duplex_mode_to_string(_link_cfg.uplink.duplex.mode);
+                capture.rx_grid_stage = "post_fft_pre_equalizer";
+                capture.channel_estimator = "uplink_sync_ls_wiener";
+                capture.channel_stage = "pre_equalizer";
+                capture.active_window_offset_samples = _window_offset;
+                capture.active_window_sample_count = _window_samples;
+                capture.contains_full_duplex_period = true;
+                if (_offline_recorder->config().wants_raw_iq()) {
+                    capture.artifacts.raw_iq.assign(frame.begin(), frame.end());
+                }
+            }
+        }
         const std::complex<float>* win = frame.data() + _window_offset;
         const size_t sym_len = _cfg.ofdm.fft_size + _cfg.ofdm.cp_length;
 
@@ -853,6 +938,27 @@ public:
             if (is_zc_sync_symbol(_cfg, sym)) continue;
             _fft_symbol(win + sym * sym_len + _cfg.ofdm.cp_length, _data_symbols[data_idx]);
             ++data_idx;
+        }
+
+        if (offline_capture && _offline_recorder->config().wants_grid()) {
+            auto& pre_eq = offline_capture->artifacts.rx_symbol_grid;
+            pre_eq.resize(_cfg.ofdm.num_symbols * _cfg.ofdm.fft_size);
+            size_t source_data_symbol = 0;
+            for (size_t sym = 0; sym < _cfg.ofdm.num_symbols; ++sym) {
+                const AlignedVector& source = is_zc_sync_symbol(_cfg, sym)
+                    ? _sync_freq_buf
+                    : _data_symbols[source_data_symbol++];
+                std::copy(
+                    source.begin(), source.end(),
+                    pre_eq.begin() + sym * _cfg.ofdm.fft_size);
+            }
+        }
+        if (offline_capture && _offline_recorder->config().wants_channel()) {
+            offline_capture->artifacts.channel_est.assign(
+                _h_est.begin(), _h_est.end());
+            offline_capture->artifacts.channel_anchor_count = 1;
+            offline_capture->artifacts.channel_anchor_symbols = {
+                static_cast<std::int32_t>(_cfg.ofdm.sync_pos)};
         }
 
         // 3) Channel tracking. TX and RX run on independent LO/sample clocks, so a
@@ -900,6 +1006,20 @@ public:
                 alpha * static_cast<float>(rel),
                 beta * static_cast<float>(rel),
                 _actual_subcarrier_indices);
+        }
+
+        if (offline_capture && _offline_recorder->config().wants_grid()) {
+            auto& post_eq = offline_capture->artifacts.rx_equalized_grid;
+            post_eq.resize(_cfg.ofdm.num_symbols * _cfg.ofdm.fft_size);
+            size_t source_data_symbol = 0;
+            for (size_t sym = 0; sym < _cfg.ofdm.num_symbols; ++sym) {
+                const AlignedVector& source = is_zc_sync_symbol(_cfg, sym)
+                    ? _sync_freq_buf
+                    : _data_symbols[source_data_symbol++];
+                std::copy(
+                    source.begin(), source.end(),
+                    post_eq.begin() + sym * _cfg.ofdm.fft_size);
+            }
         }
 
         // 6) Noise variance from equalized pilots -> LLR scale.
@@ -959,6 +1079,12 @@ public:
                     llr[off++] = sat16_llr(sym_ptr[k].imag() * scale_llr_q);
                 }
             }
+            if (offline_capture && _offline_recorder->config().wants_llr()) {
+                offline_capture->llr_scale = scale_llr_q;
+                offline_capture->llr_noise_variance = noise_var;
+                offline_capture->artifacts.llr_i16.assign(
+                    llr_frame->llr.begin(), llr_frame->llr.end());
+            }
             _llr_queue_i16.producer_commit();
         } else if (_layout.payload_re_count > 0) {
             UplinkLlrFrame* llr_frame = nullptr;
@@ -987,6 +1113,12 @@ public:
                     llr[off++] = sym_ptr[k].imag() * scale_llr;
                 }
             }
+            if (offline_capture && _offline_recorder->config().wants_llr()) {
+                offline_capture->llr_scale = scale_llr;
+                offline_capture->llr_noise_variance = noise_var;
+                offline_capture->artifacts.llr.assign(
+                    llr_frame->llr.begin(), llr_frame->llr.end());
+            }
             _llr_queue.producer_commit();
         }
 
@@ -995,6 +1127,12 @@ public:
 
         // 8) AGC from the channel impulse-response delay peak.
         _run_agc(frame);
+
+        if (offline_capture) {
+            offline_capture->identity.host_time_ns =
+                openisac::offline::recorder_host_time_ns();
+            _offline_recorder->submit(std::move(*offline_capture));
+        }
     }
 
     void _fft_symbol(const std::complex<float>* time_in, AlignedVector& freq_out) {
@@ -1367,6 +1505,7 @@ public:
     ArqPayloadIntercept _arq_payload_intercept;
 
     radio::IRxStreamPtr _rx_stream;
+    openisac::offline::RecorderManager* _offline_recorder = nullptr;
     std::atomic<int32_t> _dl_ul_timing_diff{0};
     std::mutex _restart_mutex;
     radio::TimeSpec _pending_restart_time{0.0};

@@ -97,6 +97,7 @@ from .schema import (
     ROLE_UE_DOWNLINK_RX,
     ROLE_UE_UPLINK_TX,
     UINT8,
+    expected_link_direction,
     is_monostatic_role,
     is_standard_role,
     major_version,
@@ -185,6 +186,7 @@ __all__ = [
     "RESOURCE_TYPE_OPPOSITE_LINK_WINDOW",
     "RESOURCE_TYPE_UNKNOWN_FUTURE",
     "is_standard_role",
+    "expected_link_direction",
     "is_monostatic_role",
     "parse_monostatic_channel",
     "major_version",
@@ -209,7 +211,7 @@ from .RD import (
     range_doppler_from_paired_grids,
 )
 
-__all__ = [
+__all__ += [
     "RadarProcessingConfig",
     "RadarResult",
     "OpenISACMTIFilter",

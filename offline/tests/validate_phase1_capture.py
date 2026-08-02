@@ -21,6 +21,10 @@ def _assert_session(root: Path, expected_frames: int) -> tuple[DatasetLoader, li
     report = loader.validate()
     if report.errors:
         raise AssertionError(f"{root}: validation errors: {report.errors}")
+    with (root / "dataset.json").open("r", encoding="utf-8") as stream:
+        manifest = json.load(stream)
+    if manifest.get("status") != "complete":
+        raise AssertionError(f"{root}: dataset status is not complete: {manifest}")
     frames = loader.list_frames()
     if len(frames) != expected_frames:
         raise AssertionError(
@@ -31,10 +35,19 @@ def _assert_session(root: Path, expected_frames: int) -> tuple[DatasetLoader, li
         raise AssertionError(f"{root}: uncommitted frame directories remain: {partials}")
     with (root / "recorder_stats.json").open("r", encoding="utf-8") as stream:
         stats = json.load(stream)
-    if stats["frames_committed"] != expected_frames:
-        raise AssertionError(f"{root}: recorder stats do not match index: {stats}")
-    if stats["writer_failures"] != 0:
-        raise AssertionError(f"{root}: recorder writer failed: {stats}")
+    for counter in ("frames_selected", "frames_accepted", "frames_committed"):
+        if stats.get(counter) != expected_frames:
+            raise AssertionError(
+                f"{root}: {counter} does not match expected frames: {stats}"
+            )
+    for counter in (
+        "frames_not_submitted",
+        "frames_dropped_queue_full",
+        "writer_failures",
+        "events_dropped_queue_full",
+    ):
+        if stats.get(counter) != 0:
+            raise AssertionError(f"{root}: {counter} is non-zero: {stats}")
     return loader, frames
 
 

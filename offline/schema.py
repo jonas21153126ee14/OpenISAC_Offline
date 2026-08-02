@@ -159,6 +159,19 @@ def is_standard_role(role: str) -> bool:
     return is_monostatic_role(role)
 
 
+def expected_link_direction(role: str) -> str:
+    """Return the only valid link direction for a standard capture role."""
+    if role in {ROLE_BS_DOWNLINK_TX, ROLE_UE_DOWNLINK_RX}:
+        return LINK_DIRECTION_DOWNLINK
+    if role in {ROLE_UE_UPLINK_TX, ROLE_BS_UPLINK_RX}:
+        return LINK_DIRECTION_UPLINK
+    if role == ROLE_UE_BISTATIC or is_monostatic_role(role):
+        return LINK_DIRECTION_SENSING
+    if role == ROLE_REPLAY:
+        return LINK_DIRECTION_DERIVED
+    raise ValueError(f"non-standard role: {role!r}")
+
+
 def major_version(version: str) -> int:
     """Return major version from a strict dotted version string."""
     if not isinstance(version, str):

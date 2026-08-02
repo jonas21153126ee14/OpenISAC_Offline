@@ -58,6 +58,7 @@ capture/
 - `node_id`：例如 `bs0`、`ue0`、`n310_bs`。
 - `role`：使用規格定義的穩定字串。
 - frame directory：`frame` 加 9 位十進位 `local_capture_index`。
+- `local_capture_index` 的命名範圍是 `(node_id, role)`；不同 role 可各自從 0 開始。
 - frame directory 不使用 timestamp 命名。
 - 暫存 transaction 以 `.partial` 開頭或結尾，Loader 必須忽略。
 
@@ -220,6 +221,24 @@ Metadata 必須包含：
 - `sample_rate_hz`
 - `first_sample_index`
 - `radio_time_ns`
+
+上行 role（`ue_uplink_tx`、`bs_uplink_rx`）另外必須提供
+`duplex_period`：
+
+```json
+{
+  "active_window_offset_samples": 103680,
+  "active_window_sample_count": 10368,
+  "timing_advance_samples": -10,
+  "rx_alignment_shift_samples": 0,
+  "waveform_enabled": true,
+  "idle_waveform": "random_qpsk"
+}
+```
+
+TDD raw IQ 保存完整 duplex period，active window 指出真正的 uplink samples；FDD
+的 offset 為 `0`，count 等於完整 period sample count。BS RX 不適用的 TX-only
+欄位使用 `null`。
 
 ### 6.2 Grids
 

@@ -371,19 +371,15 @@ release acceptance；應先檢查 queue capacity、磁碟速度與 VM CPU 負載
 - 另外開啟一個 GUI terminal。
 - Python 環境已安裝 `requirements.txt` 中的 Matplotlib、PyZMQ、PyQt6 等套件。
 
-目前 repository 的 `scripts/sensing_viewer` 缺少 `__init__.py` re-export，
-`python3 scripts/plot_sensing_fast.py` 可能出現：
-
-```text
-ImportError: cannot import name 'main' from 'sensing_viewer'
-```
-
-在修正 package 入口前，可從 repository root 暫時使用：
+目前 `scripts/sensing_viewer/__init__.py` 已提供 lazy `main()` 入口。從 repository
+root 另開 GUI terminal 後，可直接執行：
 
 ```bash
-PYTHONPATH="$PWD/scripts" python3 -c \
-  'from sensing_viewer.app import main; raise SystemExit(main("mono"))'
+python3 scripts/plot_sensing_fast.py
 ```
+
+匯入入口也有 `offline.tests.test_package_exports` 回歸測試，避免再次出現
+`cannot import name 'main' from 'sensing_viewer'`。
 
 Viewer 無法啟動不代表 offline sensing capture 失敗；正式判定應以 CTest、
 `run_phase2_sim_capture.bash` 與 validator 為準。
@@ -399,3 +395,6 @@ Viewer 無法啟動不代表 offline sensing capture 失敗；正式判定應以
 | `complete_with_drops` | 檢查 recorder stats、events、queue capacity、磁碟與 VM CPU |
 | RD 出現 NaN／Inf | 檢查 TX near-zero mask、pre-MTI artifact 與 metadata |
 | 校準驗證失敗 | 確認 calibration filename 與 SHA-256 同時存在 |
+
+下一階段的上行擷取、TDD／FDD 測試與成功定義請見
+[`Phase3_Uplink_Capture_zh-TW.md`](Phase3_Uplink_Capture_zh-TW.md)。

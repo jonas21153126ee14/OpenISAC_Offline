@@ -71,6 +71,8 @@ bs.local_capture_index == ue.local_capture_index
 | `offline/BER.py` | BER、BLER、PER 與 provenance guard |
 | `offline/SER.py` | SER 與 EVM |
 | `offline/tests/validate_phase1_capture.py` | 實際 BS／UE capture 驗證器 |
+| `offline/tests/run_phase1_sim_capture.bash` | 建立設定、啟動程序、正常收尾並呼叫驗證器的一鍵整合測試 |
+| `offline/tests/send_udp_payloads.py` | 可重現的 UDP payload 產生器 |
 
 ### 2.2 BS TX 資料
 
@@ -184,6 +186,39 @@ Release 前應以 `-DCMAKE_BUILD_TYPE=Release` 建立另一個 build directory�
 
 ## 6. ChannelSimulator 整合測試
 
+### 6.0 建議：一鍵驗收
+
+從 repository root 執行；第一個參數可指向任何位置的既有 Linux build
+directory，第二個參數必須是尚不存在的新輸出目錄：
+
+```bash
+cd /home/jasmine/workarea/OpenISAC_Offline
+
+bash offline/tests/run_phase1_sim_capture.bash \
+  ./build-phase1 \
+  /tmp/openisac-phase1-acceptance \
+  6
+```
+
+腳本會從 repository 的 `config/` 產生本次 `BS.yaml`／`UE.yaml`，設定 500
+個 frame 的暖機期與 10 個擷取 frame，依序啟動 ChannelSimulator、UE、BS，
+確認 UDP port 已綁定後才啟動 sender，最後以正常訊號停止程序並執行
+`validate_phase1_capture.py --expected-frames 10`。它也會設定
+`OPENISAC_ASSET_DIR`，因此 build directory 不必位於 repository 之下。
+腳本會先等待 BS 確實綁定 UDP port，再以 1 ms 間隔送出 payload；目前一個
+OFDM frame 約 2.304 ms，若沿用手動範例的 10 ms 間隔，連續擷取的 frame
+中自然會出現沒有 payload 的 idle frame，不能拿來做嚴格的 artifacts 驗收。
+
+成功條件是腳本 exit code 為 `0`，且最後輸出同時包含：
+
+```json
+{"bs": {"frames": 10, "payload_bytes": 10240}, "ue": {"frames": 10, "llrs": 123456}}
+```
+
+`payload_bytes` 與 `llrs` 的實際值可不同。輸出目錄不可重用；這是刻意的
+保護，避免把新結果與舊 session 混在一起。以下 6.1～6.3 保留給需要觀察
+各程序 log 或逐步除錯時使用。
+
 ### 6.1 準備設定
 
 從 repository root 複製設定：
@@ -215,7 +250,7 @@ offline_recorder:
   node_id: bs0
   profile: communication_full
   queue_capacity_frames: 64
-  start_frame: 100
+  start_frame: 500
   max_frames: 10
   frame_stride: 1
   drop_policy: drop_newest
@@ -232,7 +267,7 @@ offline_recorder:
   node_id: ue0
   profile: communication_full
   queue_capacity_frames: 64
-  start_frame: 100
+  start_frame: 500
   max_frames: 10
   frame_stride: 1
   drop_policy: drop_newest
@@ -254,8 +289,10 @@ offline_recorder:
 每次重跑應更換 dataset ID，例如改成 `phase1_bs_002`、`phase1_ue_002`；
 recorder 會拒絕覆寫既有 session。
 
-`start_frame: 100` 讓 UDP、encode、modulation 與 UE synchronization 有暖機時間，
-避免前幾個無 payload frame 被選入。
+`start_frame: 500` 讓 UDP、encode、modulation 與 UE synchronization 有暖機時間。
+Release build 在 ChannelSimulator 中可能每秒處理數百個 frame；原先的 100 個
+frame 暖機期可能在第一個 payload 完成編碼前就用完 recorder 額度，因此不可
+把前幾個無 payload frame 選入整合驗收。
 
 ### 6.2 啟動程序
 
@@ -287,7 +324,7 @@ print("持續送往 127.0.0.1:50000；按 Ctrl+C 停止")
 try:
     while True:
         sock.sendto(payload, ("127.0.0.1", 50000))
-        time.sleep(0.01)
+        time.sleep(0.001)
 except KeyboardInterrupt:
     pass
 finally:
@@ -390,8 +427,8 @@ Phase 1 必須同時符合：
 
 | 訊息／現象 | 判讀 |
 |---|---|
-| `missing BS artifacts ['tx_bits', ...]` | BS 沒有收到 UDP payload，或選到了暖機前的空 frame |
-| `UDP recv intermediate buffer full` | Traffic generator 比 VM encoder 快；這不是 recorder queue drop，可把 sender sleep 調成 `0.02` |
+| `missing BS artifacts ['tx_bits', ...]` | BS 沒收到 UDP payload，或 sender 間隔大於 2.304 ms 而選到正常的 idle frame；嚴格驗收使用一鍵腳本的 1 ms 間隔 |
+| `UDP recv intermediate buffer full` | Traffic generator 比 VM encoder 快；這不是 recorder queue drop。降低速率可消除警告，但若間隔超過一個 OFDM frame，便不能要求每個連續 capture 都含 payload |
 | `TX Underflow` 只出現在 `Ctrl+C` 後 | 通常是停止時中斷正在傳送的 frame；已提交資料不受影響 |
 | 正常運行期間持續 `TX Underflow` | 檢查 VM CPU、模擬器 backpressure 與程序啟動順序 |
 | `session already exists` | 更換 dataset ID |

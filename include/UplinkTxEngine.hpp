@@ -41,8 +41,29 @@
 #include "Common.hpp"
 #include "OFDMCore.hpp"
 #include "LDPCCodec.hpp"
+#include "offline/RecorderManager.hpp"
 
 class UplinkTxEngine {
+private:
+    struct EncodedPacketGroundTruth {
+        std::uint16_t packet_sequence = 0;
+        std::uint8_t flags = 0;
+        std::vector<std::uint8_t> payload;
+        std::vector<std::uint8_t> information_bits;
+        std::vector<std::uint8_t> coded_bits;
+        std::size_t qpsk_count = 0;
+    };
+
+    struct QueuedUplinkPacket {
+        AlignedIntVector qpsk_indices;
+        std::unique_ptr<EncodedPacketGroundTruth> ground_truth;
+    };
+
+    struct QueuedUplinkPeriod {
+        AlignedVector samples;
+        std::unique_ptr<openisac::offline::CaptureRecord> offline_capture;
+    };
+
 public:
     explicit UplinkTxEngine(const Config& link_cfg)
         : _link_cfg(link_cfg),
@@ -80,8 +101,8 @@ public:
         // jitter so the TX thread can keep the USRP continuously fed (mirrors
         // BS _circular_buffer prefill philosophy).
         _period_queue.reset(kPeriodQueueDepth, [this]() {
-            AlignedVector frame;
-            frame.resize(_period_samples);
+            QueuedUplinkPeriod frame;
+            frame.samples.resize(_period_samples);
             return frame;
         });
         _timing_pad_buffer.assign(_period_samples, std::complex<float>(0.0f, 0.0f));
@@ -101,6 +122,9 @@ public:
 
     void set_tx_stream(radio::ITxStreamPtr stream) { _tx_stream = std::move(stream); }
     radio::ITxStreamPtr tx_stream() const { return _tx_stream; }
+    void set_offline_recorder(openisac::offline::RecorderManager* recorder) noexcept {
+        _offline_recorder = recorder;
+    }
 
     // Enable timed (real-USRP) transmission scheduled on the radio clock. When
     // not enabled (sim), frames are streamed back-to-back, paced by the shm ring.
@@ -300,6 +324,35 @@ private:
         if (_payload_subcarrier_indices_flat.size() != _layout.payload_re_count) {
             throw std::runtime_error("UplinkTxEngine: payload RE flatten mismatch.");
         }
+
+        _offline_tx_resource_type.assign(
+            _cfg.ofdm.num_symbols * _cfg.ofdm.fft_size,
+            static_cast<std::uint8_t>(0));
+        for (size_t sym = 0; sym < _cfg.ofdm.num_symbols; ++sym) {
+            auto* resource =
+                _offline_tx_resource_type.data() + sym * _cfg.ofdm.fft_size;
+            if (is_zc_sync_symbol(_cfg, sym)) {
+                std::fill_n(resource, _cfg.ofdm.fft_size, static_cast<std::uint8_t>(3));
+                continue;
+            }
+            const int data_symbol = _layout.actual_symbol_to_data_symbol[sym];
+            if (data_symbol < 0) continue;
+            const size_t base =
+                _layout.non_pilot_offsets[static_cast<size_t>(data_symbol)];
+            for (size_t k = 0; k < _cfg.ofdm.fft_size; ++k) {
+                if (_layout.pilot_mask[k] != 0) {
+                    resource[k] = 2;
+                    continue;
+                }
+                const int non_pilot =
+                    _layout.subcarrier_to_non_pilot_index[k];
+                if (non_pilot >= 0 &&
+                    _layout.payload_mask[
+                        base + static_cast<size_t>(non_pilot)] != 0) {
+                    resource[k] = 1;
+                }
+            }
+        }
     }
 
     static std::complex<float> _qpsk_from_int(int sym) {
@@ -370,7 +423,16 @@ private:
                     }
                     if (!entry.encoded_qpsk.empty()) {
                         // Cheap retransmit: push pre-encoded QPSK directly
-                        AlignedIntVector retrans(entry.encoded_qpsk);
+                        QueuedUplinkPacket retrans;
+                        retrans.qpsk_indices.assign(
+                            entry.encoded_qpsk.begin(), entry.encoded_qpsk.end());
+                        retrans.ground_truth = _make_packet_ground_truth(
+                            entry.raw_payload.data(),
+                            entry.raw_payload.size(),
+                            retrans.qpsk_indices,
+                            seq,
+                            LdpcPacketFraming::kFlags,
+                            nullptr);
                         SPSCBackoff bo;
                         bool enqueued = false;
                         while (_running.load(std::memory_order_relaxed)) {
@@ -566,10 +628,10 @@ private:
         };
         LdpcPacketFraming::write_control_qpsk(hdr, packet.data());
 
+        LDPCCodec::AlignedIntVector encoded_bits;
         if (payload_blocks > 0) {
             LDPCCodec::AlignedByteVector input_bytes(payload_blocks * bytes_per_block, 0);
             std::memcpy(input_bytes.data(), data, len);
-            LDPCCodec::AlignedIntVector encoded_bits;
             LDPCCodec::AlignedIntVector qpsk_ints;
             _ldpc.encode_frame(input_bytes, encoded_bits);
             _scrambler.scramble(encoded_bits);
@@ -592,23 +654,97 @@ private:
                              << "; packet will not be retransmittable";
             }
         }
+        QueuedUplinkPacket queued_packet;
+        queued_packet.ground_truth = _make_packet_ground_truth(
+            data,
+            len,
+            packet,
+            hdr.seq,
+            hdr.flags,
+            payload_blocks > 0 ? &encoded_bits : nullptr);
+        queued_packet.qpsk_indices = std::move(packet);
         bool enqueued = false;
         SPSCBackoff backoff;
         while (_running.load(std::memory_order_relaxed)) {
-            if (_packet_buffer.try_push(std::move(packet))) {
+            if (_packet_buffer.try_push(std::move(queued_packet))) {
                 enqueued = true;
                 break;
             }
             backoff.pause();
         }
-        if (!enqueued && !packet.empty()) {
+        if (!enqueued && !queued_packet.qpsk_indices.empty()) {
             return false;
         }
         return enqueued;
     }
 
+    std::unique_ptr<EncodedPacketGroundTruth> _make_packet_ground_truth(
+        const std::uint8_t* payload_data,
+        size_t payload_len,
+        const AlignedIntVector& qpsk_indices,
+        std::uint16_t packet_sequence,
+        std::uint8_t flags,
+        const LDPCCodec::AlignedIntVector* exact_coded_bits) const
+    {
+        if (_offline_recorder == nullptr ||
+            !_offline_recorder->enabled() ||
+            !_offline_recorder->config().captures_tx() ||
+            !_offline_recorder->config().wants_bits()) {
+            return nullptr;
+        }
+        auto truth = std::make_unique<EncodedPacketGroundTruth>();
+        truth->packet_sequence = packet_sequence;
+        truth->flags = flags;
+        truth->qpsk_count = qpsk_indices.size();
+        if (payload_len != 0 && payload_data != nullptr) {
+            truth->payload.assign(payload_data, payload_data + payload_len);
+        }
+        const size_t payload_blocks =
+            LdpcPacketFraming::payload_blocks_for_len(payload_len);
+        const size_t padded_bytes =
+            payload_blocks * LdpcPacketFraming::kLdpcInfoBytesPerBlock;
+        truth->information_bits.reserve(padded_bytes * 8U);
+        for (size_t byte_index = 0; byte_index < padded_bytes; ++byte_index) {
+            const std::uint8_t byte =
+                byte_index < payload_len ? payload_data[byte_index] : 0;
+            for (int bit = 7; bit >= 0; --bit) {
+                truth->information_bits.push_back(
+                    static_cast<std::uint8_t>((byte >> bit) & 1U));
+            }
+        }
+        if (exact_coded_bits != nullptr) {
+            truth->coded_bits.reserve(exact_coded_bits->size());
+            for (const int bit : *exact_coded_bits) {
+                truth->coded_bits.push_back(static_cast<std::uint8_t>(bit & 1));
+            }
+        } else if (qpsk_indices.size() >= LdpcPacketFraming::kControlSymbols) {
+            truth->coded_bits.reserve(
+                (qpsk_indices.size() - LdpcPacketFraming::kControlSymbols) * 2U);
+            for (size_t i = LdpcPacketFraming::kControlSymbols;
+                 i < qpsk_indices.size();
+                 ++i) {
+                const int index = qpsk_indices[i] & 3;
+                truth->coded_bits.push_back(
+                    static_cast<std::uint8_t>((index >> 1) & 1));
+                truth->coded_bits.push_back(
+                    static_cast<std::uint8_t>(index & 1));
+            }
+        }
+        return truth;
+    }
+
     // ---- Build one uplink frame's IQ into period_buffer at the UL window ----
-    void _build_period_buffer(AlignedVector& period_buffer) {
+    void _build_period_buffer(QueuedUplinkPeriod& queued_period) {
+        AlignedVector& period_buffer = queued_period.samples;
+        queued_period.offline_capture.reset();
+        std::optional<std::uint64_t> local_capture_index;
+        if (_offline_recorder != nullptr &&
+            _offline_recorder->enabled() &&
+            _offline_recorder->config().captures_tx() &&
+            _waveform_enabled.load(std::memory_order_acquire)) {
+            local_capture_index = _offline_recorder->reserve_uplink(
+                _offline_source_index++);
+        }
         // The period buffers come from the pool zero-initialized and the only
         // region ever written is the UL window [_window_offset, +_window_samples),
         // which the symbol loop below overwrites in full every frame (the ctor
@@ -622,20 +758,28 @@ private:
         AlignedIntVector& data_pool = _data_pool;
         data_pool.clear();
         data_pool.reserve(_layout.payload_re_count);
+        std::vector<EncodedPacketGroundTruth> packet_truth;
         while (data_pool.size() < _layout.payload_re_count) {
-            AlignedIntVector* slot = _packet_buffer.consumer_slot();
+            QueuedUplinkPacket* slot = _packet_buffer.consumer_slot();
             if (slot == nullptr) break;
             const size_t room = _layout.payload_re_count - data_pool.size();
-            if (slot->size() > room) {
-                if (slot->size() > _layout.payload_re_count) {
+            if (slot->qpsk_indices.size() > room) {
+                if (slot->qpsk_indices.size() > _layout.payload_re_count) {
                     LOG_RT_WARN_M(UlTx) << "[UL-TX] encoded packet exceeds frame capacity; "
-                                  << "dropping queue head: qpsk_syms=" << slot->size()
+                                  << "dropping queue head: qpsk_syms="
+                                  << slot->qpsk_indices.size()
                                   << ", capacity=" << _layout.payload_re_count;
                     _packet_buffer.consumer_pop();  // oversized: drop to avoid stall
                 }
                 break;
             }
-            data_pool.insert(data_pool.end(), slot->begin(), slot->end());
+            data_pool.insert(
+                data_pool.end(),
+                slot->qpsk_indices.begin(),
+                slot->qpsk_indices.end());
+            if (local_capture_index.has_value() && slot->ground_truth) {
+                packet_truth.push_back(std::move(*slot->ground_truth));
+            }
             _packet_buffer.consumer_pop();
         }
         if (data_pool.empty()) {
@@ -644,6 +788,76 @@ private:
 
         _mod_pool.resize(data_pool.size());
         for (size_t i = 0; i < data_pool.size(); ++i) _mod_pool[i] = _qpsk_from_int(data_pool[i]);
+
+        if (local_capture_index.has_value()) {
+            queued_period.offline_capture =
+                std::make_unique<openisac::offline::CaptureRecord>();
+            auto& capture = *queued_period.offline_capture;
+            capture.role = openisac::offline::CaptureRole::UeUplinkTx;
+            capture.identity.local_capture_index = *local_capture_index;
+            capture.ofdm.fft_size = _cfg.ofdm.fft_size;
+            capture.ofdm.cp_length = _cfg.ofdm.cp_length;
+            capture.ofdm.num_symbols = _cfg.ofdm.num_symbols;
+            capture.ofdm.sync_pos = _cfg.ofdm.sync_pos;
+            capture.ofdm.sample_rate_hz = _link_cfg.rf_sampling.sample_rate;
+            capture.ofdm.bandwidth_hz = _link_cfg.rf_sampling.bandwidth;
+            capture.rf.center_frequency_hz =
+                (_link_cfg.uplink.duplex.mode == DuplexMode::FDD &&
+                 _link_cfg.uplink.duplex.ul_center_freq > 0.0)
+                    ? _link_cfg.uplink.duplex.ul_center_freq
+                    : _link_cfg.downlink.center_freq;
+            capture.rf.tx_gain_db = _link_cfg.uplink.tx_gain;
+            capture.rf.clock_source = _link_cfg.clock_time.clock_source;
+            capture.rf.time_source = _link_cfg.clock_time.time_source;
+            capture.rf.duplex_mode =
+                duplex_mode_to_string(_link_cfg.uplink.duplex.mode);
+            capture.digital_scale =
+                1.0F / std::sqrt(static_cast<float>(_cfg.ofdm.fft_size)) / 4.0F;
+            capture.active_window_offset_samples = _window_offset;
+            capture.active_window_sample_count = _window_samples;
+            capture.contains_full_duplex_period = true;
+            capture.idle_waveform = _link_cfg.uplink.idle_waveform;
+            const auto& recorder_config = _offline_recorder->config();
+            if (recorder_config.wants_grid()) {
+                capture.artifacts.tx_symbol_grid.reserve(
+                    _cfg.ofdm.num_symbols * _cfg.ofdm.fft_size);
+                capture.artifacts.tx_resource_type = _offline_tx_resource_type;
+            }
+            if (recorder_config.wants_bits()) {
+                capture.artifacts.tx_qpsk_indices.reserve(data_pool.size());
+                for (const int index : data_pool) {
+                    capture.artifacts.tx_qpsk_indices.push_back(
+                        static_cast<std::uint8_t>(index & 3));
+                }
+                std::size_t qpsk_offset = 0;
+                for (const auto& truth : packet_truth) {
+                    openisac::offline::TxPacketGroundTruth packet;
+                    packet.packet_sequence = truth.packet_sequence;
+                    packet.flags = truth.flags;
+                    packet.payload_offset = capture.artifacts.tx_payload.size();
+                    packet.payload_size = truth.payload.size();
+                    packet.information_bit_offset =
+                        capture.artifacts.tx_information_bits.size();
+                    packet.information_bit_count = truth.information_bits.size();
+                    packet.coded_bit_offset =
+                        capture.artifacts.tx_coded_bits.size();
+                    packet.coded_bit_count = truth.coded_bits.size();
+                    packet.qpsk_offset = qpsk_offset;
+                    packet.qpsk_count = truth.qpsk_count;
+                    qpsk_offset += truth.qpsk_count;
+                    capture.artifacts.tx_payload.insert(
+                        capture.artifacts.tx_payload.end(),
+                        truth.payload.begin(), truth.payload.end());
+                    capture.artifacts.tx_information_bits.insert(
+                        capture.artifacts.tx_information_bits.end(),
+                        truth.information_bits.begin(), truth.information_bits.end());
+                    capture.artifacts.tx_coded_bits.insert(
+                        capture.artifacts.tx_coded_bits.end(),
+                        truth.coded_bits.begin(), truth.coded_bits.end());
+                    capture.artifacts.tx_packets.push_back(packet);
+                }
+            }
+        }
 
         const float scale = 1.0f / std::sqrt(static_cast<float>(_cfg.ofdm.fft_size)) / 4.0f;
         const size_t sym_len = _cfg.ofdm.fft_size + _cfg.ofdm.cp_length;
@@ -662,6 +876,12 @@ private:
                 }
                 ++data_symbol_idx;
             }
+            if (queued_period.offline_capture &&
+                _offline_recorder->config().wants_grid()) {
+                auto& grid =
+                    queued_period.offline_capture->artifacts.tx_symbol_grid;
+                grid.insert(grid.end(), _fft_in.begin(), _fft_in.end());
+            }
             fftwf_execute(_ifft_plan);
             std::complex<float>* __restrict__ dst =
                 period_buffer.data() + _window_offset + sym * sym_len;
@@ -676,6 +896,11 @@ private:
                 dst[_cfg.ofdm.cp_length + j] = src[j] * scale;
             }
         }
+        if (queued_period.offline_capture &&
+            _offline_recorder->config().wants_raw_iq()) {
+            queued_period.offline_capture->artifacts.raw_iq.assign(
+                period_buffer.begin(), period_buffer.end());
+        }
     }
 
     /**
@@ -684,7 +909,7 @@ private:
      */
     size_t _prefill_period_queue() {
         size_t filled = 0;
-        while (AlignedVector* slot = _period_queue.producer_slot()) {
+        while (QueuedUplinkPeriod* slot = _period_queue.producer_slot()) {
             _build_period_buffer(*slot);
             _period_queue.producer_commit();
             ++filled;
@@ -705,7 +930,7 @@ private:
         // Hard-RT is _tx_proc sample send only.
         SPSCBackoff backoff;
         while (_running.load(std::memory_order_relaxed)) {
-            AlignedVector* frame = _period_queue.producer_slot();
+            QueuedUplinkPeriod* frame = _period_queue.producer_slot();
             if (frame == nullptr) {
                 backoff.pause();
                 continue;
@@ -796,12 +1021,13 @@ private:
                 }
             }
 
-            AlignedVector* frame = _period_queue.consumer_slot();
+            QueuedUplinkPeriod* frame = _period_queue.consumer_slot();
             const bool has_frame = (frame != nullptr);
             // Like BS blank-frame path: if the queue is empty, still submit one
             // full period (zeros) so the USRP never starves. Modulation may be
             // catching up after restart or under load.
-            const AlignedVector& period_src = has_frame ? *frame : _blank_period_frame;
+            const AlignedVector& period_src =
+                has_frame ? frame->samples : _blank_period_frame;
             if (!has_frame) {
                 LOG_RT_WARN_HZ_M(UlTx, 5) << "[UL-TX] blank period injected (period queue empty)";
             }
@@ -819,6 +1045,8 @@ private:
                 static_cast<int64_t>(rx_alignment_shift_samples);
             const int64_t applied_shift_before = applied_shift_samples;
             const uint64_t period_seq = ++tx_period_seq;
+            const bool send_waveform_enabled =
+                _waveform_enabled.load(std::memory_order_acquire);
             if (_use_timed_tx) {
                 if (first) {
                     // A new burst can use timed metadata for the initial alignment.
@@ -893,6 +1121,50 @@ private:
                 first = false;
             }
             if (has_frame) {
+                if (frame->offline_capture && result.complete && send_waveform_enabled) {
+                    auto& capture = *frame->offline_capture;
+                    capture.identity.air_frame_seq = period_seq - 1U;
+                    capture.identity.frame_start_symbol_index =
+                        (period_seq - 1U) * _link_cfg.ofdm.num_symbols +
+                        (_duplex.mode == DuplexMode::TDD ? _duplex.ul_start : 0U);
+                    if (md.has_time_spec) {
+                        capture.identity.radio_time_ns =
+                            static_cast<std::int64_t>(std::llround(
+                                md.time_spec.get_real_secs() * 1.0e9));
+                        capture.identity.first_sample_index =
+                            static_cast<std::int64_t>(std::llround(
+                                md.time_spec.get_real_secs() * _tx_sample_rate));
+                    } else {
+                        capture.identity.first_sample_index =
+                            static_cast<std::int64_t>(
+                                (period_seq - 1U) * _period_samples);
+                    }
+                    capture.identity.generation = active_restart_epoch;
+                    capture.identity.host_time_ns =
+                        openisac::offline::recorder_host_time_ns();
+                    capture.timing_advance_samples = timing_advance_samples;
+                    capture.rx_alignment_shift_samples =
+                        rx_alignment_shift_samples;
+                    capture.waveform_enabled = send_waveform_enabled;
+                    capture.tx_send_complete = true;
+                    _offline_recorder->submit(std::move(capture));
+                } else if (frame->offline_capture) {
+                    openisac::offline::RecorderEvent event;
+                    event.event = "tx_partial_send";
+                    event.detail = send_waveform_enabled
+                        ? "uplink period send incomplete: sent_samples=" +
+                            std::to_string(result.sent_samples) +
+                            ", expected_samples=" +
+                            std::to_string(result.expected_samples)
+                        : "uplink waveform gate closed before queued capture was sent";
+                    event.local_capture_index =
+                        frame->offline_capture->identity.local_capture_index;
+                    event.air_frame_seq = period_seq - 1U;
+                    event.generation = active_restart_epoch;
+                    event.host_time_ns =
+                        openisac::offline::recorder_host_time_ns();
+                    _offline_recorder->emit_event(std::move(event));
+                }
                 _period_queue.consumer_pop();
             }
         }
@@ -1074,6 +1346,7 @@ private:
     AlignedVector _zc_seq;
     SymbolVector _symbol_templates;
     std::vector<int> _payload_subcarrier_indices_flat;
+    std::vector<std::uint8_t> _offline_tx_resource_type;
 
     AlignedVector _fft_in;
     AlignedVector _fft_out;
@@ -1087,7 +1360,7 @@ private:
     const size_t _period_samples;
     const size_t _window_offset;
     const size_t _window_samples;
-    SPSCRingBuffer<AlignedVector> _period_queue;
+    SPSCRingBuffer<QueuedUplinkPeriod> _period_queue;
     std::complex<float> _eob_sample{0.0f, 0.0f};
     AlignedVector _timing_pad_buffer;
     AlignedVector _blank_period_frame;  // zeros; injected when period queue is empty
@@ -1098,7 +1371,9 @@ private:
     Scrambler _scrambler{201600, 0x5A};
     std::atomic<uint32_t> _packet_seq{0};
     std::atomic<uint32_t> _idle_seq{0};
-    SPSCRingBuffer<AlignedIntVector> _packet_buffer{256};
+    SPSCRingBuffer<QueuedUplinkPacket> _packet_buffer{256};
+    openisac::offline::RecorderManager* _offline_recorder = nullptr;
+    std::uint64_t _offline_source_index = 0;
 
     // ARQ transmit window for uplink direction
     ArqTxWindow _ul_arq_tx;

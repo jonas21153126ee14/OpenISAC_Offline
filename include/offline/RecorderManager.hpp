@@ -34,6 +34,10 @@ public:
      * is dropped, so gaps remain observable.
      */
     std::optional<std::uint64_t> reserve(std::uint64_t source_frame_index) noexcept;
+    // Uplink communication has a separate max_frames budget so continuously
+    // running downlink hooks cannot consume every selection before UL starts.
+    std::optional<std::uint64_t> reserve_uplink(
+        std::uint64_t source_frame_index) noexcept;
     // Sensing batches have a separate max_frames budget from paired radio
     // frames so a long symbol-stride accumulation cannot be starved by the
     // earlier raw-pair records.
@@ -75,9 +79,9 @@ private:
     std::vector<Snapshot> snapshots_;
     CaptureQueue<CaptureRecord> records_;
     CaptureQueue<RecorderEvent> events_;
-    // Serializes multiple sensing producers with a strictly bounded atomic
-    // retry. Communication TX/RX producers still make one immediate attempt,
-    // preserving their non-blocking hot path while the queue remains SPSC.
+    // Serializes all recorder producers with a strictly bounded atomic retry.
+    // Duplex communication adds concurrent downlink and uplink producers to
+    // each node, while the radio hot path must remain non-blocking.
     std::atomic_flag record_producer_active_ = ATOMIC_FLAG_INIT;
     std::atomic_flag event_producer_active_ = ATOMIC_FLAG_INIT;
 
@@ -92,8 +96,10 @@ private:
     std::atomic<std::uint64_t> frames_considered_{0};
     std::atomic<std::uint64_t> frames_selected_{0};
     std::atomic<std::uint64_t> primary_frames_selected_{0};
+    std::atomic<std::uint64_t> uplink_frames_selected_{0};
     std::atomic<std::uint64_t> sensing_batches_selected_{0};
     std::atomic<std::uint64_t> next_local_capture_index_{0};
+    std::atomic<std::uint64_t> next_uplink_local_capture_index_{0};
     std::atomic<std::uint64_t> frames_accepted_{0};
     std::atomic<std::uint64_t> frames_committed_{0};
     std::atomic<std::uint64_t> frames_dropped_queue_full_{0};

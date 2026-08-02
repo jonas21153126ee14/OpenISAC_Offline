@@ -141,6 +141,14 @@ struct RecorderConfig {
                profile != CaptureProfile::SensingFull;
     }
 
+    bool captures_tx() const noexcept {
+        return captures_communication() && profile != CaptureProfile::RxOnly;
+    }
+
+    bool captures_rx() const noexcept {
+        return captures_communication() && profile != CaptureProfile::TxOnly;
+    }
+
     bool captures_sensing() const noexcept {
         return profile == CaptureProfile::SensingPaired ||
                profile == CaptureProfile::SensingFull;

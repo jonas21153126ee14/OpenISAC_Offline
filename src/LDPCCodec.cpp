@@ -1,6 +1,7 @@
 #include "LDPCCodec.hpp"
 
 #include <aff3ct.hpp>
+#include <cstdlib>
 
 #include "LDPC5041008SIMD.hpp"
 
@@ -289,8 +290,15 @@ void LDPCCodec::pack_bits(const AlignedIntVector& bits, AlignedByteVector& outpu
 
 LDPCCodec::LDPCConfig make_ldpc_5041008_cfg() {
     LDPCCodec::LDPCConfig c;
-    c.h_matrix_path = "../LDPC_504_1008.alist";
-    c.g_matrix_path = "../LDPC_504_1008_G_fromH.alist";
+    const char* asset_dir = std::getenv("OPENISAC_ASSET_DIR");
+    if (asset_dir != nullptr && *asset_dir != '\0') {
+        const std::string root(asset_dir);
+        c.h_matrix_path = root + "/LDPC_504_1008.alist";
+        c.g_matrix_path = root + "/LDPC_504_1008_G_fromH.alist";
+    } else {
+        c.h_matrix_path = "../LDPC_504_1008.alist";
+        c.g_matrix_path = "../LDPC_504_1008_G_fromH.alist";
+    }
     c.decoder_iterations = 6;
     c.n_frames = 16;
     c.enc_type = "LDPC_H";

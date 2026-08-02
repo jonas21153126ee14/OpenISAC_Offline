@@ -483,6 +483,12 @@ class DatasetLoader:
             raise DatasetFormatError(
                 f"{metadata_path} has invalid link_direction: {link_direction!r}"
             )
+        expected_direction = schema.expected_link_direction(role)
+        if link_direction != expected_direction:
+            raise DatasetFormatError(
+                f"{metadata_path} role {role!r} requires link_direction "
+                f"{expected_direction!r}, got {link_direction!r}"
+            )
         record_kind = metadata.get("record_kind")
         if record_kind is not None and record_kind not in schema.RECORD_KINDS:
             raise DatasetFormatError(
@@ -504,6 +510,43 @@ class DatasetLoader:
                 raise DatasetFormatError(
                     f"{metadata_path} sensing role requires sensing metadata"
                 )
+        if role in {schema.ROLE_UE_UPLINK_TX, schema.ROLE_BS_UPLINK_RX}:
+            duplex_period = metadata.get("duplex_period")
+            if not isinstance(duplex_period, dict):
+                raise DatasetFormatError(
+                    f"{metadata_path} uplink role requires duplex_period metadata"
+                )
+            offset = duplex_period.get("active_window_offset_samples")
+            count = duplex_period.get("active_window_sample_count")
+            if not isinstance(offset, int) or offset < 0:
+                raise DatasetFormatError(
+                    f"{metadata_path} active_window_offset_samples must be a non-negative int"
+                )
+            if not isinstance(count, int) or count <= 0:
+                raise DatasetFormatError(
+                    f"{metadata_path} active_window_sample_count must be a positive int"
+                )
+            for key in ("timing_advance_samples", "rx_alignment_shift_samples"):
+                value = duplex_period.get(key)
+                if value is not None and not isinstance(value, int):
+                    raise DatasetFormatError(
+                        f"{metadata_path} duplex_period.{key} must be int or null"
+                    )
+            waveform_enabled = duplex_period.get("waveform_enabled")
+            if waveform_enabled is not None and not isinstance(waveform_enabled, bool):
+                raise DatasetFormatError(
+                    f"{metadata_path} duplex_period.waveform_enabled must be bool or null"
+                )
+            if role == schema.ROLE_UE_UPLINK_TX:
+                if waveform_enabled is not True:
+                    raise DatasetFormatError(
+                        f"{metadata_path} committed UL TX requires waveform_enabled=true"
+                    )
+                idle_waveform = duplex_period.get("idle_waveform")
+                if not isinstance(idle_waveform, str) or not idle_waveform:
+                    raise DatasetFormatError(
+                        f"{metadata_path} UL TX requires non-empty idle_waveform"
+                    )
         if metadata.get("local_capture_index") != entry.get("local_capture_index"):
             raise DatasetFormatError(
                 f"{metadata_path} local_capture_index mismatch: "

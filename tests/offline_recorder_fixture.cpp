@@ -101,6 +101,28 @@ CaptureRecord make_rx(std::uint64_t local_index) {
     return record;
 }
 
+CaptureRecord make_ul_tx(std::uint64_t local_index) {
+    CaptureRecord record = make_tx(local_index);
+    record.role = CaptureRole::UeUplinkTx;
+    record.rf.duplex_mode = "fdd";
+    record.active_window_offset_samples = 0;
+    record.active_window_sample_count = record.artifacts.raw_iq.size();
+    record.timing_advance_samples = 3;
+    record.rx_alignment_shift_samples = -1;
+    record.waveform_enabled = true;
+    record.idle_waveform = "zero";
+    return record;
+}
+
+CaptureRecord make_ul_rx(std::uint64_t local_index) {
+    CaptureRecord record = make_rx(local_index);
+    record.role = CaptureRole::BsUplinkRx;
+    record.rf.duplex_mode = "fdd";
+    record.active_window_offset_samples = 0;
+    record.active_window_sample_count = record.artifacts.raw_iq.size();
+    return record;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -134,9 +156,13 @@ int main(int argc, char** argv) {
         manager.start();
         const auto tx_index = manager.reserve(0);
         const auto rx_index = manager.reserve(1);
-        if (!tx_index || !rx_index ||
+        const auto ul_tx_index = manager.reserve_uplink(0);
+        const auto ul_rx_index = manager.reserve_uplink(1);
+        if (!tx_index || !rx_index || !ul_tx_index || !ul_rx_index ||
             !manager.submit(make_tx(*tx_index)) ||
-            !manager.submit(make_rx(*rx_index))) {
+            !manager.submit(make_rx(*rx_index)) ||
+            !manager.submit(make_ul_tx(*ul_tx_index)) ||
+            !manager.submit(make_ul_rx(*ul_rx_index))) {
             throw std::runtime_error("fixture recorder submission failed");
         }
         manager.stop();

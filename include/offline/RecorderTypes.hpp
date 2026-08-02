@@ -13,6 +13,8 @@ namespace openisac::offline {
 enum class CaptureRole {
     BsDownlinkTx,
     UeDownlinkRx,
+    UeUplinkTx,
+    BsUplinkRx,
     BsMonostaticRx,
     UeBistatic,
 };
@@ -23,6 +25,10 @@ inline const char* to_string(CaptureRole role) noexcept {
         return "bs_downlink_tx";
     case CaptureRole::UeDownlinkRx:
         return "ue_downlink_rx";
+    case CaptureRole::UeUplinkTx:
+        return "ue_uplink_tx";
+    case CaptureRole::BsUplinkRx:
+        return "bs_uplink_rx";
     case CaptureRole::BsMonostaticRx:
         return "bs_monostatic_rx";
     case CaptureRole::UeBistatic:
@@ -153,6 +159,16 @@ struct CaptureRecord {
     float llr_scale = 1.0F;
     double llr_noise_variance = 0.0;
     bool tx_send_complete = true;
+
+    // A TDD uplink capture stores the complete duplex period while the active
+    // uplink waveform occupies only this window. FDD uses offset 0 and a count
+    // equal to the period length.
+    std::size_t active_window_offset_samples = 0;
+    std::size_t active_window_sample_count = 0;
+    std::optional<std::int64_t> timing_advance_samples;
+    std::optional<std::int64_t> rx_alignment_shift_samples;
+    std::optional<bool> waveform_enabled;
+    std::string idle_waveform;
 };
 
 struct RecorderSessionInfo {

@@ -33,11 +33,13 @@ def main() -> int:
         dataset_root = Path(completed.stdout.strip())
         loader = DatasetLoader(dataset_root)
         frames = loader.list_frames()
-        if len(frames) != 2:
-            raise AssertionError(f"expected two C++ recorder frames, got {len(frames)}")
+        if len(frames) != 4:
+            raise AssertionError(f"expected four C++ recorder frames, got {len(frames)}")
 
         tx = loader.get_frame("node0", "bs_downlink_tx", 0)
         rx = loader.get_frame("node0", "ue_downlink_rx", 1)
+        ul_tx = loader.get_frame("node0", "ue_uplink_tx", 0)
+        ul_rx = loader.get_frame("node0", "bs_uplink_rx", 1)
 
         tx_grid = tx.load_npy("tx_symbol_grid")
         if tx_grid is None or tx_grid.shape != (3, 2):
@@ -61,9 +63,21 @@ def main() -> int:
             raise AssertionError(f"channel anchor shape mismatch: {channel.shape}")
         np.testing.assert_allclose(llr, np.array([2, -2, 1, -1], dtype=np.float32))
 
+        if ul_tx.metadata["link_direction"] != "uplink":
+            raise AssertionError("UL TX link direction is not uplink")
+        if ul_rx.metadata["link_direction"] != "uplink":
+            raise AssertionError("UL RX link direction is not uplink")
+        if ul_tx.load_iq("tx_raw_iq") is None:
+            raise AssertionError("UL TX IQ was not written with TX artifact semantics")
+        if ul_rx.load_iq("rx_raw_iq") is None:
+            raise AssertionError("UL RX IQ was not written with RX artifact semantics")
+        duplex_period = ul_tx.metadata.get("duplex_period", {})
+        if duplex_period.get("waveform_enabled") is not True:
+            raise AssertionError("UL TX duplex-period metadata is incomplete")
+
         with (dataset_root / "recorder_stats.json").open("r", encoding="utf-8") as stream:
             stats = json.load(stream)
-        if stats["frames_committed"] != 2 or stats["writer_failures"] != 0:
+        if stats["frames_committed"] != 4 or stats["writer_failures"] != 0:
             raise AssertionError(f"unexpected recorder statistics: {stats}")
 
     print("C++ recorder -> NumPy -> DatasetLoader interoperability passed")

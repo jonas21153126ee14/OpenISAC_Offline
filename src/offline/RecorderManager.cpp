@@ -323,6 +323,9 @@ std::string link_direction(CaptureRole role) {
     case CaptureRole::BsDownlinkTx:
     case CaptureRole::UeDownlinkRx:
         return "downlink";
+    case CaptureRole::UeUplinkTx:
+    case CaptureRole::BsUplinkRx:
+        return "uplink";
     case CaptureRole::BsMonostaticRx:
     case CaptureRole::UeBistatic:
         return "sensing";
@@ -533,14 +536,42 @@ std::optional<std::uint64_t> RecorderManager::reserve_sensing_batch(
     }
 }
 
+std::optional<std::uint64_t> RecorderManager::reserve_uplink(
+    std::uint64_t source_frame_index) noexcept
+{
+    if (!accepting()) return std::nullopt;
+    frames_considered_.fetch_add(1, std::memory_order_relaxed);
+    if (source_frame_index < config_.start_frame ||
+        ((source_frame_index - config_.start_frame) % config_.frame_stride) != 0U) {
+        frames_rejected_filter_.fetch_add(1, std::memory_order_relaxed);
+        return std::nullopt;
+    }
+
+    std::uint64_t selected =
+        uplink_frames_selected_.load(std::memory_order_relaxed);
+    while (true) {
+        if (config_.max_frames != 0 && selected >= config_.max_frames) {
+            frames_rejected_filter_.fetch_add(1, std::memory_order_relaxed);
+            return std::nullopt;
+        }
+        if (uplink_frames_selected_.compare_exchange_weak(
+                selected, selected + 1U,
+                std::memory_order_acq_rel,
+                std::memory_order_relaxed)) {
+            frames_selected_.fetch_add(1, std::memory_order_relaxed);
+            return next_uplink_local_capture_index_.fetch_add(
+                1, std::memory_order_relaxed);
+        }
+    }
+}
+
 bool RecorderManager::submit(CaptureRecord&& record) noexcept {
     if (!accepting()) return false;
     const std::uint64_t local_capture_index = record.identity.local_capture_index;
     const std::uint64_t air_frame_seq = record.identity.air_frame_seq.value_or(0);
     const bool has_air_frame_seq = record.identity.air_frame_seq.has_value();
     const std::uint64_t generation = record.identity.generation;
-    const std::size_t producer_attempts =
-        config_.captures_sensing() ? 64U : 1U;
+    constexpr std::size_t producer_attempts = 64U;
     const bool acquired = acquire_producer_slot(
         record_producer_active_,
         producer_attempts);
@@ -888,9 +919,12 @@ void RecorderManager::write_record(CaptureRecord& record) {
     const std::size_t grid_count = record.ofdm.fft_size * record.ofdm.num_symbols;
 
     if (!record.artifacts.raw_iq.empty()) {
-        const char* path = record.role == CaptureRole::BsDownlinkTx
+        const bool is_tx =
+            record.role == CaptureRole::BsDownlinkTx ||
+            record.role == CaptureRole::UeUplinkTx;
+        const char* path = is_tx
             ? "tx_raw_iq.bin" : "rx_raw_iq.bin";
-        const char* name = record.role == CaptureRole::BsDownlinkTx
+        const char* name = is_tx
             ? "tx_raw_iq" : "rx_raw_iq";
         BinaryWriter::write_complex64_iq_le(
             partial_dir / path,
@@ -909,7 +943,7 @@ void RecorderManager::write_record(CaptureRecord& record) {
              << (record.contains_full_duplex_period ? "true" : "false")
              << ", \"digital_scale\": " << finite_number(record.digital_scale)
              << ", \"stage\": "
-             << json_quote(record.role == CaptureRole::BsDownlinkTx ? "post_ifft_cp" : "aligned_rx")
+             << json_quote(is_tx ? "post_ifft_cp" : "aligned_rx")
              << "}";
         add_artifact(name, json.str());
     }
@@ -1206,6 +1240,22 @@ void RecorderManager::write_record(CaptureRecord& record) {
              << "},\n"
              << "  \"tx_send_complete\": "
              << (record.tx_send_complete ? "true" : "false") << ",\n"
+             << "  \"duplex_period\": {\"active_window_offset_samples\": "
+             << record.active_window_offset_samples
+             << ", \"active_window_sample_count\": "
+             << record.active_window_sample_count
+             << ", \"timing_advance_samples\": "
+             << optional_integer_json(record.timing_advance_samples)
+             << ", \"rx_alignment_shift_samples\": "
+             << optional_integer_json(record.rx_alignment_shift_samples)
+             << ", \"waveform_enabled\": "
+             << (record.waveform_enabled.has_value()
+                     ? (*record.waveform_enabled ? "true" : "false")
+                     : "null")
+             << ", \"idle_waveform\": "
+             << (record.idle_waveform.empty()
+                     ? "null" : json_quote(record.idle_waveform))
+             << "},\n"
              << "  \"configs\": {\n"
              << "    \"BS.yaml\": " << bs_snapshot << ",\n"
              << "    \"UE.yaml\": " << ue_snapshot << "\n"
