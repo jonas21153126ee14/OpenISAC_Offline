@@ -226,8 +226,8 @@ BS 通訊 recorder：
 ```yaml
 offline_recorder:
   enable: true
-  output_dir: /data/openisac/manual_comm_001
-  dataset_id: manual_comm_bs_001
+  output_dir: ./data
+  dataset_id: openisac_bs_sim
   node_id: bs0
   profile: communication_full
   queue_capacity_frames: 128
@@ -243,8 +243,8 @@ UE 通訊 recorder：
 ```yaml
 offline_recorder:
   enable: true
-  output_dir: /data/openisac/manual_comm_001
-  dataset_id: manual_comm_ue_001
+  output_dir: ./data
+  dataset_id: openisac_ue_sim
   node_id: ue0
   profile: communication_full
   queue_capacity_frames: 128
@@ -255,11 +255,11 @@ offline_recorder:
   yaml_snapshots: [BS.yaml, UE.yaml]
 ```
 
-`/data/openisac` 必須存在且目前使用者可寫入：
+`./data` 必須存在且目前使用者可寫入：
 
 ```bash
-sudo mkdir -p /data/openisac
-sudo chown "$USER":"$USER" /data/openisac
+sudo mkdir -p ./data
+sudo chown "$USER":"$USER" ./data
 ```
 
 每次實驗都換新的 `output_dir` 或 `dataset_id`，例如將 `_001` 改成 `_002`。
@@ -271,17 +271,10 @@ Recorder 不會覆寫已存在的 session。
 
 ### 3.3 四個或五個 terminal 的啟動順序
 
-每個 terminal 都先執行：
-
-```bash
-cd /home/jasmine/workarea/OpenISAC_Offline/build-release
-export OPENISAC_ASSET_DIR=/home/jasmine/workarea/OpenISAC_Offline
-```
-
 **Terminal 1：先啟動通道模擬器**
 
 ```bash
-./ChannelSimulator BS.yaml 2>&1 | tee manual_sim.log
+./ChannelSimulator BS.yaml
 ```
 
 看到 shared-memory session 建立完成後保持執行。
@@ -289,7 +282,7 @@ export OPENISAC_ASSET_DIR=/home/jasmine/workarea/OpenISAC_Offline
 **Terminal 2：啟動 BS**
 
 ```bash
-./BS 2>&1 | tee manual_bs.log
+./BS
 ```
 
 確認 BS 沒有 `[ERROR]`，並確認 UDP `50000` 已經綁定：
@@ -301,12 +294,12 @@ ss -H -lun | grep ':50000 '
 **Terminal 3：立刻持續送下行 payload 到 BS**
 
 ```bash
-python3 -B "$OPENISAC_ASSET_DIR/offline/tests/send_udp_payloads.py" \
+python3 -B "../offline/tests/send_udp_payloads.py" \
   --host 127.0.0.1 \
   --port 50000 \
   --duration 120 \
-  --interval 0.001 \
-  --payload-bytes 1024
+  --interval 0.005 \
+  --payload-bytes 256
 ```
 
 BS 的 source frame counter 會在 UE 初始化期間繼續前進，因此不能等 UE 同步後才
@@ -314,10 +307,22 @@ BS 的 source frame counter 會在 UE 初始化期間繼續前進，因此不能
 `communication_full` 要有這個 sender，BS frame 才會包含 `tx_payload`、
 `tx_bits`、`tx_coded_bits` 與 `tx_qpsk_indices`。
 
+先用 256-byte payload 與 5 ms 間隔。這是針對一般 VMware CPU 的保守起點；
+不要一開始就使用 1024 bytes／1 ms。後者會大幅增加每秒 LDPC block 數，可能讓
+BS 的 encoder 來不及消化而出現：
+
+```text
+UDP recv intermediate buffer full, dropping packet
+```
+
+若仍看到此警告，先把 `--interval` 增加成 `0.010`，而不是增加 recorder queue；
+這個警告屬於通訊 payload pipeline，與 `offline_recorder.queue_capacity_frames`
+是兩個不同的 queue。
+
 **Terminal 4：啟動 UE**
 
 ```bash
-./UE 2>&1 | tee manual_ue.log
+./UE
 ```
 
 不要立刻開始計時或停止程序。先等待 UE log 出現：
@@ -348,7 +353,7 @@ ss -H -lun | grep ':50002 '
 再執行：
 
 ```bash
-python3 -B "$OPENISAC_ASSET_DIR/offline/tests/send_udp_payloads.py" \
+python3 -B "../offline/tests/send_udp_payloads.py" \
   --host 127.0.0.1 \
   --port 50002 \
   --duration 120 \
@@ -367,34 +372,53 @@ Terminal 5；若只要求有效 uplink ground truth，Terminal 3 可省略，但
 
 ```bash
 watch -n 1 'wc -l \
-  /data/openisac/manual_comm_001/manual_comm_bs_001/index.jsonl \
-  /data/openisac/manual_comm_001/manual_comm_ue_001/index.jsonl'
+  ./data/openisac_bs_sim/index.jsonl \
+  ./data/openisac_ue_sim/index.jsonl'
 ```
+
+核心程式請直接在前景執行。不要用 `./BS 2>&1 | tee manual_bs.log` 這類
+pipeline：按 `Ctrl+C` 時 `tee` 也會收到 SIGINT；若 BS／UE 的清理執行緒之後仍
+寫入 log，broken pipe 可能使程序在 recorder 封存前中止。若需要保留 log，使用
+直接重新導向，並從另一個 terminal 觀看：
+
+```bash
+# 執行程式的 terminal（程式仍是前景程序）
+./BS >manual_bs.log 2>&1
+
+# 另一個 terminal
+cd ~/workarea/OpenISAC_Offline/build-release
+tail -F manual_bs.log
+```
+
+UE 與 ChannelSimulator 也使用相同方式。停止時要在「執行程式」的 terminal 按
+`Ctrl+C`；`tail -F` terminal 只負責觀看 log。
 
 到達預期筆數後：
 
 1. 停止 UDP sender。
-2. 對 BS、UE 使用 `Ctrl+C`；兩者應在數秒內正常結束並排空 recorder queue。
-3. 最後才對 ChannelSimulator 使用 `Ctrl+C`。
-4. 不要使用 `kill -9`。
+2. 在 UE terminal 按一次 `Ctrl+C`，不要關閉 terminal，等待 shell prompt 回來。
+3. 確認 UE 的 `dataset.json` 是 `complete`，且已有 `recorder_stats.json`。
+4. 在 BS terminal 按一次 `Ctrl+C`，等待 shell prompt 回來，再確認相同兩項。
+5. 最後才對 ChannelSimulator 使用 `Ctrl+C`。
+6. 不要使用 `kill -9`，也不要在收尾期間直接關閉 terminal／VM。
 
 確認 lifecycle、role 與 artifacts：
 
 ```bash
 jq '.status' \
-  /data/openisac/manual_comm_001/manual_comm_bs_001/dataset.json
+  ./data/openisac_bs_sim/dataset.json
 jq '.status' \
-  /data/openisac/manual_comm_001/manual_comm_ue_001/dataset.json
+  ./data/openisac_ue_sim/dataset.json
 
 jq . \
-  /data/openisac/manual_comm_001/manual_comm_bs_001/recorder_stats.json
+  ./data/openisac_bs_sim/recorder_stats.json
 jq . \
-  /data/openisac/manual_comm_001/manual_comm_ue_001/recorder_stats.json
+  ./data/openisac_ue_sim/recorder_stats.json
 
 jq -r '.role' \
-  /data/openisac/manual_comm_001/manual_comm_bs_001/index.jsonl | sort -u
+  ./data/openisac_bs_sim/index.jsonl | sort -u
 jq -r '.role' \
-  /data/openisac/manual_comm_001/manual_comm_ue_001/index.jsonl | sort -u
+  ./data/openisac_ue_sim/index.jsonl | sort -u
 ```
 
 最後兩個 `jq` 只用來快速觀看 role；權威資料仍是每行 JSON 的完整 `role` 與
@@ -411,7 +435,16 @@ RX: rx_raw_iq, rx_symbol_grid, rx_equalized_grid,
 
 `dataset.json.status == "complete"` 只表示程序正常收尾；即使 0 frame 也可能是
 `complete`。必須同時確認 `frames_committed > 0`、role 正確、必要 artifacts
-存在，以及所有 drop／failure counter 為 0。
+存在，以及所有 drop／failure counter 為 0。通訊 payload pipeline 的丟包不在
+`recorder_stats.json` 內，因此也要確認 BS／UE log 沒有持續出現
+`UDP recv intermediate buffer full` 或 socket overflow。
+
+若程序已不存在，但 `dataset.json.status` 仍是 `recording`，該 session 沒有完成
+lifecycle 封存。即使 `index.jsonl` 中已有 `status: complete` 的個別 frame，也只能
+視為可供除錯或搶救的 committed frame，不能把整個 session 當成正式成功資料集。
+不要手動把 manifest 改成 `complete`，因為缺少 `recording_stopped` 與
+`recorder_stats.json`，也無法證明 recorder queue 已完全排空。請保留舊目錄供追查，
+改用新的 `dataset_id` 重新量測。
 
 ### 3.5 如何選 recorder 的四個數值
 
