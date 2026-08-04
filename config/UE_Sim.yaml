@@ -151,15 +151,15 @@ runtime:
 
 # ===== Offline Dataset recorder =====
 offline_recorder:
-  enable: false  # Default-off: no capture copies, queue traffic, or filesystem writes
-  output_dir: capture
-  dataset_id: openisac_ue_sim
+  enable: true  # Default-off: no capture copies, queue traffic, or filesystem writes
+  output_dir: ./data/run001
+  dataset_id: run001_ue
   node_id: ue0
-  profile: communication_full
-  queue_capacity_frames: 8
-  start_trigger: immediate  # immediate or first_payload; use first_payload with isac_full to avoid hand-tuned start_frame
+  profile: isac_full
+  queue_capacity_frames: 128
+  start_trigger: first_payload  # immediate or first_payload; use first_payload with isac_full to avoid hand-tuned start_frame
   start_frame: 0
-  max_frames: 0  # 0 = unlimited
-  frame_stride: 1
+  max_frames: 1000  # 0 = unlimited
+  frame_stride: 10
   drop_policy: drop_newest  # drop_newest or stop_recording; never blocks radio threads
   yaml_snapshots: [BS.yaml, UE.yaml]

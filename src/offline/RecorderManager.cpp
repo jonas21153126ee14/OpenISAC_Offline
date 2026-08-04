@@ -637,7 +637,14 @@ bool RecorderManager::submit(CaptureRecord&& record) noexcept {
     const std::uint64_t air_frame_seq = record.identity.air_frame_seq.value_or(0);
     const bool has_air_frame_seq = record.identity.air_frame_seq.has_value();
     const std::uint64_t generation = record.identity.generation;
-    constexpr std::size_t producer_attempts = 64U;
+    // BS is a genuine multi-producer recorder: downlink, uplink, and several
+    // sensing channels can finish the same air frame together.  The protected
+    // SPSC push itself is constant-time, but 64 tight retries were shorter than
+    // an ordinary competing push on a virtualized CPU and caused false
+    // "queue full" drops even with hundreds of free slots.  Keep the wait
+    // bounded and scheduler-free, while allowing the current producer enough
+    // time to release the slot.
+    constexpr std::size_t producer_attempts = 4096U;
     const bool acquired = acquire_producer_slot(
         record_producer_active_,
         producer_attempts);

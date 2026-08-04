@@ -2,6 +2,7 @@
 #include "offline/RecorderConfig.hpp"
 #include "offline/RecorderManager.hpp"
 
+#include <atomic>
 #include <chrono>
 #include <complex>
 #include <cstdint>
@@ -10,6 +11,7 @@
 #include <iostream>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -370,6 +372,53 @@ void test_manager_lifecycle(TestContext& test, const std::filesystem::path& root
         read_text(root / "payload_trigger/events.jsonl").find(
             "\"event\": \"recording_armed\"") != std::string::npos,
         "arming transition is persisted as an event");
+
+    config.dataset_id = "concurrent_producers";
+    config.start_trigger = StartTrigger::Immediate;
+    config.max_frames = 0;
+    config.queue_capacity_frames = 512;
+    RecorderManager concurrent(config, info);
+    concurrent.start();
+    constexpr std::size_t producer_count = 4;
+    constexpr std::size_t records_per_producer = 40;
+    std::atomic<std::size_t> ready_producers{0};
+    std::atomic<bool> release_producers{false};
+    std::atomic<bool> all_submitted{true};
+    std::vector<std::thread> producers;
+    producers.reserve(producer_count);
+    for (std::size_t producer = 0; producer < producer_count; ++producer) {
+        producers.emplace_back([&, producer] {
+            ready_producers.fetch_add(1, std::memory_order_release);
+            while (!release_producers.load(std::memory_order_acquire)) {
+                std::this_thread::yield();
+            }
+            for (std::size_t item = 0; item < records_per_producer; ++item) {
+                const std::uint64_t index =
+                    static_cast<std::uint64_t>(producer * records_per_producer + item);
+                auto record = make_metadata_record(index);
+                record.role = CaptureRole::BsMonostaticRx;
+                record.logical_channel_id = static_cast<std::uint32_t>(producer);
+                if (!concurrent.submit(std::move(record))) {
+                    all_submitted.store(false, std::memory_order_relaxed);
+                }
+            }
+        });
+    }
+    while (ready_producers.load(std::memory_order_acquire) != producer_count) {
+        std::this_thread::yield();
+    }
+    release_producers.store(true, std::memory_order_release);
+    for (auto& producer : producers) producer.join();
+    concurrent.stop();
+    test.check(
+        all_submitted.load(std::memory_order_relaxed),
+        "simultaneous sensing producers do not cause false queue drops");
+    const std::string concurrent_stats =
+        read_text(root / "concurrent_producers/recorder_stats.json");
+    test.check(
+        concurrent_stats.find("\"frames_committed\": 160") != std::string::npos &&
+            concurrent_stats.find("\"frames_dropped_queue_full\": 0") != std::string::npos,
+        "concurrent producer fixture commits every record without contention loss");
 }
 
 }  // namespace
