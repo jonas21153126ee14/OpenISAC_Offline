@@ -2798,6 +2798,10 @@ private:
                 _arq_profile_payload_re_used.fetch_add(data_pool.size(), std::memory_order_relaxed);
                 _arq_profile_packets_pulled.fetch_add(packets_pulled, std::memory_order_relaxed);
             }
+            if (packets_pulled != 0U) {
+                _offline_recorder.notify_payload_activity(
+                    "BS downlink TX received its first payload");
+            }
 
             modulated_data_pool.resize(data_pool.size());
             auto* __restrict__ mod_ptr = modulated_data_pool.data();

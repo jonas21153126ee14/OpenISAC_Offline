@@ -1204,6 +1204,10 @@ public:
             }
             if (decoded.size() >= hdr.payload_len) {
                 const auto* payload_ptr = reinterpret_cast<const uint8_t*>(decoded.data());
+                if (_offline_recorder != nullptr) {
+                    _offline_recorder->notify_payload_activity(
+                        "BS uplink RX decoded its first payload");
+                }
                 // ARQ intercept: if callback set and returns true, skip UDP output
                 if (!_arq_payload_intercept ||
                     !_arq_payload_intercept(payload_ptr, hdr.payload_len, hdr.seq, hdr.flags)) {

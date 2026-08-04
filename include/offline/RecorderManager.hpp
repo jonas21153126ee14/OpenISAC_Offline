@@ -26,6 +26,11 @@ public:
 
     bool enabled() const noexcept;
     bool accepting() const noexcept;
+    bool armed() const noexcept;
+
+    // Arms a first_payload session. Calls are idempotent and safe from radio
+    // worker threads. Immediate sessions are armed when start() returns.
+    void notify_payload_activity(const char* detail = nullptr) noexcept;
 
     /**
      * Apply start/max/stride filters before expensive capture copies.
@@ -37,6 +42,10 @@ public:
     // Uplink communication has a separate max_frames budget so continuously
     // running downlink hooks cannot consume every selection before UL starts.
     std::optional<std::uint64_t> reserve_uplink(
+        std::uint64_t source_frame_index) noexcept;
+    // Sensing pairs have their own max_frames budget when an ISAC profile also
+    // enables communication hooks.
+    std::optional<std::uint64_t> reserve_sensing_pair(
         std::uint64_t source_frame_index) noexcept;
     // Sensing batches have a separate max_frames budget from paired radio
     // frames so a long symbol-stride accumulation cannot be starved by the
@@ -89,6 +98,7 @@ private:
     std::atomic<bool> accepting_{false};
     std::atomic<bool> stop_requested_{false};
     std::atomic<bool> writer_failed_{false};
+    std::atomic<bool> armed_{false};
     std::thread writer_thread_;
     std::condition_variable wake_;
     std::mutex wake_mutex_;
@@ -97,9 +107,11 @@ private:
     std::atomic<std::uint64_t> frames_selected_{0};
     std::atomic<std::uint64_t> primary_frames_selected_{0};
     std::atomic<std::uint64_t> uplink_frames_selected_{0};
+    std::atomic<std::uint64_t> sensing_pairs_selected_{0};
     std::atomic<std::uint64_t> sensing_batches_selected_{0};
     std::atomic<std::uint64_t> next_local_capture_index_{0};
     std::atomic<std::uint64_t> next_uplink_local_capture_index_{0};
+    std::atomic<std::uint64_t> next_sensing_local_capture_index_{0};
     std::atomic<std::uint64_t> frames_accepted_{0};
     std::atomic<std::uint64_t> frames_committed_{0};
     std::atomic<std::uint64_t> frames_dropped_queue_full_{0};

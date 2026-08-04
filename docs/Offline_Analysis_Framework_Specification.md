@@ -170,7 +170,8 @@ Python package 必須可從 repository root 執行，並避免要求 MATLAB。
 | `communication_minimal` | TX bits、RX pre-EQ grid、channel、LLR | BER/SER、receiver 比較 |
 | `communication_full` | TX/RX raw IQ、TX/RX grids、channel、bits、LLR | 同步到 decoder 全鏈重放 |
 | `sensing_paired` | paired TX grid、RX IQ/grid、channel pre-MTI、timing | Radar channel／RD 重算 |
-| `sensing_full` | sensing paired + post-MTI + complex RD + axes | RD／CFAR／MD 比較 |
+| `sensing_full` | sensing paired + channel pre-MTI；runtime RD hook 存在時另存 RD | RD／CFAR／MD 重算與比較 |
+| `isac_full` | `communication_full` 加上 sensing paired／pre-MTI batch | 同一時段的通訊與感測聯合分析 |
 | `tx_only` | TX payload/bits/grid/IQ | 波形驗證與 transmitter replay |
 | `rx_only` | RX IQ/grid/channel/LLR | receiver 演算法研究 |
 
@@ -186,8 +187,9 @@ offline_recorder:
   output_dir: capture
   dataset_id: openisac_exp_001
   node_id: bs0
-  profile: communication_full
-  queue_capacity_frames: 8
+  profile: isac_full
+  queue_capacity_frames: 128
+  start_trigger: first_payload
   start_frame: 0
   max_frames: 1000
   frame_stride: 1
@@ -208,6 +210,12 @@ offline_recorder:
 - 預設 `enable: false`。
 - `queue_capacity_frames >= 1`。
 - `frame_stride >= 1`。
+- `start_trigger` 只接受 `immediate` 或 `first_payload`。
+- `first_payload` 會在通訊 payload 出現前同時 gate communication 與 sensing
+  selection，且必須搭配 `start_frame: 0`；armed transition 必須寫入
+  `events.jsonl`。
+- combined profile 的 downlink communication、uplink communication、sensing
+  pair 與 sensing batch 必須各自套用 `max_frames`，不可互相耗盡配額。
 - `max_frames: 0` 表示無 recorder-side frame 數上限，但仍受儲存空間與 queue 限制。
 - 未識別的 profile 或 drop policy 必須在啟動時報錯，不得靜默回退。
 - 設定在 hot path 中必須是 typed config，不得反覆查 YAML node。
@@ -613,4 +621,3 @@ Offline Framework 只有在下列條件同時成立時才算完成：
 - BER/SER 使用 transmitter ground truth。
 - 所有 drop、gap、generation reset 與 config 版本都可追溯。
 - Recorder disabled 不改變既有 realtime code path 的功能。
-

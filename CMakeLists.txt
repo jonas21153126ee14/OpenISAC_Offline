@@ -174,6 +174,22 @@ if(OPENISAC_BUILD_OFFLINE_TESTS)
         OfflineSensingRecorderPythonInterop
         PROPERTIES WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
     )
+
+    add_test(
+        NAME OfflineAnalysisEntrypoints
+        COMMAND
+            ${Python3_EXECUTABLE}
+            -B
+            ${CMAKE_CURRENT_SOURCE_DIR}/offline/tests/verify_analysis_entrypoints.py
+            $<TARGET_FILE:OfflineRecorderFixture>
+            $<TARGET_FILE:OfflineSensingRecorderFixture>
+            ${CMAKE_CURRENT_SOURCE_DIR}/scripts/analyze_communication_recording.py
+            ${CMAKE_CURRENT_SOURCE_DIR}/scripts/analyze_sensing_recording.py
+    )
+    set_tests_properties(
+        OfflineAnalysisEntrypoints
+        PROPERTIES WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+    )
 endif()
 
 if(NOT OPENISAC_OFFLINE_CORE_ONLY AND NOT OPENISAC_BUILD_OFFLINE_TESTS)

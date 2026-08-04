@@ -212,6 +212,7 @@ offline_recorder:
   node_id: bs0
   profile: communication_full
   queue_capacity_frames: 8
+  start_trigger: immediate  # immediate or first_payload; use first_payload with isac_full to avoid hand-tuned start_frame
   start_frame: 0
   max_frames: 0  # 0 = unlimited
   frame_stride: 1

@@ -1177,7 +1177,7 @@ void SensingChannel::_capture_monostatic_pair(
         return;
     }
     const auto selection =
-        _offline_recorder->reserve(tx_frame.frame_seq);
+        _offline_recorder->reserve_sensing_pair(tx_frame.frame_seq);
     if (!selection.has_value() || tx_frame.symbols == nullptr) {
         return;
     }
@@ -1235,7 +1235,7 @@ void SensingChannel::_capture_bistatic_pair(
         ? 0
         : frame_start_symbol_index / _cfg.ofdm.num_symbols;
     const auto selection =
-        _offline_recorder->reserve(frame_seq);
+        _offline_recorder->reserve_sensing_pair(frame_seq);
     if (!selection.has_value()) {
         return;
     }

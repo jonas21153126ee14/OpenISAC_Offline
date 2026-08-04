@@ -5944,6 +5944,10 @@ private:
     void _process_decoded_packets(const CpuLdpcResult& result,
                                   bool do_latency_profile,
                                   std::vector<uint8_t>& expected_measurement_payload) {
+        if (!result.packets.empty()) {
+            _offline_recorder.notify_payload_activity(
+                "UE downlink RX decoded its first payload");
+        }
         const int64_t rx_enqueue_time_ns = result.rx_enqueue_time_ns;
         const int64_t process_dequeue_time_ns = result.process_dequeue_time_ns;
         const int64_t demod_done_time_ns = result.demod_done_time_ns;

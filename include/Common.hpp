@@ -3131,6 +3131,10 @@ inline bool load_offline_recorder_config(
         }
         load_value(
             section, "queue_capacity_frames", recorder.queue_capacity_frames);
+        if (section["start_trigger"]) {
+            recorder.start_trigger = openisac::offline::parse_start_trigger(
+                section["start_trigger"].as<std::string>());
+        }
         load_value(section, "start_frame", recorder.start_frame);
         load_value(section, "max_frames", recorder.max_frames);
         load_value(section, "frame_stride", recorder.frame_stride);

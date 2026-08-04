@@ -22,6 +22,7 @@ using openisac::offline::DropPolicy;
 using openisac::offline::RecorderConfig;
 using openisac::offline::RecorderManager;
 using openisac::offline::RecorderSessionInfo;
+using openisac::offline::StartTrigger;
 
 class TemporaryDirectory final {
 public:
@@ -113,6 +114,12 @@ void test_config(TestContext& test) {
         !config.captures_sensing(),
         "communication_full excludes sensing capture");
 
+    config.profile = CaptureProfile::IsacFull;
+    test.check(config.captures_communication(), "isac_full enables communication hooks");
+    test.check(config.captures_sensing(), "isac_full enables sensing hooks");
+    test.check(config.wants_bits(), "isac_full saves communication truth");
+    test.check(config.wants_rd(), "isac_full requests range-Doppler artifacts when available");
+
     config.profile = CaptureProfile::MetadataOnly;
     test.check(!config.wants_raw_iq(), "metadata_only excludes raw IQ");
     test.check(!config.wants_grid(), "metadata_only excludes grids");
@@ -136,6 +143,13 @@ void test_config(TestContext& test) {
         openisac::offline::parse_capture_profile("tx_only") == CaptureProfile::TxOnly,
         "known profile parses");
     test.check(
+        openisac::offline::parse_capture_profile("isac_full") == CaptureProfile::IsacFull,
+        "combined ISAC profile parses");
+    test.check(
+        openisac::offline::parse_start_trigger("first_payload") ==
+            StartTrigger::FirstPayload,
+        "first-payload trigger parses");
+    test.check(
         openisac::offline::parse_drop_policy("stop_recording") ==
             DropPolicy::StopRecording,
         "known drop policy parses");
@@ -145,6 +159,9 @@ void test_config(TestContext& test) {
     test.expect_throw(
         [] { (void)openisac::offline::parse_drop_policy("block_producer"); },
         "unsupported blocking policy must fail");
+    test.expect_throw(
+        [] { (void)openisac::offline::parse_start_trigger("wall_clock_guess"); },
+        "unknown start trigger must fail");
 
     config.enable = true;
     config.node_id = "bs0";
@@ -153,6 +170,13 @@ void test_config(TestContext& test) {
         [&] { openisac::offline::validate_recorder_config(config); },
         "zero queue capacity must fail");
     config.queue_capacity_frames = 1;
+    config.start_trigger = StartTrigger::FirstPayload;
+    config.start_frame = 1;
+    test.expect_throw(
+        [&] { openisac::offline::validate_recorder_config(config); },
+        "first-payload trigger rejects an absolute start frame");
+    config.start_trigger = StartTrigger::Immediate;
+    config.start_frame = 0;
     config.dataset_id = "../escape";
     test.expect_throw(
         [&] { openisac::offline::validate_recorder_config(config); },
@@ -301,6 +325,51 @@ void test_manager_lifecycle(TestContext& test, const std::filesystem::path& root
         read_text(root / "direction_budgets/recorder_stats.json").find(
             "\"frames_committed\": 2") != std::string::npos,
         "independent direction budgets commit both records");
+
+    config.dataset_id = "payload_trigger";
+    config.start_trigger = StartTrigger::FirstPayload;
+    config.start_frame = 0;
+    config.max_frames = 1;
+    config.queue_capacity_frames = 4;
+    RecorderManager triggered(config, info);
+    triggered.start();
+    test.check(!triggered.armed(), "first-payload session starts armed=false");
+    test.check(
+        !triggered.reserve(99).has_value() &&
+        !triggered.reserve_sensing_pair(99).has_value(),
+        "pre-trigger communication and sensing do not consume selection budgets");
+    triggered.notify_payload_activity("unit-test payload");
+    triggered.notify_payload_activity("duplicate notification is harmless");
+    test.check(triggered.armed(), "payload activity arms the whole recorder");
+    const auto triggered_downlink = triggered.reserve(100);
+    const auto triggered_sensing = triggered.reserve_sensing_pair(100);
+    const auto triggered_batch = triggered.reserve_sensing_batch(100);
+    test.check(
+        triggered_downlink.has_value() && triggered_sensing.has_value() &&
+        triggered_batch.has_value(),
+        "communication, sensing pair, and sensing batch have independent budgets");
+    auto triggered_downlink_record = make_metadata_record(*triggered_downlink);
+    auto triggered_sensing_record = make_metadata_record(*triggered_sensing);
+    triggered_sensing_record.role = CaptureRole::BsMonostaticRx;
+    triggered_sensing_record.logical_channel_id = 0;
+    auto triggered_batch_record = make_metadata_record(*triggered_batch);
+    triggered_batch_record.role = CaptureRole::BsMonostaticRx;
+    triggered_batch_record.logical_channel_id = 0;
+    test.check(
+        triggered.submit(std::move(triggered_downlink_record)) &&
+        triggered.submit(std::move(triggered_sensing_record)) &&
+        triggered.submit(std::move(triggered_batch_record)),
+        "armed combined streams submit successfully");
+    triggered.stop();
+    const std::string triggered_stats =
+        read_text(root / "payload_trigger/recorder_stats.json");
+    test.check(
+        triggered_stats.find("\"frames_committed\": 3") != std::string::npos,
+        "combined stream budgets commit all three records");
+    test.check(
+        read_text(root / "payload_trigger/events.jsonl").find(
+            "\"event\": \"recording_armed\"") != std::string::npos,
+        "arming transition is persisted as an event");
 }
 
 }  // namespace

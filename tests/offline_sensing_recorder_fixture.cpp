@@ -74,7 +74,7 @@ int main(int argc, char** argv) {
         RecorderManager manager(config, info);
         manager.start();
 
-        const auto pair_index = manager.reserve(0);
+        const auto pair_index = manager.reserve_sensing_pair(0);
         CaptureRecord pair;
         fill_common(pair, pair_index.value());
         pair.kind = CaptureKind::PairedRadioFrame;

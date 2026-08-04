@@ -738,13 +738,11 @@ private:
         AlignedVector& period_buffer = queued_period.samples;
         queued_period.offline_capture.reset();
         std::optional<std::uint64_t> local_capture_index;
-        if (_offline_recorder != nullptr &&
+        const bool capture_tx_enabled =
+            _offline_recorder != nullptr &&
             _offline_recorder->enabled() &&
             _offline_recorder->config().captures_tx() &&
-            _waveform_enabled.load(std::memory_order_acquire)) {
-            local_capture_index = _offline_recorder->reserve_uplink(
-                _offline_source_index++);
-        }
+            _waveform_enabled.load(std::memory_order_acquire);
         // The period buffers come from the pool zero-initialized and the only
         // region ever written is the UL window [_window_offset, +_window_samples),
         // which the symbol loop below overwrites in full every frame (the ctor
@@ -777,10 +775,19 @@ private:
                 data_pool.end(),
                 slot->qpsk_indices.begin(),
                 slot->qpsk_indices.end());
-            if (local_capture_index.has_value() && slot->ground_truth) {
+            if (capture_tx_enabled && slot->ground_truth) {
                 packet_truth.push_back(std::move(*slot->ground_truth));
             }
             _packet_buffer.consumer_pop();
+        }
+        const bool has_payload = !data_pool.empty();
+        if (capture_tx_enabled && has_payload) {
+            _offline_recorder->notify_payload_activity(
+                "UE uplink TX received its first payload");
+        }
+        if (capture_tx_enabled) {
+            local_capture_index = _offline_recorder->reserve_uplink(
+                _offline_source_index++);
         }
         if (data_pool.empty()) {
             _append_idle_symbols(data_pool);

@@ -16,8 +16,14 @@ enum class CaptureProfile {
     CommunicationFull,
     SensingPaired,
     SensingFull,
+    IsacFull,
     TxOnly,
     RxOnly,
+};
+
+enum class StartTrigger {
+    Immediate,
+    FirstPayload,
 };
 
 enum class DropPolicy {
@@ -37,12 +43,24 @@ inline const char* to_string(CaptureProfile profile) noexcept {
         return "sensing_paired";
     case CaptureProfile::SensingFull:
         return "sensing_full";
+    case CaptureProfile::IsacFull:
+        return "isac_full";
     case CaptureProfile::TxOnly:
         return "tx_only";
     case CaptureProfile::RxOnly:
         return "rx_only";
     }
     return "metadata_only";
+}
+
+inline const char* to_string(StartTrigger trigger) noexcept {
+    switch (trigger) {
+    case StartTrigger::Immediate:
+        return "immediate";
+    case StartTrigger::FirstPayload:
+        return "first_payload";
+    }
+    return "immediate";
 }
 
 inline const char* to_string(DropPolicy policy) noexcept {
@@ -61,9 +79,16 @@ inline CaptureProfile parse_capture_profile(const std::string& value) {
     if (value == "communication_full") return CaptureProfile::CommunicationFull;
     if (value == "sensing_paired") return CaptureProfile::SensingPaired;
     if (value == "sensing_full") return CaptureProfile::SensingFull;
+    if (value == "isac_full") return CaptureProfile::IsacFull;
     if (value == "tx_only") return CaptureProfile::TxOnly;
     if (value == "rx_only") return CaptureProfile::RxOnly;
     throw std::invalid_argument("unknown offline recorder profile: " + value);
+}
+
+inline StartTrigger parse_start_trigger(const std::string& value) {
+    if (value == "immediate") return StartTrigger::Immediate;
+    if (value == "first_payload") return StartTrigger::FirstPayload;
+    throw std::invalid_argument("unknown offline recorder start trigger: " + value);
 }
 
 inline DropPolicy parse_drop_policy(const std::string& value) {
@@ -79,6 +104,7 @@ struct RecorderConfig {
     std::string node_id;
     CaptureProfile profile = CaptureProfile::CommunicationFull;
     std::size_t queue_capacity_frames = 8;
+    StartTrigger start_trigger = StartTrigger::Immediate;
     std::uint64_t start_frame = 0;
     std::uint64_t max_frames = 0;
     std::uint64_t frame_stride = 1;
@@ -98,6 +124,7 @@ struct RecorderConfig {
         return profile == CaptureProfile::CommunicationFull ||
                profile == CaptureProfile::SensingPaired ||
                profile == CaptureProfile::SensingFull ||
+               profile == CaptureProfile::IsacFull ||
                profile == CaptureProfile::TxOnly ||
                profile == CaptureProfile::RxOnly;
     }
@@ -111,6 +138,7 @@ struct RecorderConfig {
         if (save_bits.has_value()) return *save_bits;
         return profile == CaptureProfile::CommunicationMinimal ||
                profile == CaptureProfile::CommunicationFull ||
+               profile == CaptureProfile::IsacFull ||
                profile == CaptureProfile::TxOnly ||
                profile == CaptureProfile::RxOnly;
     }
@@ -121,6 +149,7 @@ struct RecorderConfig {
                profile == CaptureProfile::CommunicationFull ||
                profile == CaptureProfile::SensingPaired ||
                profile == CaptureProfile::SensingFull ||
+               profile == CaptureProfile::IsacFull ||
                profile == CaptureProfile::RxOnly;
     }
 
@@ -128,12 +157,14 @@ struct RecorderConfig {
         if (save_llr.has_value()) return *save_llr;
         return profile == CaptureProfile::CommunicationMinimal ||
                profile == CaptureProfile::CommunicationFull ||
+               profile == CaptureProfile::IsacFull ||
                profile == CaptureProfile::RxOnly;
     }
 
     bool wants_rd() const noexcept {
         if (save_rd.has_value()) return *save_rd;
-        return profile == CaptureProfile::SensingFull;
+        return profile == CaptureProfile::SensingFull ||
+               profile == CaptureProfile::IsacFull;
     }
 
     bool captures_communication() const noexcept {
@@ -151,7 +182,8 @@ struct RecorderConfig {
 
     bool captures_sensing() const noexcept {
         return profile == CaptureProfile::SensingPaired ||
-               profile == CaptureProfile::SensingFull;
+               profile == CaptureProfile::SensingFull ||
+               profile == CaptureProfile::IsacFull;
     }
 };
 
@@ -174,6 +206,11 @@ inline void validate_recorder_config(const RecorderConfig& config) {
     }
     if (config.frame_stride < 1) {
         throw std::invalid_argument("offline_recorder.frame_stride must be >= 1");
+    }
+    if (config.start_trigger == StartTrigger::FirstPayload &&
+        config.start_frame != 0) {
+        throw std::invalid_argument(
+            "offline_recorder.start_frame must be 0 when start_trigger is first_payload");
     }
     if (config.output_dir.empty()) {
         throw std::invalid_argument("offline_recorder.output_dir must not be empty");

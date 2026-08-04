@@ -436,6 +436,9 @@ void RecorderManager::start() {
                 session_root_.string());
         }
         created_utc_ = utc_now();
+        armed_.store(
+            config_.start_trigger == StartTrigger::Immediate,
+            std::memory_order_release);
         write_session_start();
         stop_requested_.store(false, std::memory_order_release);
         writer_failed_.store(false, std::memory_order_release);
@@ -480,11 +483,33 @@ bool RecorderManager::accepting() const noexcept {
     return accepting_.load(std::memory_order_acquire);
 }
 
+bool RecorderManager::armed() const noexcept {
+    return armed_.load(std::memory_order_acquire);
+}
+
+void RecorderManager::notify_payload_activity(const char* detail) noexcept {
+    if (!accepting() || config_.start_trigger != StartTrigger::FirstPayload) return;
+    bool expected = false;
+    if (!armed_.compare_exchange_strong(
+            expected, true, std::memory_order_acq_rel, std::memory_order_relaxed)) {
+        return;
+    }
+    RecorderEvent event;
+    event.event = "recording_armed";
+    event.detail = detail == nullptr ? "first communication payload" : detail;
+    event.host_time_ns = recorder_host_time_ns();
+    emit_event(std::move(event));
+}
+
 std::optional<std::uint64_t> RecorderManager::reserve(
     std::uint64_t source_frame_index) noexcept
 {
     if (!accepting()) return std::nullopt;
     frames_considered_.fetch_add(1, std::memory_order_relaxed);
+    if (!armed()) {
+        frames_rejected_filter_.fetch_add(1, std::memory_order_relaxed);
+        return std::nullopt;
+    }
     if (source_frame_index < config_.start_frame ||
         ((source_frame_index - config_.start_frame) % config_.frame_stride) != 0U) {
         frames_rejected_filter_.fetch_add(1, std::memory_order_relaxed);
@@ -512,6 +537,10 @@ std::optional<std::uint64_t> RecorderManager::reserve_sensing_batch(
 {
     if (!accepting()) return std::nullopt;
     frames_considered_.fetch_add(1, std::memory_order_relaxed);
+    if (!armed()) {
+        frames_rejected_filter_.fetch_add(1, std::memory_order_relaxed);
+        return std::nullopt;
+    }
     if (source_frame_index < config_.start_frame ||
         ((source_frame_index - config_.start_frame) % config_.frame_stride) != 0U) {
         frames_rejected_filter_.fetch_add(1, std::memory_order_relaxed);
@@ -530,7 +559,7 @@ std::optional<std::uint64_t> RecorderManager::reserve_sensing_batch(
                 std::memory_order_acq_rel,
                 std::memory_order_relaxed)) {
             frames_selected_.fetch_add(1, std::memory_order_relaxed);
-            return next_local_capture_index_.fetch_add(
+            return next_sensing_local_capture_index_.fetch_add(
                 1, std::memory_order_relaxed);
         }
     }
@@ -541,6 +570,10 @@ std::optional<std::uint64_t> RecorderManager::reserve_uplink(
 {
     if (!accepting()) return std::nullopt;
     frames_considered_.fetch_add(1, std::memory_order_relaxed);
+    if (!armed()) {
+        frames_rejected_filter_.fetch_add(1, std::memory_order_relaxed);
+        return std::nullopt;
+    }
     if (source_frame_index < config_.start_frame ||
         ((source_frame_index - config_.start_frame) % config_.frame_stride) != 0U) {
         frames_rejected_filter_.fetch_add(1, std::memory_order_relaxed);
@@ -560,6 +593,39 @@ std::optional<std::uint64_t> RecorderManager::reserve_uplink(
                 std::memory_order_relaxed)) {
             frames_selected_.fetch_add(1, std::memory_order_relaxed);
             return next_uplink_local_capture_index_.fetch_add(
+                1, std::memory_order_relaxed);
+        }
+    }
+}
+
+std::optional<std::uint64_t> RecorderManager::reserve_sensing_pair(
+    std::uint64_t source_frame_index) noexcept
+{
+    if (!accepting()) return std::nullopt;
+    frames_considered_.fetch_add(1, std::memory_order_relaxed);
+    if (!armed()) {
+        frames_rejected_filter_.fetch_add(1, std::memory_order_relaxed);
+        return std::nullopt;
+    }
+    if (source_frame_index < config_.start_frame ||
+        ((source_frame_index - config_.start_frame) % config_.frame_stride) != 0U) {
+        frames_rejected_filter_.fetch_add(1, std::memory_order_relaxed);
+        return std::nullopt;
+    }
+
+    std::uint64_t selected =
+        sensing_pairs_selected_.load(std::memory_order_relaxed);
+    while (true) {
+        if (config_.max_frames != 0 && selected >= config_.max_frames) {
+            frames_rejected_filter_.fetch_add(1, std::memory_order_relaxed);
+            return std::nullopt;
+        }
+        if (sensing_pairs_selected_.compare_exchange_weak(
+                selected, selected + 1U,
+                std::memory_order_acq_rel,
+                std::memory_order_relaxed)) {
+            frames_selected_.fetch_add(1, std::memory_order_relaxed);
+            return next_sensing_local_capture_index_.fetch_add(
                 1, std::memory_order_relaxed);
         }
     }
@@ -771,6 +837,7 @@ void RecorderManager::write_session_start() {
              << "  \"compiler\": " << json_quote(session_info_.compiler) << ",\n"
              << "  \"recorder_version\": " << json_quote(kRecorderVersion) << ",\n"
              << "  \"profile\": " << json_quote(to_string(config_.profile)) << ",\n"
+             << "  \"start_trigger\": " << json_quote(to_string(config_.start_trigger)) << ",\n"
              << "  \"drop_policy\": " << json_quote(to_string(config_.drop_policy)) << ",\n"
              << "  \"nodes\": [" << json_quote(config_.node_id) << "]\n"
              << "}\n";
@@ -839,6 +906,7 @@ void RecorderManager::write_session_final(bool failed) {
              << "  \"compiler\": " << json_quote(session_info_.compiler) << ",\n"
              << "  \"recorder_version\": " << json_quote(kRecorderVersion) << ",\n"
              << "  \"profile\": " << json_quote(to_string(config_.profile)) << ",\n"
+             << "  \"start_trigger\": " << json_quote(to_string(config_.start_trigger)) << ",\n"
              << "  \"drop_policy\": " << json_quote(to_string(config_.drop_policy)) << ",\n"
              << "  \"nodes\": [" << json_quote(config_.node_id) << "]\n"
              << "}\n";
