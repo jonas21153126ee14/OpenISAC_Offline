@@ -73,6 +73,13 @@ def main() -> int:
         assert communication_report["links"]["uplink"]["matched_frames"] == 1
         assert communication_report["links"]["downlink"]["matching_key"] == "packet_sequence"
         assert communication_report["links"]["uplink"]["matching_key"] == "packet_sequence"
+        for direction in ("downlink", "uplink"):
+            link = communication_report["links"][direction]
+            assert link["ground_truth_valid"] is True
+            assert link["matched_packets"] > 0
+            assert link["coded_ber"] is not None and link["coded_ber"] <= 0.10
+            assert link["information_ber"] is not None and link["information_ber"] <= 0.10
+            assert link["ser"] is not None and link["ser"] <= 0.10
         assert communication_report["health_ok"] is True
         assert sensing_report["processed_batches"] == 2
         assert sensing_report["failed_batches"] == 0

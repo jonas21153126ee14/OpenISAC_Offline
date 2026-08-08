@@ -39,8 +39,9 @@ Terminal 2 的等待迴圈也會等到這行才啟動 BS。若 log 不存在，�
 
 ## 4. 通訊分析出現 `matched=0`
 
-新錄製會把 TX packet ground truth 與 RX decoded packet sequence 一起保存，分析依序使用
-`packet_sequence`、固定 offset radio time、air frame sequence 配對，不依資料夾順序。
+新錄製會把 TX packet ground truth 與 RX decoded packet sequence 一起保存。Ground-truth
+分析只使用共同 `packet_sequence` 配對，不依資料夾順序。固定 offset radio time 與 air frame
+sequence 只供診斷，不會用來產生 BER/SER。
 
 操作上要確認：
 
@@ -48,11 +49,42 @@ Terminal 2 的等待迴圈也會等到這行才啟動 BS。若 log 不存在，�
 - DL 與 UL sender 同時啟動；
 - 兩端使用相同 Run 的 BS/UE Dataset；
 - Dataset status 是 `complete`，且四個 communication roles 都存在；
+- BS 與 UE 的 `frame_stride` 都是 1；
 - sender port 是 DL 50000、UL 50002；
 - 不要改名後混入舊 Run 的 Dataset 或 log。
 
 舊 Dataset 若沒有 RX packet identity，無法憑空補出 packet-level ground truth。可做 IQ/Grid Replay 與
 decision-directed EVM，但不能把第 N 個 TX/RX 資料夾硬配成 BER/PER。
+
+### 4.1 `matched > 0` 是否一定代表配對正確
+
+新版分析器的 `matched_frames` 只計算具有共同 `packet_sequence` 的 frame，因此還要同時看到：
+
+```text
+matching_key=packet_sequence
+ground_truth_valid=true
+matched_packets > 0
+```
+
+`time_aligned_frames` 或 `diagnostic_time_aligned_frames` 即使等於全部 frame，也只代表兩條時間序列
+具有穩定 offset，不能證明是同一批封包。舊版若顯示
+`matching_key=radio_time_ns_constant_offset`，其 BER/SER 必須視為無效並用新版重新分析；新版會將
+這種資料顯示為 `matched=0`、BER/SER=`null` 並回傳錯誤。
+
+### 4.2 配對正確但 BER／SER 超過 10%
+
+分析器會將 coded BER、payload BER 或 payload SER 超過 0.10 視為錯誤，不會只因為
+`matched > 0` 就顯示成功。依序確認：
+
+1. `matching_key=packet_sequence` 且 `ground_truth_valid=true`；
+2. `communication_frame_metrics.csv` 每列都有 `matched_packet_sequences`；
+3. BS/UE 使用同一個實驗的 YAML、sample rate、FFT、CP、resource map 與 duplex 設定；
+4. ChannelSimulator 的 SNR、CFO、SRO 與 predictive-delay 設定合理；
+5. runtime log 沒有 sync reset、sequence mismatch、TX underflow 或 queue drop；
+6. 查看 `*_payload_only.png`：四個 QPSK 群若明顯旋轉或擴散，才是實際同步／等化問題。
+
+正常模擬設定下仍超過 10% 時，保留整個實驗父資料夾與 `runtime_logs`，不要刪除或混入其他 Run，
+再進行問題分析。不可用 `--allow-anomalies` 把這類結果當作通過。
 
 ## 5. 為什麼 IQ／all-RE 星座圖不只有四點
 
@@ -132,7 +164,7 @@ python3 -B scripts/preflight_recording.py \
 
 1. 把 output 放到 SSD；
 2. 減少 `max_frames`；
-3. 增加 `frame_stride`；
+3. 若需要 paired DL/UL BER/SER，保持 `frame_stride: 1`；改用較小的 profile 或分段 Run；
 4. 確認沒有其他高 I/O 工作；
 5. 有足夠 RAM 時才適度提高 `queue_capacity_frames`。
 
@@ -168,8 +200,10 @@ Communication
 └── UL: UE → BS
 ```
 
-並確認 `health_ok: true`、DL/UL `matched > 0`、sensing `failed_batches == 0`，以及四份端點
-JSON 都存在。多 Run 使用 `scripts/verify_analysis_scenarios.py`。
+並確認 `health_ok: true`、DL/UL 都是 `matching_key: packet_sequence`、
+`ground_truth_valid: true`、`matched_packets > 0`、coded/payload BER 與 SER 都不超過 10%、
+sensing `failed_batches == 0`，以及四份端點 JSON 都存在。多 Run 使用
+`scripts/verify_analysis_scenarios.py`；該程式會自動套用上述通訊門檻。
 
 ## 14. 實體 USRP 有資料，但 Pd/RMSE 是 unavailable
 
@@ -177,3 +211,60 @@ JSON 都存在。多 Run 使用 `scripts/verify_analysis_scenarios.py`。
 velocity 與空場資料，就不能計算真正 Pd、Pfa、RMSE。Recorder、RD Replay、CFAR、EVM、BER
 仍可執行，但效能真值必須由實驗設計另外提供。
 
+## 15. 長時間記錄容量太大或 preflight 判斷失敗
+
+`isac_full` 會保存 IQ、Grid、Channel、感測 pre/post-MTI 與 runtime RD；frame 數放大 100 倍時，
+容量也近似放大 100 倍。先執行 preflight，且輸出必須放在有足夠空間的 SSD。
+
+若目標是驗證 Recorder 與 BER/SER 的長時間穩定性，可使用
+`offline/tests/run_communication_stress_scenario.bash`。它使用 `communication_minimal`，並關閉
+Grid/Channel，仍保留 packet identity、bits、payload 與 LLR。preflight 現在會依 profile 與
+`save_*` 覆寫值估算，不再一律假設完整 ISAC artifacts。
+
+不要把通訊專用壓力測試宣稱成完整 sensing 壓力測試；若要 10,000-frame 同步通訊與感測，必須擴充
+儲存容量後再使用 `isac_full`。
+
+## 16. 長時間測試 BER/SER 有值，但 EVM 是 `null`
+
+通訊壓力設定使用 `save_grid: false`，因此沒有 recorded post-equalizer grid，無法計算 EVM 或畫
+星座圖。SER 會從 LLR hard decision 與 TX coded-bit QPSK pair 計算，報告顯示
+`ser_source: coded_bit_pairs_from_llr`。這是有效的 QPSK symbol error rate，但不是 EVM。
+
+若需要 EVM、payload-only 星座圖或 IQ/Grid Replay，改用 Start Guide 第 5 節的完整模擬記錄 YAML；
+不要只為了讓欄位非空而偽造 Grid 或 EVM。
+
+## 17. 降低 `target_snr_db` 時只有 DL BER 上升
+
+這是模擬器的方向性設定：`target_snr_db` 直接正規化 DL 通訊與感測；零填充 TDD UL 不做相同的
+每區塊 SNR 正規化。UL 的品質由 reciprocal communication tap gain 與 `noise_power_dbfs` 決定。
+
+- DL sweep：固定 AWGN，降低 `target_snr_db`；
+- UL sweep：固定 DL SNR，將 `noise_power_dbfs` 從 -70 往 -45 dBFS 提高；
+- dBFS 越接近 0，加入的雜訊越強。
+
+使用 `scripts/verify_communication_noise_sweep.py` 檢查趨勢，不應期待同一個 SNR 旋鈕讓 DL 與 UL
+以相同幅度惡化。
+
+## 18. 高雜訊時 payload BER 很低，但 matched coverage 大幅下降
+
+packet ground truth 只接受相同 `packet_sequence`。嚴重雜訊會使部分 RX header/sequence 無法正確
+解碼，這些封包不能與任意 TX 封包硬配，因此不會進入 payload BER 分母。payload BER 是「成功辨識
+的共同封包」之條件式 BER，可能有 survivor bias。
+
+判讀高雜訊測試時必須一起看：
+
+1. `coded_ber` 與 `ser`；
+2. `matched_frames / min(tx_frames, rx_frames)`；
+3. `matched_packets`；
+4. `health_ok` 與門檻錯誤。
+
+coverage 低於 80% 時，即使 payload BER 小於 10%，仍不能判為健康鏈路。高雜訊 sweep 可用
+`allow-anomalies` 保存預期的失敗點，但這只允許流程完成，不會把錯誤隱藏或改判成功。
+
+## 19. 10,000-frame 分析占用大量記憶體
+
+舊版 radio-time 診斷曾對每個可能 shift 建立完整 offset 陣列，frame 數大時形成近似 O(N²) 記憶體
+需求。現在只評估最大重疊候選並重用單一 offset 向量，packet-sequence ground truth 不受影響。
+
+若新版仍異常，保留分析器的 `/usr/bin/time -v` 輸出與完整 Dataset。參考 10,000-frame 實測最大
+常駐記憶體約 686 MiB；若明顯高出數倍，先確認執行的是最新程式碼，而不是舊 build 或舊 checkout。

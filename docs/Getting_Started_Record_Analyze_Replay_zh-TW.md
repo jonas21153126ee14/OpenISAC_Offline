@@ -166,12 +166,14 @@ BS、UE 的 `dataset_id` 必須不同。開始下一次實驗時，請同時改�
 | `start_trigger` | `first_payload` | 任一方向首次本機 TX/RX payload activity 時自動 armed |
 | `start_frame` | 0 | `first_payload` 模式固定使用 0，不需換算啟動時間 |
 | `max_frames` | 100 | 各 communication/sensing stream 的獨立上限 |
-| `frame_stride` | 10 | armed 後每 10 個 eligible frame 保存 1 個 |
+| `frame_stride` | 1 | 保存每個 eligible frame，讓獨立啟動的 BS/UE 保留共同封包 |
 | `drop_policy` | `drop_newest` | queue 滿時保護即時處理，但該 Run 會被標成有 drop |
 
-短時間除錯建議 `max_frames: 20`、`frame_stride: 1`；正式長時間量測可提高
-`max_frames` 或 `frame_stride`。`max_frames: 0` 沒有上限，除非已確定磁碟容量與停止機制，
-否則不要使用。
+短時間除錯建議 `max_frames: 20`、`frame_stride: 1`。需要 BER/SER 的正式量測也應保持
+`frame_stride: 1`；BS 與 UE 的 recorder 是獨立啟動，stride 大於 1 可能讓兩端落在不同取樣
+相位，導致完全沒有共同 `packet_sequence`。長時間量測請優先調整 `max_frames`、縮小 profile
+或分段 Run，不要以提高 `frame_stride` 換取較少資料。`max_frames: 0` 沒有上限，除非已確定
+磁碟容量與停止機制，否則不要使用。
 
 方向特定的 first-payload trigger 已獨立處理 DL 與 UL；idle frame 不會在另一方向 payload
 出現前耗光該方向的配額。感測 pairing 也會在不同程序啟動時間下重新建立共同 epoch，
@@ -409,15 +411,25 @@ analysis/communication/
 └── constellation_bs_uplink_rx_payload_only.png
 ```
 
-配對優先順序是：
+Ground-truth 配對只接受 TX 與 RX frame 具有共同 decoded `packet_sequence`。固定 offset 的
+`radio_time_ns` 與 `air_frame_seq` 只保留為診斷資訊，不會計入 `matched_frames`，也不會用來
+計算 BER、SER、PER、BLER 或 ground-truth EVM。這可避免兩條週期相同、實際封包卻完全不同的
+frame 序列被誤判為成功配對。
 
-1. decoded `packet_sequence`；
-2. 已驗證固定 offset 的 `radio_time_ns`；
-3. 共同 `air_frame_seq`。
+正常新 Run 的 DL、UL 必須同時符合：
 
-程式不會以資料夾第 N 個 TX 對第 N 個 RX。正常新 Run 的 DL、UL 都應 `matched > 0`，
-預設配對比例至少 80%；`matched=0`、不完整 Dataset、drop、非有限指標或 artifact 不合理會
-立即顯示錯誤並以非 0 exit code 結束。
+- `matching_key` 是 `packet_sequence`；
+- `ground_truth_valid` 是 `true`；
+- `matched_packets > 0`，且 `matched_frames` 配對比例至少 80%；
+- coded BER、payload BER、payload SER 都不是 `null` 且預設不超過 0.10。
+
+分析器預設使用 `--maximum-ber 0.10 --maximum-ser 0.10`。任何一種 BER 或 SER 超過門檻、
+`matched=0`、Dataset 不完整、recorder drop、非有限指標或 artifact 不合理，都會立即顯示錯誤、
+保存報告並以非 0 exit code 結束。若刻意測試極差通道，可加 `--allow-anomalies` 保留 exit code 0，
+但報告仍會是 `health_ok: false`，不可當成合格量測。
+
+`time_aligned_frames`／`diagnostic_time_aligned_frames` 只表示時間序列具有固定 offset。即使數值等於
+全部 frame 數，也不能代替共同封包證據。
 
 `*_all_re.png` 包含 sync、pilot、guard、unused/zero RE，所以不會只有四群；判讀 QPSK payload
 請看 `*_payload_only.png`。四群應對稱且集中，EVM dB 越負越好。
@@ -619,11 +631,161 @@ sim_record_run001/
 3. BS/UE Dataset status 都是 `complete`。
 4. DL、UL、monostatic、bistatic 都有 committed frame/batch。
 5. recorder drop、writer failure、not-submitted 都是 0。
-6. 通訊 DL/UL 都 `matched > 0` 且配對比例達門檻。
-7. 通訊與感測分析都是 `health_ok: true` 且 exit code 0。
-8. IQ Replay `recorded_grid_allclose: true`。
-9. 新感測 Dataset 的 runtime/offline RD correlation 至少 0.999。
-10. 模擬 ground truth 的可偵測移動目標 Pd、false detections、RMSE 合理。
-11. 四份端點報告與所有設定快照、runtime logs 都已保存。
+6. 通訊 DL/UL 都是 `matching_key: packet_sequence`、`ground_truth_valid: true`、
+   `matched_packets > 0`，且 frame 配對比例達 80%。
+7. DL/UL 的 coded BER、payload BER、payload SER 都可計算且不超過 10%。
+8. 通訊與感測分析都是 `health_ok: true` 且 exit code 0。
+9. IQ Replay `recorded_grid_allclose: true`。
+10. 新感測 Dataset 的 runtime/offline RD correlation 至少 0.999。
+11. 模擬 ground truth 的可偵測移動目標 Pd、false detections、RMSE 合理。
+12. 四份端點報告與所有設定快照、runtime logs 都已保存。
 
 常見現象與處理方式請看 [OpenISAC 常見問題與解決方法](Common_Issues_And_Solutions_zh-TW.md)。
+
+## 14. 長時間記錄與高雜訊測試
+
+本節用於驗證 Recorder 長時間寫入、封存、封包真值配對，以及 BER/SER 隨雜訊惡化的趨勢。
+所有 Terminal 都開在專案根目錄，例如：
+
+```text
+/home/jasmine/workarea/OpenISAC_Offline
+```
+
+測試腳本會自行啟動 ChannelSimulator、BS、UE、DL 與 UL sender，不需要另外開五個 Terminal。
+每次都必須指定一個不存在的新輸出資料夾，禁止覆蓋或混用舊 Run。
+
+### 14.1 長時間測試採用的儲存設定
+
+10,000-frame 壓力測試是原本 `max_frames: 100` 的 100 倍。為避免 10,000 frame 的完整
+`isac_full` IQ、Grid、Channel 與 RD artifacts 用掉數十 GB，壓力腳本使用通訊專用設定：
+
+- `profile: communication_minimal`；
+- `frame_stride: 1`；
+- 保存 packet identity、payload bits、coded bits 與 LLR；
+- `save_grid: false`、`save_channel: false`；
+- 不記錄 sensing artifacts。
+
+因此這個模式仍能計算真實 packet-sequence 配對、coded BER、payload BER 與 QPSK SER；SER 的
+來源會標成 `coded_bit_pairs_from_llr`。它不保存 equalized grid，所以 EVM 為 `null`，也不產生
+星座圖，這是刻意的容量取捨，不是分析失敗。正常 ISAC 實驗仍使用第 5 節的完整設定。
+
+若要把完整通訊與感測記錄放大到 10,000 frame，先用 preflight 評估，並準備足夠的 SSD 空間；
+不得因空間不足而跳過 preflight。
+
+### 14.2 執行 100 倍長時間記錄
+
+```bash
+bash offline/tests/run_communication_stress_scenario.bash \
+  ./build-release \
+  ./build-release/data/long_comm_10000_run001 \
+  long_comm_10000_run001 \
+  bs-first \
+  3 \
+  40 \
+  0 \
+  10000 \
+  60 \
+  strict
+```
+
+參數依序為：build 目錄、新輸出目錄、Run ID、啟動順序、BS/UE 啟動間隔秒數、DL SNR、CFO、
+每個通訊 role 的 frame 上限、送流秒數與檢查模式。`bs-first` 可換成 `ue-first`；腳本會在
+兩個節點分別保存 DL/UL role，因此總計應有四個 role、各 10,000 frame。
+
+成功定義：
+
+- BS/UE Dataset 都是 `complete`；
+- `bs_downlink_tx`、`ue_downlink_rx`、`ue_uplink_tx`、`bs_uplink_rx` 各 10,000 frame；
+- queue drop、writer failure、not-submitted、event drop 全部為 0；
+- DL/UL 都是 `matching_key: packet_sequence` 與 `ground_truth_valid: true`；
+- `health_ok: true`，且腳本 exit code 為 0；
+- `runtime_logs/`、兩個 Dataset 與 `analysis/communication/communication_report.json` 完整保留。
+
+### 14.3 下行 SNR sweep
+
+ChannelSimulator 的 `target_snr_db` 直接控制 DL。以相同的 300-frame 設定，分別執行
+40、15、10、5、3 dB；以下顯示一個測試點，其他點只更換輸出名稱與 SNR：
+
+```bash
+bash offline/tests/run_communication_stress_scenario.bash \
+  ./build-release \
+  ./build-release/data/noise_dl_snr10_run001 \
+  noise_dl_snr10_run001 \
+  bs-first 3 10 0 300 20 allow-anomalies
+```
+
+高雜訊點使用 `allow-anomalies`，是為了讓腳本在 BER/SER 超過正常 10% 門檻或配對率降低時仍保存
+報告；它不會把異常改判為健康。完成各點後執行：
+
+```bash
+python3 -B scripts/verify_communication_noise_sweep.py \
+  --direction downlink \
+  --axis snr_db \
+  --point 40 build-release/data/long_comm_10000_run001/analysis/communication/communication_report.json \
+  --point 15 build-release/data/noise_dl_snr15_run001/analysis/communication/communication_report.json \
+  --point 10 build-release/data/noise_dl_snr10_run001/analysis/communication/communication_report.json \
+  --point 5 build-release/data/noise_dl_snr5_run001/analysis/communication/communication_report.json \
+  --point 3 build-release/data/noise_dl_snr3_run001/analysis/communication/communication_report.json \
+  --output build-release/data/noise_sweep_downlink_run001
+```
+
+### 14.4 上行 AWGN sweep
+
+模擬器的 `target_snr_db` 會正規化 DL，但不直接正規化零填充 TDD UL；UL 要用最後一個可選參數
+`noise_power_dbfs` 控制。固定 DL SNR 40 dB，依序測試 -70、-60、-55、-50、-45 dBFS。
+數值越接近 0，AWGN 功率越高。例如 -50 dBFS：
+
+```bash
+bash offline/tests/run_communication_stress_scenario.bash \
+  ./build-release \
+  ./build-release/data/noise_ul_dbfs50_run001 \
+  noise_ul_dbfs50_run001 \
+  bs-first 3 40 0 300 20 allow-anomalies -50
+```
+
+完成各點後執行：
+
+```bash
+python3 -B scripts/verify_communication_noise_sweep.py \
+  --direction uplink \
+  --axis noise_power_dbfs \
+  --point -70 build-release/data/long_comm_10000_run001/analysis/communication/communication_report.json \
+  --point -60 build-release/data/noise_ul_dbfs60_run001/analysis/communication/communication_report.json \
+  --point -55 build-release/data/noise_ul_dbfs55_run001/analysis/communication/communication_report.json \
+  --point -50 build-release/data/noise_ul_dbfs50_run001/analysis/communication/communication_report.json \
+  --point -45 build-release/data/noise_ul_dbfs45_run001/analysis/communication/communication_report.json \
+  --output build-release/data/noise_sweep_uplink_run001
+```
+
+`trend_ok=true` 才代表：通道品質變差時 coded BER 與 SER 確實上升，且 matched coverage 沒有反向
+增加。輸出同時保存 `communication_noise_sweep.json` 與 CSV。
+
+### 14.5 實測參考結果與判讀
+
+2026-08-08 的 10,000-frame 測試中，四個通訊 role 都完整寫入，BS/UE 均無 drop 或 writer
+failure；DL/UL 各配對 9,999/10,000 frame，coded BER、payload BER、SER 都為 0。8.5 GB 的
+Dataset 完整封存，分析約使用 686 MiB 最大常駐記憶體。
+
+DL 實測趨勢：
+
+| SNR (dB) | coded BER | payload BER | SER | matched coverage |
+|---:|---:|---:|---:|---:|
+| 40 | 0 | 0 | 0 | 99.990% |
+| 15 | 0.000000325 | 0 | 0.000000651 | 99.667% |
+| 10 | 0.002803783 | 0 | 0.005606282 | 99.667% |
+| 5 | 0.044442884 | 0 | 0.087652972 | 95.667% |
+| 3 | 0.090685746 | 0.002609844 | 0.175672878 | 44.333% |
+
+UL 實測趨勢：
+
+| Noise (dBFS) | coded BER | payload BER | SER | matched coverage |
+|---:|---:|---:|---:|---:|
+| -70 | 0 | 0 | 0 | 99.990% |
+| -60 | 0 | 0 | 0 | 99.667% |
+| -55 | 0.000082285 | 0 | 0.000164570 | 99.667% |
+| -50 | 0.015746049 | 0.000021277 | 0.031433703 | 99.667% |
+| -45 | 0.132095499 | 0.040986618 | 0.254214841 | 27.000% |
+
+高雜訊下，解碼失敗的封包沒有 RX packet sequence，不能硬配成 ground truth。此時 payload BER 只統計
+成功辨識出的共同封包，可能低估整體鏈路失敗，所以必須同時看 coded BER、SER 與 matched coverage。
+低 coverage 的 BER 不能單獨宣稱代表整體鏈路品質；分析器會因此把該 Run 標成不健康。

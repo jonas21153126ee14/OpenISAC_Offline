@@ -56,6 +56,19 @@ def _verify_reports(report_root: Path) -> dict[str, Any]:
         entry = links.get(direction, {})
         matched = int(entry.get("matched_frames", 0) or 0)
         _require(matched > 0, f"{direction} matched=0")
+        _require(
+            entry.get("matching_key") == "packet_sequence",
+            f"{direction} is not matched by packet_sequence",
+        )
+        _require(
+            bool(entry.get("ground_truth_valid")),
+            f"{direction} ground truth is not valid",
+        )
+        _require(int(entry.get("matched_packets", 0) or 0) > 0, f"{direction} matched_packets=0")
+        for field in ("coded_ber", "information_ber", "ser"):
+            value = entry.get(field)
+            _require(value is not None, f"{direction} {field} is unavailable")
+            _require(float(value) <= 0.10, f"{direction} {field}={value} exceeds 10%")
 
     return {
         "reports": {
@@ -68,6 +81,22 @@ def _verify_reports(report_root: Path) -> dict[str, Any]:
         "sensing_health_ok": bool(sensing.get("health_ok")),
         "downlink_matched": int(links.get("downlink", {}).get("matched_frames", 0) or 0),
         "uplink_matched": int(links.get("uplink", {}).get("matched_frames", 0) or 0),
+        "communication_links": {
+            direction: {
+                key: links.get(direction, {}).get(key)
+                for key in (
+                    "matching_key",
+                    "ground_truth_valid",
+                    "matched_frames",
+                    "matched_packets",
+                    "coded_ber",
+                    "information_ber",
+                    "ser",
+                    "evm_db",
+                )
+            }
+            for direction in ("downlink", "uplink")
+        },
         "bs_comm_summary": bs_comm.get("analysis"),
         "ue_comm_summary": ue_comm.get("analysis"),
         "bs_sensing_summary": bs_sensing.get("analysis"),

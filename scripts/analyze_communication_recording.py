@@ -74,6 +74,18 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="TX/RX 都存在時允許的最低配對比例（預設 0.80）",
     )
     parser.add_argument(
+        "--maximum-ber",
+        type=float,
+        default=0.10,
+        help="coded BER 或 payload BER 的失敗門檻（預設 0.10）",
+    )
+    parser.add_argument(
+        "--maximum-ser",
+        type=float,
+        default=0.10,
+        help="payload SER 的失敗門檻（預設 0.10）",
+    )
+    parser.add_argument(
         "--max-constellation-points", type=int, default=200_000,
         help="每個 receiver role 最多繪製的點數（預設 200000）",
     )
@@ -250,37 +262,40 @@ def _match_by_radio_time(
     )
     if not tx or not rx:
         return [], None
-    minimum_overlap = 1 if min(len(tx), len(rx)) == 1 else max(2, min(len(tx), len(rx)) // 2)
-    candidates: list[tuple[int, float, float, float, list[tuple[Any, Any]]]] = []
-    for shift in range(-(len(tx) - 1), len(rx)):
-        pairs = [
-            (tx[index], rx[index + shift])
-            for index in range(len(tx))
-            if 0 <= index + shift < len(rx)
-        ]
-        if len(pairs) < minimum_overlap:
-            continue
-        offsets = np.asarray(
-            [
-                int(received.identity["radio_time_ns"])
-                - int(transmitted.identity["radio_time_ns"])
-                for transmitted, received in pairs
-            ],
-            dtype=np.float64,
+    # The old implementation materialized a pair list for every possible shift,
+    # requiring O(N^2) memory for long recordings. Because overlap count is the
+    # primary ordering key, only shifts with the maximum possible overlap can
+    # win. Evaluate those with one reusable offset vector, retain only the best
+    # shift, and materialize its frame pairs once.
+    maximum_overlap = min(len(tx), len(rx))
+    if len(rx) >= len(tx):
+        shifts = range(0, len(rx) - len(tx) + 1)
+    else:
+        shifts = range(-(len(tx) - len(rx)), 1)
+    tx_times = np.asarray([int(frame.identity["radio_time_ns"]) for frame in tx], dtype=np.float64)
+    rx_times = np.asarray([int(frame.identity["radio_time_ns"]) for frame in rx], dtype=np.float64)
+    best: tuple[float, float, float, int] | None = None
+    for shift in shifts:
+        tx_start = max(0, -shift)
+        rx_start = tx_start + shift
+        offsets = (
+            rx_times[rx_start : rx_start + maximum_overlap]
+            - tx_times[tx_start : tx_start + maximum_overlap]
         )
         median_offset = float(np.median(offsets))
         maximum_jitter = float(np.max(np.abs(offsets - median_offset)))
-        # Preserve as much of the recording as possible first. Choosing the
-        # smallest absolute offset first can incorrectly discard leading or
-        # trailing frames when BS and UE start at different wall-clock times.
-        candidates.append(
-            (-len(pairs), maximum_jitter, abs(median_offset), median_offset, pairs)
-        )
-    if not candidates:
+        candidate = (maximum_jitter, abs(median_offset), median_offset, shift)
+        if best is None or candidate[:2] < best[:2]:
+            best = candidate
+    if best is None:
         return [], None
-    _, maximum_jitter, _, median_offset, pairs = min(
-        candidates, key=lambda item: item[:3]
-    )
+    maximum_jitter, _, median_offset, best_shift = best
+    tx_start = max(0, -best_shift)
+    rx_start = tx_start + best_shift
+    pairs = [
+        (tx[tx_start + index], rx[rx_start + index])
+        for index in range(maximum_overlap)
+    ]
     first = pairs[0][0].metadata.get("ofdm", {})
     try:
         frame_duration_ns = (
@@ -291,8 +306,6 @@ def _match_by_radio_time(
         )
     except (KeyError, TypeError, ValueError, ZeroDivisionError):
         frame_duration_ns = 0.0
-    tx_times = np.asarray([int(frame.identity["radio_time_ns"]) for frame in tx], dtype=np.float64)
-    rx_times = np.asarray([int(frame.identity["radio_time_ns"]) for frame in rx], dtype=np.float64)
     tx_cadence = float(np.median(np.diff(tx_times))) if tx_times.size > 1 else 0.0
     rx_cadence = float(np.median(np.diff(rx_times))) if rx_times.size > 1 else 0.0
     cadence_ns = max(tx_cadence, rx_cadence)
@@ -453,6 +466,21 @@ def _coded_bits_from_llr(tx_frame: Any, rx_frame: Any) -> tuple[np.ndarray, np.n
     return np.concatenate(references), np.concatenate(received)
 
 
+def _qpsk_ser_from_coded_bits(
+    reference_bits: np.ndarray, received_bits: np.ndarray
+) -> tuple[int, int]:
+    """Return QPSK symbol errors from aligned coded-bit hard decisions."""
+
+    count = min(int(reference_bits.size), int(received_bits.size))
+    count -= count % 2
+    if count == 0:
+        return 0, 0
+    reference = np.asarray(reference_bits[:count], dtype=np.uint8).reshape(-1, 2)
+    received = np.asarray(received_bits[:count], dtype=np.uint8).reshape(-1, 2)
+    errors = int(np.count_nonzero(np.any(reference != received, axis=1)))
+    return errors, int(reference.shape[0])
+
+
 def _packet_payload_pairs(
     tx_frame: Any, rx_frame: Any
 ) -> list[tuple[int, bytes, bytes]]:
@@ -503,46 +531,29 @@ def _aggregate_link_metrics(
     rx_frames: list[Any],
     backend_by_frame: dict[Path, str],
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    # A decoded protocol sequence is strongest. Validated radio time is next:
-    # BS/UE local air_frame_seq counters may overlap numerically after starting
-    # at different times while still describing different physical frames.
+    # Ground-truth performance metrics require evidence that both captures
+    # describe the same transmitted data. A common decoded protocol sequence
+    # provides that evidence. Periodic frame streams can have identical cadence
+    # and a stable time offset while sampling different packets, so radio time
+    # and local air_frame_seq are diagnostics only and must never create metric
+    # pairs on their own.
     matches = _match_by_packet_sequence(tx_frames, rx_frames)
     pair_methods: dict[tuple[Path, Path], str] = {
         (tx.path, rx.path): "packet_sequence" for tx, rx in matches
     }
-    matching_keys: list[str] = ["packet_sequence"] if matches else []
-    timestamp_alignment = None
-    time_aligned_frames = 0
-    assigned_tx = {tx.path for tx, _ in matches}
-    assigned_rx = {rx.path for _, rx in matches}
-    remaining_tx = [frame for frame in tx_frames if frame.path not in assigned_tx]
-    remaining_rx = [frame for frame in rx_frames if frame.path not in assigned_rx]
-    if remaining_tx and remaining_rx:
-        if matches:
-            time_pairs, timestamp_alignment = _match_by_anchored_radio_time(
-                remaining_tx, remaining_rx, matches
-            )
-        else:
-            time_pairs, timestamp_alignment = _match_by_radio_time(
-                remaining_tx, remaining_rx, backend_by_frame
-            )
-        time_aligned_frames = len(time_pairs)
-        if time_pairs and bool(timestamp_alignment and timestamp_alignment.get("accepted")):
-            matches.extend(time_pairs)
-            matching_keys.append("radio_time_ns_constant_offset")
-            for tx, rx in time_pairs:
-                pair_methods[(tx.path, rx.path)] = "radio_time_ns_constant_offset"
-            assigned_tx.update(tx.path for tx, _ in time_pairs)
-            assigned_rx.update(rx.path for _, rx in time_pairs)
-    remaining_tx = [frame for frame in tx_frames if frame.path not in assigned_tx]
-    remaining_rx = [frame for frame in rx_frames if frame.path not in assigned_rx]
-    air_pairs = _match_by_air_frame_seq(remaining_tx, remaining_rx)
-    if air_pairs:
-        matches.extend(air_pairs)
-        matching_keys.append("air_frame_seq")
-        for tx, rx in air_pairs:
-            pair_methods[(tx.path, rx.path)] = "air_frame_seq"
-    matching_key = "+".join(matching_keys) if matching_keys else None
+    matching_key = "packet_sequence" if matches else None
+
+    # Keep time alignment as troubleshooting evidence only. In particular,
+    # frame_stride > 1 can produce two perfectly periodic but disjoint packet
+    # sequences that must not be treated as ground truth.
+    diagnostic_pairs, timestamp_alignment = _match_by_radio_time(
+        tx_frames, rx_frames, backend_by_frame
+    )
+    diagnostic_time_aligned_frames = (
+        len(diagnostic_pairs)
+        if bool(timestamp_alignment and timestamp_alignment.get("accepted"))
+        else 0
+    )
     rows: list[dict[str, Any]] = []
     evm_error_energy = 0.0
     evm_reference_energy = 0.0
@@ -552,14 +563,22 @@ def _aggregate_link_metrics(
     information_bit_errors = information_bit_count = 0
     packet_errors = packet_count = 0
     metric_errors: list[str] = []
+    ser_sources: set[str] = set()
     for tx, rx in matches:
         pair_method = pair_methods.get((tx.path, rx.path), matching_key)
+        common_sequences = sorted(
+            _packet_sequences(tx, "tx_packets")
+            & _packet_sequences(rx, "rx_packets")
+        )
         row: dict[str, Any] = {
             "direction": direction,
             "matching_key": pair_method,
             "air_frame_seq": tx.identity.get("air_frame_seq"),
             "tx_frame": str(tx.path),
             "rx_frame": str(rx.path),
+            "matched_packet_sequences": ";".join(str(value) for value in common_sequences),
+            "matched_packets": len(common_sequences),
+            "ground_truth_valid": bool(common_sequences),
         }
         try:
             reference, received = payload_symbols(tx, rx)
@@ -574,10 +593,12 @@ def _aggregate_link_metrics(
                     "payload_symbols": ser.denominator,
                     "symbol_errors": ser.numerator,
                     "ser": ser.rate,
+                    "ser_source": "payload_grid",
                     "evm_rms": evm.rate,
                     "evm_db": evm.evm_db,
                 }
             )
+            ser_sources.add("payload_grid")
         except Exception as exc:
             row["symbol_metric_error"] = str(exc)
 
@@ -614,13 +635,27 @@ def _aggregate_link_metrics(
                         "bler": current_block_errors / current_blocks,
                     }
                 )
+                if "ser" not in row:
+                    current_symbol_errors, current_symbols = _qpsk_ser_from_coded_bits(
+                        tx_coded[:count], rx_hard[:count]
+                    )
+                    if current_symbols:
+                        symbol_errors += current_symbol_errors
+                        symbol_count += current_symbols
+                        row.update(
+                            {
+                                "payload_symbols": current_symbols,
+                                "symbol_errors": current_symbol_errors,
+                                "ser": current_symbol_errors / current_symbols,
+                                "ser_source": "coded_bit_pairs_from_llr",
+                                "symbol_grid_metric_error": row.pop(
+                                    "symbol_metric_error", None
+                                ),
+                            }
+                        )
+                        ser_sources.add("coded_bit_pairs_from_llr")
 
         packet_payloads = _packet_payload_pairs(tx, rx)
-        if not packet_payloads and pair_method != "packet_sequence":
-            tx_payload = tx.load_bytes("tx_payload", required=False)
-            decoded = rx.load_bytes("decoded_payload", required=False)
-            if tx_payload is not None and decoded is not None:
-                packet_payloads = [(-1, tx_payload, decoded)]
         row_packet_errors = 0
         row_information_errors = 0
         row_information_bits = 0
@@ -669,10 +704,22 @@ def _aggregate_link_metrics(
         "tx_frames": len(tx_frames),
         "rx_frames": len(rx_frames),
         "matched_frames": len(matches),
-        "time_aligned_frames": time_aligned_frames,
+        "matched_packets": sum(
+            len(
+                _packet_sequences(tx, "tx_packets")
+                & _packet_sequences(rx, "rx_packets")
+            )
+            for tx, rx in matches
+        ),
+        "ground_truth_valid": bool(matches),
+        "ground_truth_requirement": "common packet_sequence",
+        "time_aligned_frames": diagnostic_time_aligned_frames,
+        "diagnostic_time_aligned_frames": diagnostic_time_aligned_frames,
+        "diagnostic_time_alignment_only": True,
         "matching_key": matching_key,
         "timestamp_alignment": timestamp_alignment,
         "ser": None if symbol_count == 0 else symbol_errors / symbol_count,
+        "ser_source": "+".join(sorted(ser_sources)) if ser_sources else None,
         "symbol_errors": symbol_errors,
         "symbols": symbol_count,
         "evm_rms": None,
@@ -883,6 +930,8 @@ def _communication_anomalies(
     receiver_report: dict[str, Any],
     *,
     minimum_match_ratio: float,
+    maximum_ber: float,
+    maximum_ser: float,
 ) -> list[dict[str, str]]:
     anomalies: list[dict[str, str]] = []
 
@@ -924,10 +973,35 @@ def _communication_anomalies(
                 f"{direction} 配對比例 {ratio:.1%} 低於門檻 {ratio_floor:.1%} "
                 f"({matched}/{denominator})",
             )
+        if not bool(metrics.get("ground_truth_valid")) or metrics.get("matching_key") != "packet_sequence":
+            add(
+                "unverified_ground_truth",
+                f"{direction} 沒有經 packet_sequence 驗證的 TX/RX ground truth；"
+                "時間／週期對齊只能用於診斷",
+            )
+        for field in ("ser", "coded_ber", "information_ber"):
+            if metrics.get(field) is None:
+                add(
+                    "required_metric_unavailable",
+                    f"{direction} {field} 無法計算：沒有可驗證的共同資料",
+                )
         for field in ("ser", "coded_ber", "bler", "information_ber", "per"):
             value = metrics.get(field)
             if value is not None and (not math.isfinite(float(value)) or not 0.0 <= float(value) <= 1.0):
                 add("invalid_rate", f"{direction} {field}={value!r} 不在 [0, 1]")
+        for field in ("coded_ber", "information_ber"):
+            value = metrics.get(field)
+            if value is not None and float(value) > maximum_ber:
+                add(
+                    "ber_above_limit",
+                    f"{direction} {field}={float(value):.6f} 超過門檻 {maximum_ber:.6f}",
+                )
+        ser = metrics.get("ser")
+        if ser is not None and float(ser) > maximum_ser:
+            add(
+                "ser_above_limit",
+                f"{direction} ser={float(ser):.6f} 超過門檻 {maximum_ser:.6f}",
+            )
         evm_db = metrics.get("evm_db")
         if evm_db is not None and not math.isfinite(float(evm_db)):
             add("invalid_evm", f"{direction} EVM(dB)={evm_db!r} 不是有限值")
@@ -981,7 +1055,16 @@ def analyze(
     max_points: int,
     open_plots: bool = False,
     minimum_match_ratio: float = 0.80,
+    maximum_ber: float = 0.10,
+    maximum_ser: float = 0.10,
 ) -> dict[str, Any]:
+    for name, value in (
+        ("minimum_match_ratio", minimum_match_ratio),
+        ("maximum_ber", maximum_ber),
+        ("maximum_ser", maximum_ser),
+    ):
+        if not math.isfinite(float(value)) or not 0.0 <= float(value) <= 1.0:
+            raise ValueError(f"{name} 必須是 [0, 1] 內的有限值，目前為 {value!r}")
     live_message(f"載入通訊 Dataset：{selected}", level="PROGRESS")
     datasets, _ = _load(selected)
     output.mkdir(parents=True, exist_ok=True)
@@ -998,8 +1081,11 @@ def analyze(
         metric_rows.extend(current_rows)
         current = link_reports[direction]
         live_message(
-            f"{direction}: matched={current['matched_frames']} key={current['matching_key']} "
-            f"SER={current['ser']} coded_BER={current['coded_ber']} EVM(dB)={current['evm_db']}",
+            f"{direction}: matched_frames={current['matched_frames']} "
+            f"matched_packets={current['matched_packets']} key={current['matching_key']} "
+            f"ground_truth_valid={current['ground_truth_valid']} "
+            f"SER={current['ser']} coded_BER={current['coded_ber']} "
+            f"payload_BER={current['information_ber']} EVM(dB)={current['evm_db']}",
             level="INFO",
         )
     receiver_report, replay_rows = _receiver_diagnostics(frames)
@@ -1011,10 +1097,27 @@ def analyze(
         link_reports,
         receiver_report,
         minimum_match_ratio=minimum_match_ratio,
+        maximum_ber=maximum_ber,
+        maximum_ser=maximum_ser,
     )
     node_reports = _node_communication_reports(
         frames, link_reports, receiver_report, plots_created
     )
+    health_ok = not any(item["severity"] == "error" for item in anomalies)
+    metric_policy = {
+        "ground_truth_matching": (
+            "common decoded packet_sequence is required; radio_time_ns and air_frame_seq "
+            "are diagnostic only; folder order is never used"
+        ),
+        "maximum_ber": maximum_ber,
+        "maximum_ser": maximum_ser,
+        "no_order_guessing": True,
+        "unavailable_value": None,
+    }
+    for node_report in node_reports.values():
+        node_report["health_ok"] = health_ok
+        node_report["anomalies"] = anomalies
+        node_report["metric_policy"] = metric_policy
 
     public_datasets = [{key: value for key, value in item.items() if key != "loader"} for item in datasets]
     report = {
@@ -1036,15 +1139,8 @@ def analyze(
             "ue": str(output / "ue_communication_report.json"),
         },
         "anomalies": anomalies,
-        "health_ok": not any(item["severity"] == "error" for item in anomalies),
-        "metric_policy": {
-            "ground_truth_matching": (
-                "decoded packet_sequence, otherwise validated constant-offset radio_time_ns, "
-                "otherwise shared air_frame_seq; folder order is never used"
-            ),
-            "no_order_guessing": True,
-            "unavailable_value": None,
-        },
+        "health_ok": health_ok,
+        "metric_policy": metric_policy,
     }
     write_json(output / "communication_report.json", report)
     write_json(output / "bs_communication_report.json", node_reports["bs"])
@@ -1080,6 +1176,8 @@ def main(argv: list[str] | None = None) -> int:
             max_points=max(1, args.max_constellation_points),
             open_plots=not args.no_open_plots,
             minimum_match_ratio=args.minimum_match_ratio,
+            maximum_ber=args.maximum_ber,
+            maximum_ser=args.maximum_ser,
         )
     except Exception as exc:
         live_message(f"通訊分析失敗：{exc}", level="ERROR")
@@ -1091,21 +1189,26 @@ def main(argv: list[str] | None = None) -> int:
     print("BS 端通訊效能", flush=True)
     bs = report["links"]
     print(
-        f"  downlink TX={bs['downlink']['tx_frames']} matched={bs['downlink']['matched_frames']} "
-        f"EVM(dB)={bs['downlink']['evm_db']}",
+        f"  DL TX: matched={bs['downlink']['matched_frames']} "
+        f"packets={bs['downlink']['matched_packets']} key={bs['downlink']['matching_key']} "
+        f"coded_BER={bs['downlink']['coded_ber']} payload_BER={bs['downlink']['information_ber']} "
+        f"SER={bs['downlink']['ser']} EVM(dB)={bs['downlink']['evm_db']}",
         flush=True,
     )
     print(
-        f"  uplink RX={bs['uplink']['rx_frames']} matched={bs['uplink']['matched_frames']} "
-        f"EVM(dB)={bs['uplink']['evm_db']}",
+        f"  UL RX: matched={bs['uplink']['matched_frames']} "
+        f"packets={bs['uplink']['matched_packets']} key={bs['uplink']['matching_key']} "
+        f"coded_BER={bs['uplink']['coded_ber']} payload_BER={bs['uplink']['information_ber']} "
+        f"SER={bs['uplink']['ser']} EVM(dB)={bs['uplink']['evm_db']}",
         flush=True,
     )
     print("UE 端通訊效能", flush=True)
-    for direction, metrics in report["links"].items():
+    for direction, endpoint in (("downlink", "DL RX"), ("uplink", "UL TX")):
+        metrics = report["links"][direction]
         print(
-            f"  {direction}: TX={metrics['tx_frames']} RX={metrics['rx_frames']} "
-            f"matched={metrics['matched_frames']} key={metrics['matching_key']} "
-            f"coded_BER={metrics['coded_ber']} BER={metrics['information_ber']} "
+            f"  {endpoint}: matched={metrics['matched_frames']} packets={metrics['matched_packets']} "
+            f"key={metrics['matching_key']} coded_BER={metrics['coded_ber']} "
+            f"payload_BER={metrics['information_ber']} "
             f"SER={metrics['ser']} EVM(dB)={metrics['evm_db']}",
             flush=True,
         )

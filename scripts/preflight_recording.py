@@ -56,15 +56,67 @@ def load_yaml(path: Path) -> dict[str, Any]:
     return _mapping(value, str(path))
 
 
+def _recorder_features(recorder: dict[str, Any]) -> dict[str, bool]:
+    profile = recorder.get("profile", "isac_full")
+    if not isinstance(profile, str):
+        raise ValueError("offline_recorder.profile 必須是字串")
+    valid_profiles = {
+        "metadata_only",
+        "communication_minimal",
+        "communication_full",
+        "sensing_paired",
+        "sensing_full",
+        "isac_full",
+        "tx_only",
+        "rx_only",
+    }
+    if profile not in valid_profiles:
+        raise ValueError(f"未知的 offline_recorder.profile：{profile}")
+
+    features = {
+        "raw_iq": profile in {
+            "communication_full", "sensing_paired", "sensing_full",
+            "isac_full", "tx_only", "rx_only",
+        },
+        "grid": profile != "metadata_only",
+        "bits": profile in {
+            "communication_minimal", "communication_full", "isac_full",
+            "tx_only", "rx_only",
+        },
+        "channel": profile in {
+            "communication_minimal", "communication_full", "sensing_paired",
+            "sensing_full", "isac_full", "rx_only",
+        },
+        "llr": profile in {
+            "communication_minimal", "communication_full", "isac_full", "rx_only",
+        },
+        "rd": profile in {"sensing_full", "isac_full"},
+        "communication": profile not in {"sensing_paired", "sensing_full"},
+        "tx": profile not in {"sensing_paired", "sensing_full", "rx_only"},
+        "rx": profile not in {"sensing_paired", "sensing_full", "tx_only"},
+        "sensing": profile in {"sensing_paired", "sensing_full", "isac_full"},
+    }
+    for yaml_key, feature_key in (
+        ("save_raw_iq", "raw_iq"),
+        ("save_grid", "grid"),
+        ("save_bits", "bits"),
+        ("save_channel", "channel"),
+        ("save_llr", "llr"),
+        ("save_rd", "rd"),
+    ):
+        if yaml_key not in recorder:
+            continue
+        value = recorder[yaml_key]
+        if not isinstance(value, bool):
+            raise ValueError(f"offline_recorder.{yaml_key} 必須是布林值")
+        features[feature_key] = value
+    return features
+
+
 def estimate_capacity(
     bs: dict[str, Any], ue: dict[str, Any], *, assume_max_frames: int | None = None
 ) -> CapacityEstimate:
-    """Return a deliberately conservative full-profile disk estimate.
-
-    It counts both communication directions on both nodes, every configured BS
-    sensing channel, UE bistatic sensing, runtime RD, and 64 KiB of transaction
-    metadata per committed frame.
-    """
+    """Return a conservative profile-aware disk estimate."""
 
     bs_ofdm = _mapping(bs.get("ofdm_frame"), "BS.ofdm_frame")
     ue_ofdm = _mapping(ue.get("ofdm_frame"), "UE.ofdm_frame")
@@ -95,10 +147,30 @@ def estimate_capacity(
     bs_max, ue_max = limits
     grid_re = fft_size * symbols
     frame_samples = (fft_size + cp_length) * symbols
-    # Full TX: raw IQ, frequency grid, resource map, truth bits/symbols/payload.
-    tx_bytes = frame_samples * 8 + grid_re * 14
-    # Full RX: raw IQ, pre/post-EQ grids, channel anchors, LLR, decoded payload.
-    rx_bytes = frame_samples * 8 + grid_re * 35
+    bs_features = _recorder_features(bs_rec)
+    ue_features = _recorder_features(ue_rec)
+
+    def communication_bytes(features: dict[str, bool], maximum: int) -> tuple[int, int]:
+        # Conservative upper bounds per RE. Bits includes information/coded bits,
+        # QPSK indices, payload bytes and packet bookkeeping. LLR assumes float32.
+        tx_per_frame = (
+            (frame_samples * 8 if features["raw_iq"] else 0)
+            + (grid_re * 9 if features["grid"] else 0)
+            + (grid_re * 5 if features["bits"] else 0)
+        )
+        rx_per_frame = (
+            (frame_samples * 8 if features["raw_iq"] else 0)
+            + (grid_re * 16 if features["grid"] else 0)
+            + (grid_re * 8 if features["channel"] else 0)
+            + (grid_re * 8 if features["llr"] else 0)
+            + (grid_re * 3 if features["bits"] else 0)
+        )
+        tx_total = maximum * tx_per_frame if features["communication"] and features["tx"] else 0
+        rx_total = maximum * rx_per_frame if features["communication"] and features["rx"] else 0
+        return tx_total + rx_total, int(bool(tx_total)) + int(bool(rx_total))
+
+    bs_communication_bytes, bs_comm_streams = communication_bytes(bs_features, bs_max)
+    ue_communication_bytes, ue_comm_streams = communication_bytes(ue_features, ue_max)
 
     bs_sensing = _mapping(bs.get("sensing"), "BS.sensing")
     ue_sensing = _mapping(ue.get("sensing"), "UE.sensing")
@@ -109,23 +181,32 @@ def estimate_capacity(
         or _positive_int(ue_sensing, "doppler_fft_size") != doppler_fft
     ):
         raise ValueError("BS 與 UE 的 range_fft_size/doppler_fft_size 必須一致")
-    sensing_batch_bytes = (
-        2 * symbols * range_fft + doppler_fft * range_fft
-    ) * 8  # pre-MTI + post-MTI + runtime RD complex64
-    bs_sensing_pair_bytes = frame_samples * 8 + grid_re * 8
-    ue_sensing_pair_bytes = grid_re * 16
+    sensing_batch_elements = 2 * symbols * range_fft + doppler_fft * range_fft
+    bs_sensing_pair_bytes = (
+        (frame_samples * 8 if bs_features["raw_iq"] else 0)
+        + (grid_re * 8 if bs_features["grid"] else 0)
+    )
+    ue_sensing_pair_bytes = (
+        grid_re * 16 if ue_features["grid"] else 0
+    )
+    bs_sensing_batch_bytes = sensing_batch_elements * 8 if bs_features["rd"] else 0
+    ue_sensing_batch_bytes = sensing_batch_elements * 8 if ue_features["rd"] else 0
     bs_channels = _positive_int(bs_sensing, "rx_channel_count", allow_zero=True)
     ue_bistatic_enabled = bool(ue_sensing.get("bi_enabled", False))
-
-    committed_frames = bs_max * (2 + bs_channels) + ue_max * (2 + int(ue_bistatic_enabled))
+    bs_sensing_streams = bs_channels if bs_features["sensing"] else 0
+    ue_sensing_streams = int(ue_bistatic_enabled and ue_features["sensing"])
+    committed_frames = (
+        bs_max * (bs_comm_streams + bs_sensing_streams)
+        + ue_max * (ue_comm_streams + ue_sensing_streams)
+    )
     return CapacityEstimate(
-        bs_communication_bytes=bs_max * (tx_bytes + rx_bytes),
-        bs_sensing_bytes=bs_max * bs_channels * (
-            bs_sensing_pair_bytes + sensing_batch_bytes
+        bs_communication_bytes=bs_communication_bytes,
+        bs_sensing_bytes=bs_max * bs_sensing_streams * (
+            bs_sensing_pair_bytes + bs_sensing_batch_bytes
         ),
-        ue_communication_bytes=ue_max * (tx_bytes + rx_bytes),
-        ue_sensing_bytes=ue_max * int(ue_bistatic_enabled) * (
-            ue_sensing_pair_bytes + sensing_batch_bytes
+        ue_communication_bytes=ue_communication_bytes,
+        ue_sensing_bytes=ue_max * ue_sensing_streams * (
+            ue_sensing_pair_bytes + ue_sensing_batch_bytes
         ),
         metadata_bytes=committed_frames * 65536,
     )

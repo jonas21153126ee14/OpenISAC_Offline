@@ -78,6 +78,67 @@ class CommunicationMatchingTests(unittest.TestCase):
         )
         self.assertTrue(detail["accepted"])
 
+    def test_unanchored_time_alignment_is_not_a_ground_truth_match(self):
+        tx = [
+            _Frame(
+                f"tx{i}",
+                time_ns=i * 10_000_000,
+                air_seq=i,
+                tx=10 + i * 10,
+            )
+            for i in range(4)
+        ]
+        rx = [
+            _Frame(
+                f"rx{i}",
+                time_ns=5_000_000 + i * 10_000_000,
+                air_seq=900 + i,
+                rx=15 + i * 10,
+            )
+            for i in range(4)
+        ]
+        backends = {frame.path: "sim" for frame in tx + rx}
+
+        metrics, rows = analysis._aggregate_link_metrics(
+            "downlink", tx, rx, backends
+        )
+
+        self.assertEqual(metrics["matched_frames"], 0)
+        self.assertEqual(metrics["diagnostic_time_aligned_frames"], 4)
+        self.assertIsNone(metrics["matching_key"])
+        self.assertFalse(metrics["ground_truth_valid"])
+        self.assertIsNone(metrics["coded_ber"])
+        self.assertIsNone(metrics["information_ber"])
+        self.assertIsNone(metrics["ser"])
+        self.assertEqual(rows, [])
+
+    def test_qpsk_ser_can_be_derived_from_coded_bit_pairs(self):
+        reference = analysis.np.asarray([0, 0, 0, 1, 1, 0, 1, 1], dtype=analysis.np.uint8)
+        received = analysis.np.asarray([0, 0, 1, 1, 1, 0, 0, 1], dtype=analysis.np.uint8)
+
+        errors, symbols = analysis._qpsk_ser_from_coded_bits(reference, received)
+
+        self.assertEqual(symbols, 4)
+        self.assertEqual(errors, 2)
+
+    def test_long_radio_time_diagnostic_does_not_materialize_quadratic_pairs(self):
+        frame_count = 10_000
+        tx = [
+            _Frame(f"tx{i}", time_ns=i * 2_304_000, air_seq=i)
+            for i in range(frame_count)
+        ]
+        rx = [
+            _Frame(f"rx{i}", time_ns=9_216_000 + i * 2_304_000, air_seq=900 + i)
+            for i in range(frame_count)
+        ]
+        backends = {frame.path: "sim" for frame in tx + rx}
+
+        matches, detail = analysis._match_by_radio_time(tx, rx, backends)
+
+        self.assertEqual(len(matches), frame_count)
+        self.assertTrue(detail["accepted"])
+        self.assertEqual(detail["median_offset_ns"], 9_216_000.0)
+
 
 if __name__ == "__main__":
     unittest.main()

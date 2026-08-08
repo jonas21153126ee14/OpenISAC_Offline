@@ -218,6 +218,6 @@ offline_recorder:
   start_trigger: first_payload  # Arm automatically on first local TX/RX payload activity
   start_frame: 0  # Required with first_payload; no manual frame calculation
   max_frames: 100  # Per communication/sensing budget; 0 means unlimited
-  frame_stride: 10  # Keep one eligible frame out of every ten
+  frame_stride: 1  # Keep every frame so independently started BS/UE recorders retain common packets
   drop_policy: drop_newest  # Never block real-time radio threads
   yaml_snapshots: [BS.yaml, UE.yaml]

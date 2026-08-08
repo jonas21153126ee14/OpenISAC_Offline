@@ -53,7 +53,7 @@ sed -i \
     -e "s/dataset_id: sim_record_run001_bs/dataset_id: $BS_DATASET/" \
     -e 's/queue_capacity_frames: 256/queue_capacity_frames: 64/' \
     -e 's/max_frames: 100/max_frames: 6/' \
-    -e 's/frame_stride: 10/frame_stride: 1/' \
+    -e 's/frame_stride: [0-9][0-9]*/frame_stride: 1/' \
     "$OUTPUT_DIR/runtime/BS.yaml"
 
 sed -i \
@@ -62,7 +62,7 @@ sed -i \
     -e "s/dataset_id: sim_record_run001_ue/dataset_id: $UE_DATASET/" \
     -e 's/queue_capacity_frames: 256/queue_capacity_frames: 64/' \
     -e 's/max_frames: 100/max_frames: 6/' \
-    -e 's/frame_stride: 10/frame_stride: 1/' \
+    -e 's/frame_stride: [0-9][0-9]*/frame_stride: 1/' \
     "$OUTPUT_DIR/runtime/UE.yaml"
 
 python3 -B "$ROOT_DIR/scripts/preflight_recording.py" \

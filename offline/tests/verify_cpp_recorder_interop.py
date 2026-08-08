@@ -44,7 +44,9 @@ def main() -> int:
         tx_grid = tx.load_npy("tx_symbol_grid")
         if tx_grid is None or tx_grid.shape != (3, 2):
             raise AssertionError("TX grid shape is not canonical")
-        np.testing.assert_equal(tx_grid[2, 1], np.complex64(102 + 112j))
+        np.testing.assert_allclose(
+            tx_grid[2, 1], np.complex64(0.70710678 + 0.70710678j)
+        )
         tx_iq = tx.load_iq("tx_raw_iq")
         if tx_iq is None or tx_iq.shape != (8,):
             raise AssertionError("TX IQ did not load")
@@ -61,7 +63,7 @@ def main() -> int:
             raise AssertionError("RX grid shapes are not canonical")
         if channel.shape != (2, 3):
             raise AssertionError(f"channel anchor shape mismatch: {channel.shape}")
-        np.testing.assert_allclose(llr, np.array([2, -2, 1, -1], dtype=np.float32))
+        np.testing.assert_allclose(llr, np.array([-2, -2, 2, 2], dtype=np.float32))
 
         if ul_tx.metadata["link_direction"] != "uplink":
             raise AssertionError("UL TX link direction is not uplink")

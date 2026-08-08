@@ -75,6 +75,27 @@ class RecordingPreflightTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "必須一致"):
             preflight.estimate_capacity(_config(), ue)
 
+    def test_communication_minimal_overrides_disable_large_artifacts_and_sensing(self):
+        full = preflight.estimate_capacity(_config(), _config())
+        bs = _config()
+        ue = _config()
+        for config in (bs, ue):
+            config["offline_recorder"].update(
+                {
+                    "profile": "communication_minimal",
+                    "save_grid": False,
+                    "save_channel": False,
+                }
+            )
+
+        minimal = preflight.estimate_capacity(bs, ue)
+
+        self.assertGreater(minimal.bs_communication_bytes, 0)
+        self.assertGreater(minimal.ue_communication_bytes, 0)
+        self.assertEqual(minimal.bs_sensing_bytes, 0)
+        self.assertEqual(minimal.ue_sensing_bytes, 0)
+        self.assertLess(minimal.total_bytes, full.total_bytes)
+
 
 if __name__ == "__main__":
     unittest.main()

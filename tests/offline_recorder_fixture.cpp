@@ -55,7 +55,8 @@ CaptureRecord make_tx(std::uint64_t local_index) {
     };
     record.artifacts.tx_symbol_grid = {
         {0.0F, 10.0F}, {1.0F, 11.0F}, {2.0F, 12.0F},
-        {100.0F, 110.0F}, {101.0F, 111.0F}, {102.0F, 112.0F},
+        {-0.70710678F, -0.70710678F}, {101.0F, 111.0F},
+        {0.70710678F, 0.70710678F},
     };
     record.artifacts.tx_resource_type = {3, 3, 3, 1, 2, 1};
     record.artifacts.tx_payload = {0xa5U};
@@ -113,7 +114,8 @@ CaptureRecord make_rx(std::uint64_t local_index) {
         record.artifacts.rx_symbol_grid, 3, 1, 2);
     record.artifacts.rx_equalized_grid = {
         {0.0F, 0.5F}, {0.5F, 1.0F}, {1.0F, 1.5F},
-        {5.0F, 5.5F}, {5.5F, 6.0F}, {6.0F, 6.5F},
+        {-0.70710678F, -0.70710678F}, {5.5F, 6.0F},
+        {0.70710678F, 0.70710678F},
     };
     record.artifacts.channel_anchor_count = 2;
     record.artifacts.channel_est = {
@@ -121,7 +123,7 @@ CaptureRecord make_rx(std::uint64_t local_index) {
         {1.0F, 1.0F}, {2.0F, 1.0F}, {3.0F, 1.0F},
     };
     record.artifacts.channel_anchor_symbols = {0, 1};
-    record.artifacts.llr = {2.0F, -2.0F, 1.0F, -1.0F};
+    record.artifacts.llr = {-2.0F, -2.0F, 2.0F, 2.0F};
     record.artifacts.decoded_payload = {0xa5U};
     record.artifacts.rx_packets.push_back({9, 0, 0, 1});
     record.llr_scale = 2.0F;
