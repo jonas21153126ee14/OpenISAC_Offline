@@ -16,6 +16,12 @@
 
 namespace openisac::offline {
 
+enum class PayloadDirection {
+    Any,
+    Downlink,
+    Uplink,
+};
+
 class RecorderManager final {
 public:
     RecorderManager(RecorderConfig config, RecorderSessionInfo session_info);
@@ -31,6 +37,9 @@ public:
     // Arms a first_payload session. Calls are idempotent and safe from radio
     // worker threads. Immediate sessions are armed when start() returns.
     void notify_payload_activity(const char* detail = nullptr) noexcept;
+    void notify_payload_activity(
+        PayloadDirection direction,
+        const char* detail = nullptr) noexcept;
 
     /**
      * Apply start/max/stride filters before expensive capture copies.
@@ -99,6 +108,8 @@ private:
     std::atomic<bool> stop_requested_{false};
     std::atomic<bool> writer_failed_{false};
     std::atomic<bool> armed_{false};
+    std::atomic<bool> downlink_armed_{false};
+    std::atomic<bool> uplink_armed_{false};
     std::thread writer_thread_;
     std::condition_variable wake_;
     std::mutex wake_mutex_;

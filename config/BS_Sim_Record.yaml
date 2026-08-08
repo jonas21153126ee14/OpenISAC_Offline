@@ -162,7 +162,7 @@ sensing:
   range_fft_size: 1024  # Range FFT size
   doppler_fft_size: 100  # Doppler FFT size
   output_mode: dense  # dense or compact_mask
-  backend_processing_enabled: false  # true lets backend publish RD/CFAR/MD metadata sidecars
+  backend_processing_enabled: true  # Compute runtime RD so recorder can preserve rd_complex for exact replay comparison
   symbol_stride: 20  # Default STRD applied at startup before runtime commands
   paired_frame_queue_size: 64  # Per-channel RX/TX pairing queue capacity; keep above tx_circular_buffer_size for RX startup/alignment headroom
 

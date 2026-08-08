@@ -70,6 +70,30 @@ class RangeDopplerTests(unittest.TestCase):
         final_rms = float(np.sqrt(np.mean(np.abs(filtered[-32:]) ** 2)))
         self.assertLess(final_rms, initial_rms * 0.1)
 
+    def test_zero_padded_range_fft_refines_bins_without_changing_extent(self) -> None:
+        channel = np.ones((8, 16), dtype=np.complex64)
+        result = range_doppler_from_channel(
+            channel,
+            RadarProcessingConfig(
+                sample_rate_hz=16.0e6,
+                carrier_frequency_hz=2.4e9,
+                fft_size=16,
+                cp_length=4,
+                range_fft_size=64,
+                enable_mti=False,
+                range_window=False,
+                doppler_window=False,
+            ),
+        )
+        self.assertAlmostEqual(
+            result.range_axis_m[1],
+            299_792_458.0 / (2.0 * 16.0e6) * (16.0 / 64.0),
+        )
+        self.assertAlmostEqual(
+            result.range_axis_m[-1],
+            299_792_458.0 / (2.0 * 16.0e6) * (16.0 / 64.0) * 63,
+        )
+
     def test_stateful_mti_matches_one_contiguous_runtime_stream(self) -> None:
         rng = np.random.default_rng(42)
         channel = (

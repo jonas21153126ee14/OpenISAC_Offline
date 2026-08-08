@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import json
+import os
+import subprocess
+import sys
 from dataclasses import asdict, is_dataclass
 from pathlib import Path
 from typing import Any, Iterable
@@ -143,6 +146,65 @@ def write_json(path: Path, value: Any) -> None:
     )
 
 
+def live_message(message: str, *, level: str = "INFO") -> None:
+    """Print one analysis event immediately, using stderr for warnings/errors."""
+
+    normalized = level.upper()
+    stream = sys.stderr if normalized in {"WARNING", "ERROR"} else sys.stdout
+    labels = {
+        "INFO": "資訊",
+        "PROGRESS": "進度",
+        "PLOT": "圖檔",
+        "WARNING": "警告",
+        "ERROR": "錯誤",
+        "OK": "通過",
+    }
+    print(f"[{labels.get(normalized, normalized)}] {message}", file=stream, flush=True)
+
+
+def open_plot(path: Path, *, enabled: bool = True) -> bool:
+    """Open a newly-created plot without blocking the analysis process.
+
+    A headless SSH session has no graphical display to receive ``xdg-open``.
+    In that case the path is still emitted immediately and ``False`` is
+    returned so the caller can record the condition as a warning instead of
+    hanging or treating plot generation as failed.
+    """
+
+    resolved = path.resolve()
+    live_message(str(resolved), level="PLOT")
+    if not enabled:
+        return False
+    try:
+        if os.name == "nt":
+            os.startfile(str(resolved))  # type: ignore[attr-defined]
+            return True
+        if sys.platform == "darwin":
+            subprocess.Popen(
+                ["open", str(resolved)],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                start_new_session=True,
+            )
+            return True
+        if not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+            live_message(
+                "目前終端沒有 DISPLAY/WAYLAND_DISPLAY；已產生圖片但無法自動開啟。",
+                level="WARNING",
+            )
+            return False
+        subprocess.Popen(
+            ["xdg-open", str(resolved)],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        return True
+    except (OSError, subprocess.SubprocessError) as exc:
+        live_message(f"圖片已產生，但自動開啟失敗：{exc}", level="WARNING")
+        return False
+
+
 def issue_rows(report: Any) -> list[dict[str, Any]]:
     return [
         {
@@ -182,4 +244,3 @@ def payload_symbols(tx_frame: Any, rx_frame: Any) -> tuple[np.ndarray, np.ndarra
     if not np.any(mask):
         raise ValueError("matched frame has no finite, populated payload resource elements")
     return tx_grid[mask], rx_grid[mask]
-

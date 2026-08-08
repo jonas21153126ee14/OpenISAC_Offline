@@ -21,6 +21,7 @@ using openisac::offline::CaptureQueue;
 using openisac::offline::CaptureRecord;
 using openisac::offline::CaptureRole;
 using openisac::offline::DropPolicy;
+using openisac::offline::PayloadDirection;
 using openisac::offline::RecorderConfig;
 using openisac::offline::RecorderManager;
 using openisac::offline::RecorderSessionInfo;
@@ -370,8 +371,42 @@ void test_manager_lifecycle(TestContext& test, const std::filesystem::path& root
         "combined stream budgets commit all three records");
     test.check(
         read_text(root / "payload_trigger/events.jsonl").find(
-            "\"event\": \"recording_armed\"") != std::string::npos,
+            "\"event\": \"recording_armed_communication\"") != std::string::npos,
         "arming transition is persisted as an event");
+
+    config.dataset_id = "directional_payload_trigger";
+    config.max_frames = 1;
+    RecorderManager directional(config, info);
+    directional.start();
+    directional.notify_payload_activity(
+        PayloadDirection::Downlink, "unit-test downlink payload");
+    const auto directional_downlink = directional.reserve(200);
+    test.check(
+        directional_downlink.has_value(),
+        "downlink payload independently arms downlink recording");
+    test.check(
+        !directional.reserve_uplink(200).has_value(),
+        "downlink payload does not consume or arm the uplink budget");
+    directional.notify_payload_activity(
+        PayloadDirection::Uplink, "unit-test uplink payload");
+    const auto directional_uplink = directional.reserve_uplink(201);
+    test.check(
+        directional_uplink.has_value(),
+        "uplink payload independently arms uplink recording");
+    auto directional_downlink_record = make_metadata_record(*directional_downlink);
+    auto directional_uplink_record = make_metadata_record(*directional_uplink);
+    directional_uplink_record.role = CaptureRole::BsUplinkRx;
+    test.check(
+        directional.submit(std::move(directional_downlink_record)) &&
+        directional.submit(std::move(directional_uplink_record)),
+        "directionally armed downlink and uplink captures both commit");
+    directional.stop();
+    const std::string directional_events =
+        read_text(root / "directional_payload_trigger/events.jsonl");
+    test.check(
+        directional_events.find("recording_armed_downlink") != std::string::npos &&
+        directional_events.find("recording_armed_uplink") != std::string::npos,
+        "direction-specific arming events are persisted");
 
     config.dataset_id = "concurrent_producers";
     config.start_trigger = StartTrigger::Immediate;

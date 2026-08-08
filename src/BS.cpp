@@ -2800,6 +2800,7 @@ private:
             }
             if (packets_pulled != 0U) {
                 _offline_recorder.notify_payload_activity(
+                    openisac::offline::PayloadDirection::Downlink,
                     "BS downlink TX received its first payload");
             }
 

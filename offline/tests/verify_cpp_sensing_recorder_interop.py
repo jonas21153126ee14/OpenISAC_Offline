@@ -48,6 +48,12 @@ def main() -> int:
         if pre_mti.shape != (2, 4):
             raise AssertionError(f"pre-MTI channel shape mismatch: {pre_mti.shape}")
         np.testing.assert_equal(pre_mti[1, 3], np.complex64(4.0 + 1.0j))
+        post_mti = batch.load_npy("sensing_channel_post_mti", required=True)
+        if post_mti.shape != (2, 4):
+            raise AssertionError(f"post-MTI channel shape mismatch: {post_mti.shape}")
+        np.testing.assert_allclose(
+            post_mti[1, 3], np.complex64(2.1887550 + 0.75753534j), rtol=1e-6
+        )
         sensing = batch.metadata["sensing"]
         if sensing["selected_symbol_indices"] != [18, 21]:
             raise AssertionError("selected sensing symbols were not preserved")
@@ -55,6 +61,11 @@ def main() -> int:
             raise AssertionError("selected sensing subcarriers were not preserved")
         if not sensing["calibration"]["applied"] or not sensing["calibration"]["sha256"]:
             raise AssertionError("calibration provenance is incomplete")
+        bistatic = loader.list_frames(role="ue_bistatic")[0]
+        if bistatic.metadata["sensing"]["range_reference_bin"] != 1:
+            raise AssertionError("bistatic range reference bin was not preserved")
+        if bistatic.metadata["sensing"]["range_reference"] != "los_tracking_excess_path":
+            raise AssertionError("bistatic range reference convention was not preserved")
     return 0
 
 

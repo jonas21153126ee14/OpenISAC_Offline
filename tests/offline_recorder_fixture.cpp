@@ -1,6 +1,7 @@
 #include "offline/RecorderManager.hpp"
 
 #include <complex>
+#include <cmath>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -67,6 +68,33 @@ CaptureRecord make_tx(std::uint64_t local_index) {
     return record;
 }
 
+std::vector<std::complex<float>> make_cp_ofdm_iq(
+    const std::vector<std::complex<float>>& symbol_major_grid,
+    std::size_t fft_size,
+    std::size_t cp_length,
+    std::size_t symbols) {
+    const float scale = 1.0F / std::sqrt(static_cast<float>(fft_size));
+    const float two_pi = 2.0F * std::acos(-1.0F);
+    std::vector<std::complex<float>> output;
+    output.reserve(symbols * (fft_size + cp_length));
+    for (std::size_t symbol = 0; symbol < symbols; ++symbol) {
+        std::vector<std::complex<float>> body(fft_size);
+        for (std::size_t sample = 0; sample < fft_size; ++sample) {
+            std::complex<float> value{0.0F, 0.0F};
+            for (std::size_t subcarrier = 0; subcarrier < fft_size; ++subcarrier) {
+                const float phase = two_pi * static_cast<float>(subcarrier * sample) /
+                                    static_cast<float>(fft_size);
+                value += symbol_major_grid[symbol * fft_size + subcarrier] *
+                         std::complex<float>(std::cos(phase), std::sin(phase));
+            }
+            body[sample] = value * scale;
+        }
+        output.insert(output.end(), body.end() - static_cast<std::ptrdiff_t>(cp_length), body.end());
+        output.insert(output.end(), body.begin(), body.end());
+    }
+    return output;
+}
+
 CaptureRecord make_rx(std::uint64_t local_index) {
     CaptureRecord record;
     record.role = CaptureRole::UeDownlinkRx;
@@ -77,14 +105,12 @@ CaptureRecord make_rx(std::uint64_t local_index) {
     record.rx_grid_stage = "post_fft_pre_equalizer";
     record.channel_estimator = "sync_lmmse";
     record.channel_stage = "pre_equalizer";
-    record.artifacts.raw_iq = {
-        {0.5F, 0.0F}, {1.5F, -1.0F}, {2.5F, -2.0F}, {3.5F, -3.0F},
-        {4.5F, -4.0F}, {5.5F, -5.0F}, {6.5F, -6.0F}, {7.5F, -7.0F},
-    };
     record.artifacts.rx_symbol_grid = {
         {0.0F, 1.0F}, {1.0F, 2.0F}, {2.0F, 3.0F},
         {10.0F, 11.0F}, {11.0F, 12.0F}, {12.0F, 13.0F},
     };
+    record.artifacts.raw_iq = make_cp_ofdm_iq(
+        record.artifacts.rx_symbol_grid, 3, 1, 2);
     record.artifacts.rx_equalized_grid = {
         {0.0F, 0.5F}, {0.5F, 1.0F}, {1.0F, 1.5F},
         {5.0F, 5.5F}, {5.5F, 6.0F}, {6.0F, 6.5F},
@@ -96,6 +122,8 @@ CaptureRecord make_rx(std::uint64_t local_index) {
     };
     record.artifacts.channel_anchor_symbols = {0, 1};
     record.artifacts.llr = {2.0F, -2.0F, 1.0F, -1.0F};
+    record.artifacts.decoded_payload = {0xa5U};
+    record.artifacts.rx_packets.push_back({9, 0, 0, 1});
     record.llr_scale = 2.0F;
     record.llr_noise_variance = 0.5;
     return record;

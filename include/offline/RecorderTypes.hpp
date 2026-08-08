@@ -96,6 +96,13 @@ struct TxPacketGroundTruth {
     std::size_t qpsk_count = 0;
 };
 
+struct RxPacketDecodeResult {
+    std::uint16_t packet_sequence = 0;
+    std::uint8_t flags = 0;
+    std::size_t payload_offset = 0;
+    std::size_t payload_size = 0;
+};
+
 struct CaptureArtifacts {
     // Grids use OpenISAC internal contiguous [symbol][subcarrier] order.
     std::vector<std::complex<float>> raw_iq;
@@ -113,12 +120,29 @@ struct CaptureArtifacts {
     std::vector<std::uint8_t> tx_resource_type;
     std::vector<TxPacketGroundTruth> tx_packets;
 
+    // Successfully decoded receive packets, concatenated in decoder order.
+    // rx_packets maps protocol sequence numbers back to byte ranges so an
+    // analyzer can join TX/RX ground truth without relying on local frame
+    // counters or directory order.
+    std::vector<std::uint8_t> decoded_payload;
+    std::vector<RxPacketDecodeResult> rx_packets;
+
     std::vector<float> llr;
     std::vector<std::int16_t> llr_i16;
 
     // Sensing matrices use contiguous [slow_time][subcarrier_or_range_bin]
     // order. The writer preserves this as Dataset (K, N) C-order.
     std::vector<std::complex<float>> sensing_channel_pre_mti;
+    // Same channel matrix immediately after the stateful runtime MTI and
+    // before range/Doppler windows or FFTs. Recording this state makes an
+    // exact RD replay possible even when capture begins after MTI has already
+    // accumulated history.
+    std::vector<std::complex<float>> sensing_channel_post_mti;
+    // Optional runtime range-Doppler matrix, contiguous
+    // [doppler_bin][range_bin]. It is captured after the same MTI/window/FFT
+    // pipeline that feeds the live backend and permits an exact offline replay
+    // comparison without replacing the pre-MTI source artifact.
+    std::vector<std::complex<float>> rd_complex;
 };
 
 struct SensingMetadata {
@@ -132,6 +156,11 @@ struct SensingMetadata {
     std::string doppler_window{"hamming_symmetric"};
     std::string fft_shift_convention{"range_input_fftshift_doppler_native"};
     std::string mode;
+    // Range bin treated as zero distance by offline analysis. Monostatic data
+    // uses bin 0; bistatic LOS tracking deliberately aligns the direct path to
+    // sync_tracking.desired_peak_pos and reports excess path range from there.
+    std::size_t range_reference_bin = 0;
+    std::string range_reference{"absolute_delay"};
     bool mti_enabled = false;
     bool calibration_applied = false;
     std::string calibration_file;

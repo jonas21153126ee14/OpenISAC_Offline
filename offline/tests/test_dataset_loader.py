@@ -242,6 +242,26 @@ class DatasetLoaderTest(unittest.TestCase):
         with self.assertRaisesRegex(DatasetFormatError, "shape mismatch"):
             DatasetLoader(root)
 
+    def test_rx_packet_ranges_are_validated(self):
+        root = self._build_ue()
+        metadata_path = root / "nodes/ue0/roles/ue_downlink_rx/frames/frame000000000/metadata.json"
+        metadata = _read_json(metadata_path)
+        metadata["rx_packets"] = [
+            {
+                "packet_sequence": 7,
+                "flags": 0,
+                "payload_offset": 0,
+                "payload_size": 3,
+            }
+        ]
+        _write_json(metadata_path, metadata)
+        DatasetLoader(root)
+
+        metadata["rx_packets"][0]["payload_size"] = 4
+        _write_json(metadata_path, metadata)
+        with self.assertRaisesRegex(DatasetFormatError, "payload range is invalid"):
+            DatasetLoader(root)
+
     def test_config_snapshot_sha256_mismatch_rejected(self):
         root = self._build_bs()
         metadata_path = root / "nodes/bs0/roles/bs_downlink_tx/frames/frame000000000/metadata.json"

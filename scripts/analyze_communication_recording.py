@@ -32,6 +32,8 @@ from offline_analysis_common import (
     discover_dataset_roots,
     frame_time_span_seconds,
     issue_rows,
+    live_message,
+    open_plot,
     payload_symbols,
     qpsk_quadrant,
     read_json_if_present,
@@ -55,6 +57,22 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("recording", nargs="?", type=Path)
     parser.add_argument("--output", type=Path, help="分析輸出資料夾")
     parser.add_argument("--no-plots", action="store_true", help="略過星座圖 PNG")
+    parser.add_argument(
+        "--no-open-plots",
+        action="store_true",
+        help="產生圖片但不要呼叫桌面圖片檢視器（自動化／SSH headless 測試用）",
+    )
+    parser.add_argument(
+        "--allow-anomalies",
+        action="store_true",
+        help="偵測到資料不完整或指標不合理時仍以 exit code 0 結束",
+    )
+    parser.add_argument(
+        "--minimum-match-ratio",
+        type=float,
+        default=0.80,
+        help="TX/RX 都存在時允許的最低配對比例（預設 0.80）",
+    )
     parser.add_argument(
         "--max-constellation-points", type=int, default=200_000,
         help="每個 receiver role 最多繪製的點數（預設 200000）",
@@ -148,6 +166,62 @@ def _match_by_air_frame_seq(tx_frames: list[Any], rx_frames: list[Any]) -> list[
     return matches
 
 
+def _packet_sequences(frame: Any, field: str) -> set[int]:
+    packets = frame.metadata.get(field, [])
+    if not isinstance(packets, list):
+        return set()
+    result: set[int] = set()
+    for packet in packets:
+        if not isinstance(packet, dict):
+            continue
+        value = packet.get("packet_sequence")
+        if isinstance(value, int):
+            result.add(value & 0xFFFF)
+    return result
+
+
+def _match_by_packet_sequence(
+    tx_frames: list[Any], rx_frames: list[Any]
+) -> list[tuple[Any, Any]]:
+    """Match captures by decoded protocol packet sequence, not folder order."""
+
+    tx_by_sequence: dict[int, list[Any]] = defaultdict(list)
+    rx_by_sequence: dict[int, list[Any]] = defaultdict(list)
+    for frame in tx_frames:
+        for sequence in _packet_sequences(frame, "tx_packets"):
+            tx_by_sequence[sequence].append(frame)
+    for frame in rx_frames:
+        for sequence in _packet_sequences(frame, "rx_packets"):
+            rx_by_sequence[sequence].append(frame)
+
+    pair_scores: dict[tuple[Path, Path], tuple[int, Any, Any]] = {}
+    for sequence in sorted(set(tx_by_sequence) & set(rx_by_sequence)):
+        for transmitted in tx_by_sequence[sequence]:
+            for received in rx_by_sequence[sequence]:
+                key = (transmitted.path, received.path)
+                previous = pair_scores.get(key)
+                pair_scores[key] = (
+                    1 if previous is None else previous[0] + 1,
+                    transmitted,
+                    received,
+                )
+
+    # Greedy maximum-overlap assignment. A capture can appear only once; this
+    # also handles a frame containing more than one packet without duplicates.
+    assigned_tx: set[Path] = set()
+    assigned_rx: set[Path] = set()
+    matches: list[tuple[Any, Any]] = []
+    for _, transmitted, received in sorted(
+        pair_scores.values(), key=lambda item: (-item[0], str(item[1].path), str(item[2].path))
+    ):
+        if transmitted.path in assigned_tx or received.path in assigned_rx:
+            continue
+        assigned_tx.add(transmitted.path)
+        assigned_rx.add(received.path)
+        matches.append((transmitted, received))
+    return matches
+
+
 def _timestamp_alignment_allowed(
     tx_frames: list[Any], rx_frames: list[Any], backend_by_frame: dict[Path, str]
 ) -> bool:
@@ -177,7 +251,7 @@ def _match_by_radio_time(
     if not tx or not rx:
         return [], None
     minimum_overlap = 1 if min(len(tx), len(rx)) == 1 else max(2, min(len(tx), len(rx)) // 2)
-    candidates: list[tuple[float, int, float, float, list[tuple[Any, Any]]]] = []
+    candidates: list[tuple[int, float, float, float, list[tuple[Any, Any]]]] = []
     for shift in range(-(len(tx) - 1), len(rx)):
         pairs = [
             (tx[index], rx[index + shift])
@@ -196,12 +270,17 @@ def _match_by_radio_time(
         )
         median_offset = float(np.median(offsets))
         maximum_jitter = float(np.max(np.abs(offsets - median_offset)))
+        # Preserve as much of the recording as possible first. Choosing the
+        # smallest absolute offset first can incorrectly discard leading or
+        # trailing frames when BS and UE start at different wall-clock times.
         candidates.append(
-            (abs(median_offset), -len(pairs), maximum_jitter, median_offset, pairs)
+            (-len(pairs), maximum_jitter, abs(median_offset), median_offset, pairs)
         )
     if not candidates:
         return [], None
-    _, _, maximum_jitter, median_offset, pairs = min(candidates, key=lambda item: item[:3])
+    _, maximum_jitter, _, median_offset, pairs = min(
+        candidates, key=lambda item: item[:3]
+    )
     first = pairs[0][0].metadata.get("ofdm", {})
     try:
         frame_duration_ns = (
@@ -227,8 +306,14 @@ def _match_by_radio_time(
                 "rx_cadence_ns": rx_cadence,
             }
     jitter_limit_ns = max(1_000.0, frame_duration_ns * 0.01, cadence_ns * 0.001)
+    # Without a decoded-packet anchor, an arbitrarily large constant shift is
+    # ambiguous: every shift of a periodic frame stream looks equally valid.
+    # Limit this fallback to a short physical/pipeline delay. Long process
+    # startup gaps do not alter a simulator's shared radio timestamps.
     offset_limit_ns = max(frame_duration_ns * 10.0, cadence_ns, 1_000_000.0)
-    if maximum_jitter > jitter_limit_ns or abs(median_offset) > offset_limit_ns:
+    if maximum_jitter > jitter_limit_ns or (
+        abs(median_offset) > offset_limit_ns
+    ):
         return [], {
             "accepted": False,
             "median_offset_ns": median_offset,
@@ -242,6 +327,76 @@ def _match_by_radio_time(
         "maximum_jitter_ns": maximum_jitter,
         "jitter_limit_ns": jitter_limit_ns,
         "offset_limit_ns": offset_limit_ns,
+    }
+
+
+def _match_by_anchored_radio_time(
+    tx_frames: list[Any],
+    rx_frames: list[Any],
+    anchor_pairs: list[tuple[Any, Any]],
+) -> tuple[list[tuple[Any, Any]], dict[str, Any] | None]:
+    """Extend packet matches using their measured TX→RX radio-time offset."""
+
+    offsets = [
+        int(rx.identity["radio_time_ns"]) - int(tx.identity["radio_time_ns"])
+        for tx, rx in anchor_pairs
+        if isinstance(tx.identity.get("radio_time_ns"), int)
+        and isinstance(rx.identity.get("radio_time_ns"), int)
+    ]
+    if not offsets:
+        return [], None
+    median_offset = float(np.median(np.asarray(offsets, dtype=np.float64)))
+    anchor_jitter = float(
+        np.max(np.abs(np.asarray(offsets, dtype=np.float64) - median_offset))
+    )
+    first = anchor_pairs[0][0].metadata.get("ofdm", {})
+    try:
+        frame_duration_ns = (
+            (int(first["fft_size"]) + int(first["cp_length"]))
+            * int(first["num_symbols"])
+            / float(first["sample_rate_hz"])
+            * 1.0e9
+        )
+    except (KeyError, TypeError, ValueError, ZeroDivisionError):
+        frame_duration_ns = 0.0
+    tolerance_ns = max(1_000.0, frame_duration_ns * 0.01)
+    if anchor_jitter > tolerance_ns:
+        return [], {
+            "accepted": False,
+            "reason": "packet-sequence anchor radio-time offset is not stable",
+            "median_offset_ns": median_offset,
+            "maximum_jitter_ns": anchor_jitter,
+            "jitter_limit_ns": tolerance_ns,
+        }
+
+    available_rx = {
+        frame.path: frame
+        for frame in rx_frames
+        if isinstance(frame.identity.get("radio_time_ns"), int)
+    }
+    matches: list[tuple[Any, Any]] = []
+    for transmitted in sorted(
+        tx_frames,
+        key=lambda frame: int(frame.identity.get("radio_time_ns", 0)),
+    ):
+        tx_time = transmitted.identity.get("radio_time_ns")
+        if not isinstance(tx_time, int) or not available_rx:
+            continue
+        expected = float(tx_time) + median_offset
+        received = min(
+            available_rx.values(),
+            key=lambda frame: abs(float(frame.identity["radio_time_ns"]) - expected),
+        )
+        error = abs(float(received.identity["radio_time_ns"]) - expected)
+        if error <= tolerance_ns:
+            matches.append((transmitted, received))
+            del available_rx[received.path]
+    return matches, {
+        "accepted": True,
+        "source": "packet_sequence_anchor",
+        "median_offset_ns": median_offset,
+        "maximum_jitter_ns": anchor_jitter,
+        "jitter_limit_ns": tolerance_ns,
     }
 
 
@@ -298,21 +453,96 @@ def _coded_bits_from_llr(tx_frame: Any, rx_frame: Any) -> tuple[np.ndarray, np.n
     return np.concatenate(references), np.concatenate(received)
 
 
+def _packet_payload_pairs(
+    tx_frame: Any, rx_frame: Any
+) -> list[tuple[int, bytes, bytes]]:
+    """Return decoded payload slices joined by protocol packet sequence."""
+
+    tx_payload = tx_frame.load_bytes("tx_payload", required=False)
+    rx_payload = rx_frame.load_bytes("decoded_payload", required=False)
+    if tx_payload is None or rx_payload is None:
+        return []
+
+    def ranges(frame: Any, field: str, payload_size: int) -> dict[int, tuple[int, int]]:
+        result: dict[int, tuple[int, int]] = {}
+        packets = frame.metadata.get(field, [])
+        if not isinstance(packets, list):
+            return result
+        for packet in packets:
+            if not isinstance(packet, dict):
+                continue
+            try:
+                sequence = int(packet["packet_sequence"]) & 0xFFFF
+                offset = int(packet["payload_offset"])
+                size = int(packet["payload_size"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            if offset >= 0 and size >= 0 and offset + size <= payload_size:
+                result.setdefault(sequence, (offset, size))
+        return result
+
+    tx_ranges = ranges(tx_frame, "tx_packets", len(tx_payload))
+    rx_ranges = ranges(rx_frame, "rx_packets", len(rx_payload))
+    pairs: list[tuple[int, bytes, bytes]] = []
+    for sequence in sorted(set(tx_ranges) & set(rx_ranges)):
+        tx_offset, tx_size = tx_ranges[sequence]
+        rx_offset, rx_size = rx_ranges[sequence]
+        pairs.append(
+            (
+                sequence,
+                tx_payload[tx_offset : tx_offset + tx_size],
+                rx_payload[rx_offset : rx_offset + rx_size],
+            )
+        )
+    return pairs
+
+
 def _aggregate_link_metrics(
     direction: str,
     tx_frames: list[Any],
     rx_frames: list[Any],
     backend_by_frame: dict[Path, str],
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    matches = _match_by_air_frame_seq(tx_frames, rx_frames)
-    matching_key = "air_frame_seq" if matches else None
+    # A decoded protocol sequence is strongest. Validated radio time is next:
+    # BS/UE local air_frame_seq counters may overlap numerically after starting
+    # at different times while still describing different physical frames.
+    matches = _match_by_packet_sequence(tx_frames, rx_frames)
+    pair_methods: dict[tuple[Path, Path], str] = {
+        (tx.path, rx.path): "packet_sequence" for tx, rx in matches
+    }
+    matching_keys: list[str] = ["packet_sequence"] if matches else []
     timestamp_alignment = None
     time_aligned_frames = 0
-    if not matches:
-        time_pairs, timestamp_alignment = _match_by_radio_time(
-            tx_frames, rx_frames, backend_by_frame
-        )
+    assigned_tx = {tx.path for tx, _ in matches}
+    assigned_rx = {rx.path for _, rx in matches}
+    remaining_tx = [frame for frame in tx_frames if frame.path not in assigned_tx]
+    remaining_rx = [frame for frame in rx_frames if frame.path not in assigned_rx]
+    if remaining_tx and remaining_rx:
+        if matches:
+            time_pairs, timestamp_alignment = _match_by_anchored_radio_time(
+                remaining_tx, remaining_rx, matches
+            )
+        else:
+            time_pairs, timestamp_alignment = _match_by_radio_time(
+                remaining_tx, remaining_rx, backend_by_frame
+            )
         time_aligned_frames = len(time_pairs)
+        if time_pairs and bool(timestamp_alignment and timestamp_alignment.get("accepted")):
+            matches.extend(time_pairs)
+            matching_keys.append("radio_time_ns_constant_offset")
+            for tx, rx in time_pairs:
+                pair_methods[(tx.path, rx.path)] = "radio_time_ns_constant_offset"
+            assigned_tx.update(tx.path for tx, _ in time_pairs)
+            assigned_rx.update(rx.path for _, rx in time_pairs)
+    remaining_tx = [frame for frame in tx_frames if frame.path not in assigned_tx]
+    remaining_rx = [frame for frame in rx_frames if frame.path not in assigned_rx]
+    air_pairs = _match_by_air_frame_seq(remaining_tx, remaining_rx)
+    if air_pairs:
+        matches.extend(air_pairs)
+        matching_keys.append("air_frame_seq")
+        for tx, rx in air_pairs:
+            pair_methods[(tx.path, rx.path)] = "air_frame_seq"
+    matching_key = "+".join(matching_keys) if matching_keys else None
     rows: list[dict[str, Any]] = []
     evm_error_energy = 0.0
     evm_reference_energy = 0.0
@@ -322,11 +552,11 @@ def _aggregate_link_metrics(
     information_bit_errors = information_bit_count = 0
     packet_errors = packet_count = 0
     metric_errors: list[str] = []
-    strong_packet_identity = bool(matches)
-
     for tx, rx in matches:
+        pair_method = pair_methods.get((tx.path, rx.path), matching_key)
         row: dict[str, Any] = {
             "direction": direction,
+            "matching_key": pair_method,
             "air_frame_seq": tx.identity.get("air_frame_seq"),
             "tx_frame": str(tx.path),
             "rx_frame": str(rx.path),
@@ -351,15 +581,15 @@ def _aggregate_link_metrics(
         except Exception as exc:
             row["symbol_metric_error"] = str(exc)
 
-        tx_coded = _load_bit_bytes(tx, "tx_coded_bits") if strong_packet_identity else None
-        rx_hard = _load_bit_bytes(rx, "rx_hard_bits") if strong_packet_identity else None
+        tx_coded = _load_bit_bytes(tx, "tx_coded_bits")
+        rx_hard = _load_bit_bytes(rx, "rx_hard_bits")
         coded_source = "rx_hard_bits"
-        if strong_packet_identity and tx_coded is not None and rx_hard is None:
+        if tx_coded is not None and rx_hard is None:
             aligned = _coded_bits_from_llr(tx, rx)
             if aligned is not None:
                 tx_coded, rx_hard = aligned
                 coded_source = "hard decisions derived from payload-resource LLR"
-        if strong_packet_identity and tx_coded is not None and rx_hard is not None:
+        if tx_coded is not None and rx_hard is not None:
             count = min(tx_coded.size, rx_hard.size)
             if count:
                 errors = int(np.count_nonzero(tx_coded[:count] != rx_hard[:count]))
@@ -385,12 +615,20 @@ def _aggregate_link_metrics(
                     }
                 )
 
-        tx_payload = tx.load_bytes("tx_payload", required=False) if strong_packet_identity else None
-        decoded = rx.load_bytes("decoded_payload", required=False) if strong_packet_identity else None
-        if tx_payload is not None and decoded is not None:
+        packet_payloads = _packet_payload_pairs(tx, rx)
+        if not packet_payloads and pair_method != "packet_sequence":
+            tx_payload = tx.load_bytes("tx_payload", required=False)
+            decoded = rx.load_bytes("decoded_payload", required=False)
+            if tx_payload is not None and decoded is not None:
+                packet_payloads = [(-1, tx_payload, decoded)]
+        row_packet_errors = 0
+        row_information_errors = 0
+        row_information_bits = 0
+        for sequence, tx_payload, decoded in packet_payloads:
             packet_count += 1
             different = tx_payload != decoded
             packet_errors += int(different)
+            row_packet_errors += int(different)
             tx_payload_bits = np.unpackbits(np.frombuffer(tx_payload, dtype=np.uint8), bitorder="big")
             decoded_bits = np.unpackbits(np.frombuffer(decoded, dtype=np.uint8), bitorder="big")
             count = min(tx_payload_bits.size, decoded_bits.size)
@@ -399,22 +637,33 @@ def _aggregate_link_metrics(
             denominator = max(int(tx_payload_bits.size), int(decoded_bits.size))
             information_bit_errors += errors
             information_bit_count += denominator
+            row_information_errors += errors
+            row_information_bits += denominator
+        if packet_payloads:
             row.update(
                 {
-                    "packet_error": bool(different),
-                    "information_bits": denominator,
-                    "information_bit_errors": errors,
-                    "information_ber": None if denominator == 0 else errors / denominator,
+                    "packets": len(packet_payloads),
+                    "packet_errors": row_packet_errors,
+                    "per": row_packet_errors / len(packet_payloads),
+                    "information_bits": row_information_bits,
+                    "information_bit_errors": row_information_errors,
+                    "information_ber": (
+                        None if row_information_bits == 0
+                        else row_information_errors / row_information_bits
+                    ),
                 }
             )
         rows.append(row)
 
     if not matches:
         metric_errors.append(
-            "TX/RX 沒有共同 air_frame_seq。radio_time_ns 固定偏移只用於時間軸診斷，"
-            "不足以證明 packet/bit identity；未以資料夾順序猜測，因此 ground-truth "
-            "BER/BLER/PER/SER/EVM 不可用。請使用 receiver_diagnostics 的明確標示 "
-            "decision-directed EVM 作為無真值品質指標。"
+            "TX/RX 沒有共同 packet_sequence、可信 radio_time_ns 對齊或 air_frame_seq；"
+            "未以資料夾順序猜測，因此 ground-truth BER/BLER/PER/SER/EVM 不可用。"
+        )
+    elif packet_count == 0:
+        metric_errors.append(
+            "幀已可靠配對，但 RX Dataset 沒有 decoded_payload/rx_packets；"
+            "SER、coded BER 與 EVM 可計算，資訊 BER/PER 不可用。"
         )
     result: dict[str, Any] = {
         "tx_frames": len(tx_frames),
@@ -551,6 +800,8 @@ def _plot_constellations(
     output: Path,
     frames_by_role: dict[str, list[Any]],
     maximum_points: int,
+    *,
+    open_plots: bool,
 ) -> list[str]:
     import matplotlib
     matplotlib.use("Agg")
@@ -558,37 +809,63 @@ def _plot_constellations(
 
     created: list[str] = []
     for role in (schema.ROLE_UE_DOWNLINK_RX, schema.ROLE_BS_UPLINK_RX):
-        chunks: list[np.ndarray] = []
-        remaining = maximum_points
-        for frame in frames_by_role.get(role, []):
-            values = frame.load_npy("rx_equalized_grid", mmap_mode=None, required=False)
-            if values is None:
+        tx_role = (
+            schema.ROLE_BS_DOWNLINK_TX
+            if role == schema.ROLE_UE_DOWNLINK_RX
+            else schema.ROLE_UE_UPLINK_TX
+        )
+        resource_maps = [
+            np.asarray(value)
+            for frame in frames_by_role.get(tx_role, [])
+            if (value := frame.load_npy("tx_resource_type", mmap_mode=None, required=False))
+            is not None
+        ]
+        resource_map = resource_maps[0] if resource_maps else None
+
+        for payload_only in (False, True):
+            chunks: list[np.ndarray] = []
+            remaining = maximum_points
+            for frame in frames_by_role.get(role, []):
+                values = frame.load_npy("rx_equalized_grid", mmap_mode=None, required=False)
+                if values is None:
+                    continue
+                grid = np.asarray(values)
+                finite = np.isfinite(grid.real) & np.isfinite(grid.imag)
+                if payload_only:
+                    if resource_map is None or resource_map.shape != grid.shape:
+                        continue
+                    finite &= resource_map == schema.RESOURCE_TYPE_PAYLOAD
+                    # Exclude unused/zero-filled payload RE from the plot.
+                    finite &= np.abs(grid) > 1.0e-8
+                flat = grid[finite]
+                if flat.size > remaining:
+                    stride = max(1, math.ceil(flat.size / max(1, remaining)))
+                    flat = flat[::stride][:remaining]
+                chunks.append(flat)
+                remaining -= flat.size
+                if remaining <= 0:
+                    break
+            if not chunks:
+                if payload_only:
+                    live_message(f"{role} 缺少可套用的 TX resource map，無法輸出 payload-only 星座圖", level="ERROR")
                 continue
-            flat = np.asarray(values).reshape(-1)
-            flat = flat[np.isfinite(flat.real) & np.isfinite(flat.imag)]
-            if flat.size > remaining:
-                stride = max(1, math.ceil(flat.size / max(1, remaining)))
-                flat = flat[::stride][:remaining]
-            chunks.append(flat)
-            remaining -= flat.size
-            if remaining <= 0:
-                break
-        if not chunks:
-            continue
-        points = np.concatenate(chunks)
-        fig, ax = plt.subplots(figsize=(7, 7), constrained_layout=True)
-        ax.scatter(points.real, points.imag, s=2, alpha=0.25, rasterized=True)
-        ax.axhline(0.0, color="0.7", linewidth=0.7)
-        ax.axvline(0.0, color="0.7", linewidth=0.7)
-        ax.set_aspect("equal", adjustable="datalim")
-        ax.set_xlabel("In-phase")
-        ax.set_ylabel("Quadrature")
-        ax.set_title(f"{role}: recorded post-equalizer grid ({points.size} RE)")
-        ax.grid(True, alpha=0.2)
-        path = output / f"constellation_{role}.png"
-        fig.savefig(path, dpi=160)
-        plt.close(fig)
-        created.append(str(path))
+            points = np.concatenate(chunks)
+            fig, ax = plt.subplots(figsize=(7, 7), constrained_layout=True)
+            ax.scatter(points.real, points.imag, s=2, alpha=0.25, rasterized=True)
+            ax.axhline(0.0, color="0.7", linewidth=0.7)
+            ax.axvline(0.0, color="0.7", linewidth=0.7)
+            ax.set_aspect("equal", adjustable="datalim")
+            ax.set_xlabel("In-phase")
+            ax.set_ylabel("Quadrature")
+            label = "payload-only" if payload_only else "all recorded RE"
+            ax.set_title(f"{role}: post-equalizer {label} ({points.size} RE)")
+            ax.grid(True, alpha=0.2)
+            suffix = "payload_only" if payload_only else "all_re"
+            path = output / f"constellation_{role}_{suffix}.png"
+            fig.savefig(path, dpi=160)
+            plt.close(fig)
+            created.append(str(path))
+            open_plot(path, enabled=open_plots)
     return created
 
 
@@ -600,23 +877,152 @@ def _write_csv(path: Path, rows: list[dict[str, Any]]) -> None:
         writer.writerows(rows)
 
 
-def analyze(selected: Path, output: Path, *, plots: bool, max_points: int) -> dict[str, Any]:
+def _communication_anomalies(
+    datasets: list[dict[str, Any]],
+    links: dict[str, Any],
+    receiver_report: dict[str, Any],
+    *,
+    minimum_match_ratio: float,
+) -> list[dict[str, str]]:
+    anomalies: list[dict[str, str]] = []
+
+    def add(code: str, message: str, severity: str = "error") -> None:
+        anomalies.append({"severity": severity, "code": code, "message": message})
+        live_message(message, level="ERROR" if severity == "error" else "WARNING")
+
+    for dataset in datasets:
+        dataset_id = str(dataset.get("dataset_id"))
+        if dataset.get("status") != "complete":
+            add("dataset_not_complete", f"{dataset_id} status={dataset.get('status')!r}，不是 complete")
+        for issue in dataset.get("validation_issues", []):
+            if issue.get("severity") == "error":
+                add("dataset_validation_error", f"{dataset_id} 驗證錯誤：{issue.get('message')}")
+        stats = dataset.get("recorder_stats")
+        if not isinstance(stats, dict):
+            add("missing_recorder_stats", f"{dataset_id} 缺少 recorder_stats.json")
+            continue
+        for field in ("frames_dropped_queue_full", "writer_failures", "events_dropped_queue_full"):
+            value = int(stats.get(field, 0) or 0)
+            if value:
+                add("recorder_drop_or_failure", f"{dataset_id} {field}={value}，本次資料不可視為無損紀錄")
+
+    ratio_floor = min(1.0, max(0.0, float(minimum_match_ratio)))
+    for direction, metrics in links.items():
+        tx_frames = int(metrics.get("tx_frames", 0))
+        rx_frames = int(metrics.get("rx_frames", 0))
+        matched = int(metrics.get("matched_frames", 0))
+        if tx_frames == 0 or rx_frames == 0:
+            add("missing_link_role", f"{direction} 缺少 TX 或 RX 紀錄：TX={tx_frames}, RX={rx_frames}")
+            continue
+        denominator = min(tx_frames, rx_frames)
+        ratio = matched / denominator if denominator else 0.0
+        if matched == 0:
+            add("matched_zero", f"{direction} matched=0；停止使用此報告，請檢查 packet/radio-time identity")
+        elif ratio < ratio_floor:
+            add(
+                "low_match_ratio",
+                f"{direction} 配對比例 {ratio:.1%} 低於門檻 {ratio_floor:.1%} "
+                f"({matched}/{denominator})",
+            )
+        for field in ("ser", "coded_ber", "bler", "information_ber", "per"):
+            value = metrics.get(field)
+            if value is not None and (not math.isfinite(float(value)) or not 0.0 <= float(value) <= 1.0):
+                add("invalid_rate", f"{direction} {field}={value!r} 不在 [0, 1]")
+        evm_db = metrics.get("evm_db")
+        if evm_db is not None and not math.isfinite(float(evm_db)):
+            add("invalid_evm", f"{direction} EVM(dB)={evm_db!r} 不是有限值")
+
+    for role, metrics in receiver_report.items():
+        if metrics.get("llr_all_finite") is False:
+            add("nonfinite_llr", f"{role} LLR 含 NaN/Inf")
+        failed = int(metrics.get("replay_failed_frames", 0) or 0)
+        if failed:
+            add("iq_replay_failed", f"{role} 有 {failed} 個 IQ Replay frame 不一致")
+    return anomalies
+
+
+def _node_communication_reports(
+    frames: dict[str, list[Any]],
+    links: dict[str, Any],
+    receiver_report: dict[str, Any],
+    plots: list[str],
+) -> dict[str, dict[str, Any]]:
+    return {
+        "bs": {
+            "analysis": "OpenISAC BS communication performance",
+            "roles": {
+                schema.ROLE_BS_DOWNLINK_TX: len(frames.get(schema.ROLE_BS_DOWNLINK_TX, [])),
+                schema.ROLE_BS_UPLINK_RX: len(frames.get(schema.ROLE_BS_UPLINK_RX, [])),
+            },
+            "downlink": links["downlink"],
+            "uplink": links["uplink"],
+            "receiver": receiver_report.get(schema.ROLE_BS_UPLINK_RX),
+            "plots": [path for path in plots if schema.ROLE_BS_UPLINK_RX in path],
+        },
+        "ue": {
+            "analysis": "OpenISAC UE communication performance",
+            "roles": {
+                schema.ROLE_UE_DOWNLINK_RX: len(frames.get(schema.ROLE_UE_DOWNLINK_RX, [])),
+                schema.ROLE_UE_UPLINK_TX: len(frames.get(schema.ROLE_UE_UPLINK_TX, [])),
+            },
+            "downlink": links["downlink"],
+            "uplink": links["uplink"],
+            "receiver": receiver_report.get(schema.ROLE_UE_DOWNLINK_RX),
+            "plots": [path for path in plots if schema.ROLE_UE_DOWNLINK_RX in path],
+        },
+    }
+
+
+def analyze(
+    selected: Path,
+    output: Path,
+    *,
+    plots: bool,
+    max_points: int,
+    open_plots: bool = False,
+    minimum_match_ratio: float = 0.80,
+) -> dict[str, Any]:
+    live_message(f"載入通訊 Dataset：{selected}", level="PROGRESS")
     datasets, _ = _load(selected)
     output.mkdir(parents=True, exist_ok=True)
     frames, backend_by_frame = _frames_by_role(datasets)
+    for role, role_frames in sorted(frames.items()):
+        live_message(f"{role}: {len(role_frames)} frames", level="INFO")
     link_reports: dict[str, Any] = {}
     metric_rows: list[dict[str, Any]] = []
     for direction, tx_role, rx_role in LINKS:
+        live_message(f"計算 {direction} 配對與 ground-truth 指標", level="PROGRESS")
         link_reports[direction], current_rows = _aggregate_link_metrics(
             direction, frames.get(tx_role, []), frames.get(rx_role, []), backend_by_frame
         )
         metric_rows.extend(current_rows)
+        current = link_reports[direction]
+        live_message(
+            f"{direction}: matched={current['matched_frames']} key={current['matching_key']} "
+            f"SER={current['ser']} coded_BER={current['coded_ber']} EVM(dB)={current['evm_db']}",
+            level="INFO",
+        )
     receiver_report, replay_rows = _receiver_diagnostics(frames)
-    plots_created = [] if not plots else _plot_constellations(output, frames, max_points)
+    plots_created = [] if not plots else _plot_constellations(
+        output, frames, max_points, open_plots=open_plots
+    )
+    anomalies = _communication_anomalies(
+        datasets,
+        link_reports,
+        receiver_report,
+        minimum_match_ratio=minimum_match_ratio,
+    )
+    node_reports = _node_communication_reports(
+        frames, link_reports, receiver_report, plots_created
+    )
 
     public_datasets = [{key: value for key, value in item.items() if key != "loader"} for item in datasets]
     report = {
         "analysis": "OpenISAC communication recording",
+        "measurement_paths": {
+            "downlink": "DL: BS → UE",
+            "uplink": "UL: UE → BS",
+        },
         "selected_path": str(selected),
         "output_dir": str(output),
         "datasets": public_datasets,
@@ -625,22 +1031,32 @@ def analyze(selected: Path, output: Path, *, plots: bool, max_points: int) -> di
         "receiver_diagnostics": receiver_report,
         "replay_frames": replay_rows,
         "plots": plots_created,
+        "node_reports": {
+            "bs": str(output / "bs_communication_report.json"),
+            "ue": str(output / "ue_communication_report.json"),
+        },
+        "anomalies": anomalies,
+        "health_ok": not any(item["severity"] == "error" for item in anomalies),
         "metric_policy": {
             "ground_truth_matching": (
-                "shared air_frame_seq only; constant-offset radio_time_ns is timeline "
-                "diagnostics only, even for sim or a shared external/gpsdo time source"
+                "decoded packet_sequence, otherwise validated constant-offset radio_time_ns, "
+                "otherwise shared air_frame_seq; folder order is never used"
             ),
             "no_order_guessing": True,
             "unavailable_value": None,
         },
     }
     write_json(output / "communication_report.json", report)
+    write_json(output / "bs_communication_report.json", node_reports["bs"])
+    write_json(output / "ue_communication_report.json", node_reports["ue"])
     _write_csv(output / "communication_frame_metrics.csv", metric_rows)
     _write_csv(
         output / "communication_receiver_metrics.csv",
         [{"role": role, **metrics} for role, metrics in receiver_report.items()],
     )
     write_json(output / "communication_replay.json", replay_rows)
+    live_message(f"BS 通訊報告：{output / 'bs_communication_report.json'}", level="OK")
+    live_message(f"UE 通訊報告：{output / 'ue_communication_report.json'}", level="OK")
     return report
 
 
@@ -662,17 +1078,43 @@ def main(argv: list[str] | None = None) -> int:
             output,
             plots=not args.no_plots,
             max_points=max(1, args.max_constellation_points),
+            open_plots=not args.no_open_plots,
+            minimum_match_ratio=args.minimum_match_ratio,
         )
     except Exception as exc:
-        print(f"通訊分析失敗：{exc}", file=sys.stderr)
+        live_message(f"通訊分析失敗：{exc}", level="ERROR")
         return 1
-    print(f"通訊分析完成：{output}")
+    live_message(f"通訊分析完成：{output}", level="OK")
+    print("Communication", flush=True)
+    print("├── DL: BS → UE", flush=True)
+    print("└── UL: UE → BS", flush=True)
+    print("BS 端通訊效能", flush=True)
+    bs = report["links"]
+    print(
+        f"  downlink TX={bs['downlink']['tx_frames']} matched={bs['downlink']['matched_frames']} "
+        f"EVM(dB)={bs['downlink']['evm_db']}",
+        flush=True,
+    )
+    print(
+        f"  uplink RX={bs['uplink']['rx_frames']} matched={bs['uplink']['matched_frames']} "
+        f"EVM(dB)={bs['uplink']['evm_db']}",
+        flush=True,
+    )
+    print("UE 端通訊效能", flush=True)
     for direction, metrics in report["links"].items():
         print(
             f"  {direction}: TX={metrics['tx_frames']} RX={metrics['rx_frames']} "
-            f"matched={metrics['matched_frames']} BER={metrics['information_ber']} "
-            f"SER={metrics['ser']} EVM(dB)={metrics['evm_db']}"
+            f"matched={metrics['matched_frames']} key={metrics['matching_key']} "
+            f"coded_BER={metrics['coded_ber']} BER={metrics['information_ber']} "
+            f"SER={metrics['ser']} EVM(dB)={metrics['evm_db']}",
+            flush=True,
         )
+    if not report["health_ok"] and not args.allow_anomalies:
+        live_message(
+            f"偵測到 {len(report['anomalies'])} 項異常；報告已保留，exit code=2。",
+            level="ERROR",
+        )
+        return 2
     return 0
 
 

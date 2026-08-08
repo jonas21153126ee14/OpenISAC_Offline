@@ -69,12 +69,19 @@ def main() -> int:
         )
         assert communication_report["role_frame_counts"]["bs_downlink_tx"] == 1
         assert communication_report["role_frame_counts"]["ue_downlink_rx"] == 1
-        assert sensing_report["processed_batches"] == 1
+        assert communication_report["links"]["downlink"]["matched_frames"] == 1
+        assert communication_report["links"]["uplink"]["matched_frames"] == 1
+        assert communication_report["links"]["downlink"]["matching_key"] == "packet_sequence"
+        assert communication_report["links"]["uplink"]["matching_key"] == "packet_sequence"
+        assert communication_report["health_ok"] is True
+        assert sensing_report["processed_batches"] == 2
         assert sensing_report["failed_batches"] == 0
+        assert sensing_report["health_ok"] is True
+        assert (sensing_output / "bs_sensing_report.json").is_file()
+        assert (sensing_output / "ue_sensing_report.json").is_file()
         assert (sensing_output / "sensing_frame_metrics.csv").is_file()
     return 0
 
 
 if __name__ == "__main__":
     raise SystemExit(main())
-

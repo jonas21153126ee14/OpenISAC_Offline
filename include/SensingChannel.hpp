@@ -180,10 +180,12 @@ private:
         std::atomic<uint64_t> pairing_generation{1};
         std::atomic<bool> compute_reset_requested{false};
         std::atomic<RxState> rx_state{RxState::ALIGNMENT};
+        std::atomic<bool> startup_epoch_synchronized{false};
+        std::atomic<uint64_t> tx_accept_from_frame_seq{0};
         std::atomic<int32_t> target_alignment{0};
         std::atomic<int32_t> discard_samples{0};
         uint64_t rx_frame_seq_base = 0;
-        uint64_t next_rx_frame_seq = 0;
+        std::atomic<uint64_t> next_rx_frame_seq{0};
         std::thread rx_thread;
 
         RxIoContext(const Config& cfg, const SensingRxChannelConfig& c, uint32_t logical_id);
@@ -249,6 +251,7 @@ private:
         AlignedVector micro_doppler_trace;
         AlignedFloatVector rd_magnitude_db;
         std::vector<uint8_t> metadata_bytes;
+        std::unique_ptr<openisac::offline::CaptureRecord> pending_offline_capture;
         std::chrono::steady_clock::time_point next_hb_time;
         double pending_batch_gather_us = 0.0;
         double prof_gather_total_us = 0.0;
@@ -313,6 +316,14 @@ private:
         size_t symbol_count,
         uint64_t first_symbol_index,
         const std::vector<int>& selected_subcarrier_indices);
+    void _capture_post_mti_batch(
+        const AlignedVector& channel_buffer,
+        size_t range_stride,
+        size_t symbol_count);
+    void _finish_runtime_rd_capture(
+        const std::complex<float>* rd_data,
+        size_t rows,
+        size_t cols);
     void _populate_sensing_record_common(
         openisac::offline::CaptureRecord& record) const;
     void _prepare_backend_processing_state(

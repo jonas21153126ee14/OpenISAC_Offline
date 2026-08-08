@@ -783,6 +783,7 @@ private:
         const bool has_payload = !data_pool.empty();
         if (capture_tx_enabled && has_payload) {
             _offline_recorder->notify_payload_activity(
+                openisac::offline::PayloadDirection::Uplink,
                 "UE uplink TX received its first payload");
         }
         if (capture_tx_enabled) {

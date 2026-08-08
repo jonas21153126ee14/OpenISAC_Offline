@@ -409,17 +409,21 @@ int main(int argc, char** argv) {
     long max_delay = 0;
     // Build a target table. `with_steering` adds per-antenna steering vectors (monostatic);
     // the bistatic comm channel is a single antenna and needs none.
-    auto build_target_table = [&](const std::vector<SimTarget>& list, bool with_steering) {
+    auto build_target_table = [&](
+        const std::vector<SimTarget>& list,
+        bool with_steering,
+        bool round_trip_propagation) {
         std::vector<Target> out;
         out.reserve(list.size());
         for (size_t t = 0; t < list.size(); ++t) {
             const SimTarget& s = list[t];
             Target tg;
             tg.gain = cf(static_cast<float>(db_to_linear_amplitude(s.gain_db)), 0.0f);
-            const double tau = 2.0 * s.range_m / kSpeedOfLight;
+            const double propagation_factor = round_trip_propagation ? 2.0 : 1.0;
+            const double tau = propagation_factor * s.range_m / kSpeedOfLight;
             tg.delay_samples = std::lround(tau * fs) + sim.timing_offset_samples;
             if (tg.delay_samples < 0) tg.delay_samples = 0;
-            const double fd = 2.0 * s.velocity_mps / lambda;
+            const double fd = propagation_factor * s.velocity_mps / lambda;
             const double dphi = kTwoPi * fd / fs;
             tg.doppler_step = cf(static_cast<float>(std::cos(dphi)), static_cast<float>(std::sin(dphi)));
             if (with_steering) {
@@ -440,8 +444,9 @@ int main(int argc, char** argv) {
         return out;
     };
 
-    std::vector<Target> targets = build_target_table(sim.targets, true);            // monostatic
-    std::vector<Target> bistatic_targets = build_target_table(bistatic_src, false); // downlink bistatic / comm
+    std::vector<Target> targets = build_target_table(sim.targets, true, true); // monostatic round trip
+    std::vector<Target> bistatic_targets =
+        build_target_table(bistatic_src, false, false); // one-way equivalent bistatic path
 
     // --- Build comm multipath taps (default: single unit tap) ---
     std::vector<Tap> taps;
@@ -471,7 +476,7 @@ int main(int argc, char** argv) {
     long ul_max_delay = 0;
     if (enable_uplink) {
         ul_taps = taps;
-        uplink_bistatic_targets = build_target_table(bistatic_src, false);
+        uplink_bistatic_targets = build_target_table(bistatic_src, false, false);
         for (const auto& tap : ul_taps) ul_max_delay = std::max(ul_max_delay, tap.delay_samples);
         for (const auto& tg : uplink_bistatic_targets) ul_max_delay = std::max(ul_max_delay, tg.delay_samples);
     }

@@ -1,0 +1,242 @@
+#!/usr/bin/env python3
+"""Validate a BS/UE recording pair and estimate required disk capacity."""
+
+from __future__ import annotations
+
+import argparse
+import shutil
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+@dataclass(frozen=True)
+class CapacityEstimate:
+    bs_communication_bytes: int
+    bs_sensing_bytes: int
+    ue_communication_bytes: int
+    ue_sensing_bytes: int
+    metadata_bytes: int
+
+    @property
+    def total_bytes(self) -> int:
+        return (
+            self.bs_communication_bytes
+            + self.bs_sensing_bytes
+            + self.ue_communication_bytes
+            + self.ue_sensing_bytes
+            + self.metadata_bytes
+        )
+
+
+def _mapping(value: Any, name: str) -> dict[str, Any]:
+    if not isinstance(value, dict):
+        raise ValueError(f"{name} 必須是 YAML mapping")
+    return value
+
+
+def _positive_int(section: dict[str, Any], key: str, *, allow_zero: bool = False) -> int:
+    value = section.get(key)
+    if not isinstance(value, int) or isinstance(value, bool):
+        raise ValueError(f"{key} 必須是整數")
+    if value < 0 or (value == 0 and not allow_zero):
+        qualifier = "非負" if allow_zero else "正"
+        raise ValueError(f"{key} 必須是{qualifier}整數")
+    return value
+
+
+def load_yaml(path: Path) -> dict[str, Any]:
+    try:
+        import yaml
+    except ImportError as exc:
+        raise RuntimeError(
+            "缺少 PyYAML；請先依 Start Guide 安裝專案 Python 相依套件"
+        ) from exc
+    value = yaml.safe_load(path.read_text(encoding="utf-8"))
+    return _mapping(value, str(path))
+
+
+def estimate_capacity(
+    bs: dict[str, Any], ue: dict[str, Any], *, assume_max_frames: int | None = None
+) -> CapacityEstimate:
+    """Return a deliberately conservative full-profile disk estimate.
+
+    It counts both communication directions on both nodes, every configured BS
+    sensing channel, UE bistatic sensing, runtime RD, and 64 KiB of transaction
+    metadata per committed frame.
+    """
+
+    bs_ofdm = _mapping(bs.get("ofdm_frame"), "BS.ofdm_frame")
+    ue_ofdm = _mapping(ue.get("ofdm_frame"), "UE.ofdm_frame")
+    fft_size = _positive_int(bs_ofdm, "fft_size")
+    cp_length = _positive_int(bs_ofdm, "cp_length", allow_zero=True)
+    symbols = _positive_int(bs_ofdm, "num_symbols")
+    if (
+        _positive_int(ue_ofdm, "fft_size") != fft_size
+        or _positive_int(ue_ofdm, "cp_length", allow_zero=True) != cp_length
+        or _positive_int(ue_ofdm, "num_symbols") != symbols
+    ):
+        raise ValueError("BS 與 UE 的 fft_size/cp_length/num_symbols 必須一致")
+
+    bs_rec = _mapping(bs.get("offline_recorder"), "BS.offline_recorder")
+    ue_rec = _mapping(ue.get("offline_recorder"), "UE.offline_recorder")
+    limits: list[int] = []
+    for label, recorder in (("BS", bs_rec), ("UE", ue_rec)):
+        maximum = _positive_int(recorder, "max_frames", allow_zero=True)
+        if maximum == 0:
+            if assume_max_frames is None or assume_max_frames <= 0:
+                raise ValueError(
+                    f"{label}.offline_recorder.max_frames=0 無法估算上限；"
+                    "請設定有限值或使用 --assume-max-frames"
+                )
+            maximum = assume_max_frames
+        limits.append(maximum)
+
+    bs_max, ue_max = limits
+    grid_re = fft_size * symbols
+    frame_samples = (fft_size + cp_length) * symbols
+    # Full TX: raw IQ, frequency grid, resource map, truth bits/symbols/payload.
+    tx_bytes = frame_samples * 8 + grid_re * 14
+    # Full RX: raw IQ, pre/post-EQ grids, channel anchors, LLR, decoded payload.
+    rx_bytes = frame_samples * 8 + grid_re * 35
+
+    bs_sensing = _mapping(bs.get("sensing"), "BS.sensing")
+    ue_sensing = _mapping(ue.get("sensing"), "UE.sensing")
+    range_fft = _positive_int(bs_sensing, "range_fft_size")
+    doppler_fft = _positive_int(bs_sensing, "doppler_fft_size")
+    if (
+        _positive_int(ue_sensing, "range_fft_size") != range_fft
+        or _positive_int(ue_sensing, "doppler_fft_size") != doppler_fft
+    ):
+        raise ValueError("BS 與 UE 的 range_fft_size/doppler_fft_size 必須一致")
+    sensing_batch_bytes = (
+        2 * symbols * range_fft + doppler_fft * range_fft
+    ) * 8  # pre-MTI + post-MTI + runtime RD complex64
+    bs_sensing_pair_bytes = frame_samples * 8 + grid_re * 8
+    ue_sensing_pair_bytes = grid_re * 16
+    bs_channels = _positive_int(bs_sensing, "rx_channel_count", allow_zero=True)
+    ue_bistatic_enabled = bool(ue_sensing.get("bi_enabled", False))
+
+    committed_frames = bs_max * (2 + bs_channels) + ue_max * (2 + int(ue_bistatic_enabled))
+    return CapacityEstimate(
+        bs_communication_bytes=bs_max * (tx_bytes + rx_bytes),
+        bs_sensing_bytes=bs_max * bs_channels * (
+            bs_sensing_pair_bytes + sensing_batch_bytes
+        ),
+        ue_communication_bytes=ue_max * (tx_bytes + rx_bytes),
+        ue_sensing_bytes=ue_max * int(ue_bistatic_enabled) * (
+            ue_sensing_pair_bytes + sensing_batch_bytes
+        ),
+        metadata_bytes=committed_frames * 65536,
+    )
+
+
+def _human_size(value: int | float) -> str:
+    size = float(value)
+    for suffix in ("B", "KiB", "MiB", "GiB", "TiB"):
+        if size < 1024.0 or suffix == "TiB":
+            return f"{size:.2f} {suffix}"
+        size /= 1024.0
+    raise AssertionError("unreachable")
+
+
+def _resolve_output(config: dict[str, Any], launch_dir: Path) -> tuple[Path, Path]:
+    recorder = _mapping(config.get("offline_recorder"), "offline_recorder")
+    output_value = recorder.get("output_dir")
+    dataset_id = recorder.get("dataset_id")
+    if not isinstance(output_value, str) or not output_value:
+        raise ValueError("offline_recorder.output_dir 必須是非空字串")
+    if not isinstance(dataset_id, str) or not dataset_id:
+        raise ValueError("offline_recorder.dataset_id 必須是非空字串")
+    output = Path(output_value).expanduser()
+    if not output.is_absolute():
+        output = launch_dir / output
+    output = output.resolve()
+    return output, output / dataset_id
+
+
+def _existing_parent(path: Path) -> Path:
+    current = path
+    while not current.exists() and current.parent != current:
+        current = current.parent
+    if not current.exists():
+        raise FileNotFoundError(f"找不到可檢查容量的上層路徑：{path}")
+    return current
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="錄製前設定與磁碟容量檢查")
+    parser.add_argument("bs_config", nargs="?", type=Path, default=Path("BS.yaml"))
+    parser.add_argument("ue_config", nargs="?", type=Path, default=Path("UE.yaml"))
+    parser.add_argument(
+        "--launch-dir", type=Path, default=Path.cwd(),
+        help="BS/UE 實際啟動資料夾；相對 output_dir 會以此為基準",
+    )
+    parser.add_argument("--safety-factor", type=float, default=1.30)
+    parser.add_argument("--reserve-gib", type=float, default=2.0)
+    parser.add_argument("--assume-max-frames", type=int)
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
+    try:
+        if args.safety_factor < 1.0 or args.reserve_gib < 0.0:
+            raise ValueError("safety-factor 必須 >= 1，reserve-gib 必須 >= 0")
+        bs = load_yaml(args.bs_config.resolve())
+        ue = load_yaml(args.ue_config.resolve())
+        estimate = estimate_capacity(
+            bs, ue, assume_max_frames=args.assume_max_frames
+        )
+        launch_dir = args.launch_dir.resolve()
+        bs_output, bs_dataset = _resolve_output(bs, launch_dir)
+        ue_output, ue_dataset = _resolve_output(ue, launch_dir)
+
+        bs_session = _mapping(bs.get("simulation"), "BS.simulation").get("session")
+        ue_session = _mapping(ue.get("simulation"), "UE.simulation").get("session")
+        errors: list[str] = []
+        if bs_session != ue_session:
+            errors.append(f"simulation.session 不一致：BS={bs_session!r}, UE={ue_session!r}")
+        if bs_dataset == ue_dataset:
+            errors.append("BS 與 UE 的 dataset_id 不可相同")
+        for dataset in (bs_dataset, ue_dataset):
+            if dataset.exists():
+                errors.append(f"資料集路徑已存在，錄製器不會覆寫：{dataset}")
+
+        # Both ready-to-run profiles should land under one experiment parent.
+        if bs_output != ue_output:
+            errors.append(
+                f"BS/UE output_dir 不一致：{bs_output} != {ue_output}"
+            )
+
+        free = shutil.disk_usage(_existing_parent(bs_output)).free
+        required = int(estimate.total_bytes * args.safety_factor)
+        reserve = int(args.reserve_gib * (1024 ** 3))
+        print("錄製前檢查", flush=True)
+        print(f"  BS 通訊估計：{_human_size(estimate.bs_communication_bytes)}", flush=True)
+        print(f"  BS 單基地感測估計：{_human_size(estimate.bs_sensing_bytes)}", flush=True)
+        print(f"  UE 通訊估計：{_human_size(estimate.ue_communication_bytes)}", flush=True)
+        print(f"  UE 雙基地感測估計：{_human_size(estimate.ue_sensing_bytes)}", flush=True)
+        print(f"  Metadata 估計：{_human_size(estimate.metadata_bytes)}", flush=True)
+        print(f"  加安全係數後：{_human_size(required)}", flush=True)
+        print(f"  磁碟可用：{_human_size(free)}", flush=True)
+        if free - reserve < required:
+            errors.append(
+                "磁碟容量不足：扣除保留空間後，無法容納安全係數後的估計量"
+            )
+        if errors:
+            for message in errors:
+                print(f"[錯誤] {message}", file=sys.stderr, flush=True)
+            print("錄製前檢查失敗；請先修正以上問題。", file=sys.stderr, flush=True)
+            return 2
+        print(f"  BS Dataset：{bs_dataset}", flush=True)
+        print(f"  UE Dataset：{ue_dataset}", flush=True)
+        print("錄製前檢查成功，可以啟動 ChannelSimulator、BS、UE。", flush=True)
+        return 0
+    except Exception as exc:
+        print(f"[錯誤] 錄製前檢查無法完成：{exc}", file=sys.stderr, flush=True)
+        return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

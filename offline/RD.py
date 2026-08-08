@@ -263,6 +263,8 @@ def range_doppler_from_channel(
         np.arange(range_size, dtype=np.float64)
         * SPEED_OF_LIGHT_MPS
         / config.sample_rate_hz
+        * config.fft_size
+        / range_size
         * propagation_factor
     )
     velocity_axis = (

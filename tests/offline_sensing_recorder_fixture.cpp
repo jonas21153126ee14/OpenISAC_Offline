@@ -40,6 +40,17 @@ void fill_common(CaptureRecord& record, std::uint64_t local_index) {
     record.sensing.doppler_fft_size = 2;
 }
 
+void fill_runtime_rd(CaptureRecord& record) {
+    // Reference produced by the same OpenISAC MTI + symmetric Hamming +
+    // unnormalised range-IFFT/Doppler-FFT pipeline used by Offline RD replay.
+    record.artifacts.rd_complex = {
+        {0.420878798F, 0.097746491F}, {-0.260511160F, 0.081143379F},
+        {0.052486122F, 0.0F}, {-0.181164011F, -0.160490528F},
+        {0.067853726F, -0.097746491F}, {0.004070336F, 0.059151590F},
+        {0.008461745F, 0.0F}, {-0.075276822F, 0.020195555F},
+    };
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -62,7 +73,7 @@ int main(int argc, char** argv) {
         config.node_id = "bs0";
         config.profile = CaptureProfile::SensingPaired;
         config.queue_capacity_frames = 4;
-        config.max_frames = 1;
+        config.max_frames = 2;
         config.yaml_snapshots = {bs_yaml, ue_yaml};
 
         RecorderSessionInfo info;
@@ -115,8 +126,44 @@ int main(int argc, char** argv) {
             {1.0F, 0.0F}, {2.0F, 0.0F}, {3.0F, 0.0F}, {4.0F, 0.0F},
             {1.0F, 1.0F}, {2.0F, 1.0F}, {3.0F, 1.0F}, {4.0F, 1.0F},
         };
+        batch.artifacts.sensing_channel_post_mti = {
+            {0.75753534F, 0.0F}, {1.5150707F, 0.0F},
+            {2.2726064F, 0.0F}, {3.0301414F, 0.0F},
+            {0.54718876F, 0.75753534F}, {1.0943775F, 0.75753534F},
+            {1.6415670F, 0.75753534F}, {2.1887550F, 0.75753534F},
+        };
+        fill_runtime_rd(batch);
         if (!manager.submit(std::move(batch))) {
             throw std::runtime_error("sensing batch fixture submission failed");
+        }
+
+        const auto bistatic_index = manager.reserve_sensing_batch(1);
+        CaptureRecord bistatic;
+        fill_common(bistatic, bistatic_index.value());
+        bistatic.role = CaptureRole::UeBistatic;
+        bistatic.logical_channel_id.reset();
+        bistatic.kind = CaptureKind::SensingBatch;
+        bistatic.sensing.mode = "bistatic";
+        bistatic.sensing.range_reference_bin = 1;
+        bistatic.sensing.range_reference = "los_tracking_excess_path";
+        bistatic.sensing.symbol_count = 2;
+        bistatic.sensing.symbol_stride = 3;
+        bistatic.sensing.selected_symbol_indices = {18, 21};
+        bistatic.sensing.selected_subcarrier_indices = {-2, -1, 0, 1};
+        bistatic.sensing.mti_enabled = true;
+        bistatic.artifacts.sensing_channel_pre_mti = {
+            {1.0F, 0.0F}, {2.0F, 0.0F}, {3.0F, 0.0F}, {4.0F, 0.0F},
+            {1.0F, 1.0F}, {2.0F, 1.0F}, {3.0F, 1.0F}, {4.0F, 1.0F},
+        };
+        bistatic.artifacts.sensing_channel_post_mti = {
+            {0.75753534F, 0.0F}, {1.5150707F, 0.0F},
+            {2.2726064F, 0.0F}, {3.0301414F, 0.0F},
+            {0.54718876F, 0.75753534F}, {1.0943775F, 0.75753534F},
+            {1.6415670F, 0.75753534F}, {2.1887550F, 0.75753534F},
+        };
+        fill_runtime_rd(bistatic);
+        if (!manager.submit(std::move(bistatic))) {
+            throw std::runtime_error("bistatic sensing fixture submission failed");
         }
 
         manager.stop();

@@ -94,7 +94,7 @@ sensing:
   range_fft_size: 1024  # Range FFT size
   doppler_fft_size: 100  # Doppler FFT size
   output_mode: dense  # dense or compact_mask
-  backend_processing_enabled: false  # true lets backend publish RD/CFAR/MD metadata sidecars
+  backend_processing_enabled: true  # Compute runtime RD so recorder can preserve rd_complex for exact replay comparison
   symbol_stride: 20  # Default STRD applied at startup before runtime commands
 
 # ===== Measurement mode =====
@@ -146,7 +146,8 @@ logging:
   default_level: warn  # off|error|warn|info|debug — global default; Error always prints when force_error=true
   timestamps: false  # Prefix each line with local HH:MM:SS.uuuuuu
   force_error: true  # Always emit Error (unrecoverable failures only)
-  modules: {}  # Optional overrides, e.g. demod.ldpc: debug, cuda.demod: warn, ul_rx: warn
+  modules:
+    sync: info  # Emit the explicit receiver-state-NORMAL readiness gate used before starting traffic
 
 runtime:
   default_out_ip: 127.0.0.1  # Default destination IP for UDP payload and VOFA+ debug outputs

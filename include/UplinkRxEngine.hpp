@@ -61,6 +61,7 @@ private:
         uint64_t frame_index = 0;
         uint64_t generation = 0;
         double noise_var = 0.0;
+        std::unique_ptr<openisac::offline::CaptureRecord> offline_capture;
     };
 
     // int16 (Q16) variant used when _link_cfg.ldpc.fixed_point is set.
@@ -69,6 +70,7 @@ private:
         uint64_t frame_index = 0;
         uint64_t generation = 0;
         double noise_var = 0.0;
+        std::unique_ptr<openisac::offline::CaptureRecord> offline_capture;
     };
 
     static LDPCCodec::LDPCConfig _ldpc_cfg(const Config& c) {
@@ -823,7 +825,9 @@ public:
                 }
                 backoff.reset();
                 if (frame->generation == _stream_generation.load(std::memory_order_acquire)) {
-                    _decode_llr_stream(frame->llr, _deint_scratch_i16, _payload_llr_scratch_i16);
+                    _decode_llr_stream(
+                        frame->llr, _deint_scratch_i16, _payload_llr_scratch_i16,
+                        frame->offline_capture.get());
                 } else {
                     LOG_RT_WARN_HZ_M(UlRx, 5)
                         << "[UL-RX] dropping stale fixed-point LLR frame"
@@ -831,6 +835,7 @@ public:
                         << ", current_generation="
                         << _stream_generation.load(std::memory_order_relaxed);
                 }
+                _submit_uplink_capture(frame->offline_capture);
                 _llr_queue_i16.consumer_pop();
             }
         } else {
@@ -842,7 +847,9 @@ public:
                 }
                 backoff.reset();
                 if (frame->generation == _stream_generation.load(std::memory_order_acquire)) {
-                    _decode_llr_stream(frame->llr, _deint_scratch, _payload_llr_scratch);
+                    _decode_llr_stream(
+                        frame->llr, _deint_scratch, _payload_llr_scratch,
+                        frame->offline_capture.get());
                 } else {
                     LOG_RT_WARN_HZ_M(UlRx, 5)
                         << "[UL-RX] dropping stale floating-point LLR frame"
@@ -850,6 +857,7 @@ public:
                         << ", current_generation="
                         << _stream_generation.load(std::memory_order_relaxed);
                 }
+                _submit_uplink_capture(frame->offline_capture);
                 _llr_queue.consumer_pop();
             }
         }
@@ -1061,8 +1069,10 @@ public:
                 llr_backoff.pause();
             }
             if (llr_frame == nullptr) {
+                _submit_uplink_capture(offline_capture);
                 return;
             }
+            llr_frame->offline_capture.reset();
             llr_frame->frame_index = frame_index;
             llr_frame->generation = generation;
             llr_frame->noise_var = noise_var;
@@ -1085,6 +1095,7 @@ public:
                 offline_capture->artifacts.llr_i16.assign(
                     llr_frame->llr.begin(), llr_frame->llr.end());
             }
+            llr_frame->offline_capture = std::move(offline_capture);
             _llr_queue_i16.producer_commit();
         } else if (_layout.payload_re_count > 0) {
             UplinkLlrFrame* llr_frame = nullptr;
@@ -1095,8 +1106,10 @@ public:
                 llr_backoff.pause();
             }
             if (llr_frame == nullptr) {
+                _submit_uplink_capture(offline_capture);
                 return;
             }
+            llr_frame->offline_capture.reset();
             llr_frame->frame_index = frame_index;
             llr_frame->generation = generation;
             llr_frame->noise_var = noise_var;
@@ -1119,6 +1132,7 @@ public:
                 offline_capture->artifacts.llr.assign(
                     llr_frame->llr.begin(), llr_frame->llr.end());
             }
+            llr_frame->offline_capture = std::move(offline_capture);
             _llr_queue.producer_commit();
         }
 
@@ -1146,12 +1160,24 @@ public:
         for (size_t k = 0; k < _cfg.ofdm.fft_size; ++k) dst[k] = src[k] * s;
     }
 
+    void _submit_uplink_capture(
+        std::unique_ptr<openisac::offline::CaptureRecord>& capture) {
+        if (!capture) {
+            return;
+        }
+        capture->identity.host_time_ns =
+            openisac::offline::recorder_host_time_ns();
+        _offline_recorder->submit(std::move(*capture));
+        capture.reset();
+    }
+
     // Parse LdpcPacketFraming packets out of the frame LLR stream and decode.
     // Templated on the LLR sample type so the float and int16 (Q16) paths share
     // one body; decode_frame() is overload-resolved by the payload vector type.
     template <typename LlrVec, typename ScratchVec>
     void _decode_llr_stream(const LlrVec& frame_llr, ScratchVec& deint_scratch,
-                            LlrVec& payload_scratch) {
+                            LlrVec& payload_scratch,
+                            openisac::offline::CaptureRecord* offline_capture) {
         const size_t bits_per_block = _ldpc.get_N();
         const size_t bytes_per_block = (_ldpc.get_K() + 7) / 8;
         if (bits_per_block != LdpcPacketFraming::kLdpcCodeBitsPerBlock ||
@@ -1204,8 +1230,21 @@ public:
             }
             if (decoded.size() >= hdr.payload_len) {
                 const auto* payload_ptr = reinterpret_cast<const uint8_t*>(decoded.data());
+                if (offline_capture != nullptr) {
+                    auto& artifacts = offline_capture->artifacts;
+                    openisac::offline::RxPacketDecodeResult packet;
+                    packet.packet_sequence = hdr.seq;
+                    packet.flags = hdr.flags;
+                    packet.payload_offset = artifacts.decoded_payload.size();
+                    packet.payload_size = hdr.payload_len;
+                    artifacts.decoded_payload.insert(
+                        artifacts.decoded_payload.end(),
+                        payload_ptr, payload_ptr + hdr.payload_len);
+                    artifacts.rx_packets.push_back(packet);
+                }
                 if (_offline_recorder != nullptr) {
                     _offline_recorder->notify_payload_activity(
+                        openisac::offline::PayloadDirection::Uplink,
                         "BS uplink RX decoded its first payload");
                 }
                 // ARQ intercept: if callback set and returns true, skip UDP output

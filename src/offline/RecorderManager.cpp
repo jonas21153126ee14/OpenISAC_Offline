@@ -436,9 +436,10 @@ void RecorderManager::start() {
                 session_root_.string());
         }
         created_utc_ = utc_now();
-        armed_.store(
-            config_.start_trigger == StartTrigger::Immediate,
-            std::memory_order_release);
+        const bool immediate = config_.start_trigger == StartTrigger::Immediate;
+        armed_.store(immediate, std::memory_order_release);
+        downlink_armed_.store(immediate, std::memory_order_release);
+        uplink_armed_.store(immediate, std::memory_order_release);
         write_session_start();
         stop_requested_.store(false, std::memory_order_release);
         writer_failed_.store(false, std::memory_order_release);
@@ -488,14 +489,43 @@ bool RecorderManager::armed() const noexcept {
 }
 
 void RecorderManager::notify_payload_activity(const char* detail) noexcept {
+    notify_payload_activity(PayloadDirection::Any, detail);
+}
+
+void RecorderManager::notify_payload_activity(
+    PayloadDirection direction,
+    const char* detail) noexcept
+{
     if (!accepting() || config_.start_trigger != StartTrigger::FirstPayload) return;
-    bool expected = false;
-    if (!armed_.compare_exchange_strong(
-            expected, true, std::memory_order_acq_rel, std::memory_order_relaxed)) {
+    std::atomic<bool>* direction_flag = nullptr;
+    const char* direction_name = "communication";
+    if (direction == PayloadDirection::Downlink) {
+        direction_flag = &downlink_armed_;
+        direction_name = "downlink";
+    } else if (direction == PayloadDirection::Uplink) {
+        direction_flag = &uplink_armed_;
+        direction_name = "uplink";
+    }
+    bool newly_armed = false;
+    if (direction_flag == nullptr) {
+        // Do not combine these exchanges directly with ||: short-circuiting
+        // would leave the uplink disarmed whenever downlink was newly armed.
+        const bool downlink_new =
+            !downlink_armed_.exchange(true, std::memory_order_acq_rel);
+        const bool uplink_new =
+            !uplink_armed_.exchange(true, std::memory_order_acq_rel);
+        newly_armed = downlink_new || uplink_new;
+    } else {
+        bool expected = false;
+        newly_armed = direction_flag->compare_exchange_strong(
+            expected, true, std::memory_order_acq_rel, std::memory_order_relaxed);
+    }
+    armed_.store(true, std::memory_order_release);
+    if (!newly_armed) {
         return;
     }
     RecorderEvent event;
-    event.event = "recording_armed";
+    event.event = std::string("recording_armed_") + direction_name;
     event.detail = detail == nullptr ? "first communication payload" : detail;
     event.host_time_ns = recorder_host_time_ns();
     emit_event(std::move(event));
@@ -506,7 +536,7 @@ std::optional<std::uint64_t> RecorderManager::reserve(
 {
     if (!accepting()) return std::nullopt;
     frames_considered_.fetch_add(1, std::memory_order_relaxed);
-    if (!armed()) {
+    if (!downlink_armed_.load(std::memory_order_acquire)) {
         frames_rejected_filter_.fetch_add(1, std::memory_order_relaxed);
         return std::nullopt;
     }
@@ -570,7 +600,7 @@ std::optional<std::uint64_t> RecorderManager::reserve_uplink(
 {
     if (!accepting()) return std::nullopt;
     frames_considered_.fetch_add(1, std::memory_order_relaxed);
-    if (!armed()) {
+    if (!uplink_armed_.load(std::memory_order_acquire)) {
         frames_rejected_filter_.fetch_add(1, std::memory_order_relaxed);
         return std::nullopt;
     }
@@ -1086,6 +1116,16 @@ void RecorderManager::write_record(CaptureRecord& record) {
             "tx_payload",
             one_dimensional("tx_payload.bin", "|u1", record.artifacts.tx_payload.size()));
     }
+    if (!record.artifacts.decoded_payload.empty()) {
+        BinaryWriter::write_bytes(
+            partial_dir / "decoded_payload.bin",
+            record.artifacts.decoded_payload.data(),
+            record.artifacts.decoded_payload.size());
+        add_artifact(
+            "decoded_payload",
+            one_dimensional(
+                "decoded_payload.bin", "|u1", record.artifacts.decoded_payload.size()));
+    }
     if (!record.artifacts.tx_information_bits.empty()) {
         BinaryWriter::write_bits_u8(
             partial_dir / "tx_bits.bin",
@@ -1220,6 +1260,50 @@ void RecorderManager::write_record(CaptureRecord& record) {
         add_artifact("sensing_channel_pre_mti", json.str());
     }
 
+    if (!record.artifacts.sensing_channel_post_mti.empty()) {
+        const std::size_t rows = record.sensing.symbol_count;
+        const std::size_t cols = record.sensing.range_fft_size;
+        if (rows == 0 || cols == 0 ||
+            record.artifacts.sensing_channel_post_mti.size() != rows * cols) {
+            throw std::invalid_argument(
+                "sensing post-MTI channel size does not match sensing dimensions");
+        }
+        NpyWriter::write_complex64(
+            partial_dir / "sensing_channel_post_mti.npy",
+            record.artifacts.sensing_channel_post_mti.data(),
+            record.artifacts.sensing_channel_post_mti.size(),
+            {rows, cols});
+        std::ostringstream json;
+        json << "{\"path\": \"sensing_channel_post_mti.npy\", "
+             << "\"dtype\": \"<c8\", \"shape\": [" << rows << ", " << cols
+             << "], \"axes\": [\"slow_time\", \"subcarrier_or_zero_pad\"], "
+             << "\"stage\": \"post_channel_estimate_post_calibration_post_mti\", "
+             << "\"fft_index_order\": \"shifted\"}";
+        add_artifact("sensing_channel_post_mti", json.str());
+    }
+
+    if (!record.artifacts.rd_complex.empty()) {
+        const std::size_t rows = record.sensing.doppler_fft_size;
+        const std::size_t cols = record.sensing.range_fft_size;
+        if (rows == 0 || cols == 0 ||
+            record.artifacts.rd_complex.size() != rows * cols) {
+            throw std::invalid_argument(
+                "runtime RD size does not match sensing Doppler/range dimensions");
+        }
+        NpyWriter::write_complex64(
+            partial_dir / "rd_complex.npy",
+            record.artifacts.rd_complex.data(),
+            record.artifacts.rd_complex.size(),
+            {rows, cols});
+        std::ostringstream json;
+        json << "{\"path\": \"rd_complex.npy\", \"dtype\": \"<c8\", \"shape\": ["
+             << rows << ", " << cols
+             << "], \"axes\": [\"doppler_bin\", \"range_bin\"], "
+             << "\"stage\": \"runtime_post_mti_post_window_range_ifft_doppler_fft\", "
+             << "\"doppler_order\": \"native\"}";
+        add_artifact("rd_complex", json.str());
+    }
+
     const std::filesystem::path frame_config_dir = partial_dir / "config";
     std::filesystem::create_directory(frame_config_dir);
     auto snapshot_entry = [&](const char* name) {
@@ -1351,6 +1435,16 @@ void RecorderManager::write_record(CaptureRecord& record) {
                  << ", \"qpsk_count\": " << packet.qpsk_count << "}";
     }
     metadata << "],\n";
+    metadata << "  \"rx_packets\": [";
+    for (std::size_t i = 0; i < record.artifacts.rx_packets.size(); ++i) {
+        const auto& packet = record.artifacts.rx_packets[i];
+        if (i != 0) metadata << ", ";
+        metadata << "{\"packet_sequence\": " << packet.packet_sequence
+                 << ", \"flags\": " << static_cast<unsigned int>(packet.flags)
+                 << ", \"payload_offset\": " << packet.payload_offset
+                 << ", \"payload_size\": " << packet.payload_size << "}";
+    }
+    metadata << "],\n";
     if (record.kind == CaptureKind::SensingBatch ||
         record.kind == CaptureKind::PairedRadioFrame) {
         metadata << "  \"sensing\": {\n"
@@ -1365,6 +1459,10 @@ void RecorderManager::write_record(CaptureRecord& record) {
                  << "    \"doppler_window\": " << json_quote(record.sensing.doppler_window) << ",\n"
                  << "    \"fft_shift_convention\": "
                  << json_quote(record.sensing.fft_shift_convention) << ",\n"
+                 << "    \"range_reference_bin\": "
+                 << record.sensing.range_reference_bin << ",\n"
+                 << "    \"range_reference\": "
+                 << json_quote(record.sensing.range_reference) << ",\n"
                  << "    \"mti_enabled\": "
                  << (record.sensing.mti_enabled ? "true" : "false") << ",\n"
                  << "    \"selected_symbol_indices\": [";

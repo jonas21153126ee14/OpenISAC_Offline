@@ -510,6 +510,24 @@ class DatasetLoader:
                 raise DatasetFormatError(
                     f"{metadata_path} sensing role requires sensing metadata"
                 )
+            reference_bin = sensing.get("range_reference_bin")
+            range_fft_size = sensing.get("range_fft_size")
+            if reference_bin is not None and (
+                not isinstance(reference_bin, int)
+                or reference_bin < 0
+                or not isinstance(range_fft_size, int)
+                or reference_bin >= range_fft_size
+            ):
+                raise DatasetFormatError(
+                    f"{metadata_path} sensing.range_reference_bin must be within range_fft_size"
+                )
+            range_reference = sensing.get("range_reference")
+            if range_reference is not None and (
+                not isinstance(range_reference, str) or not range_reference
+            ):
+                raise DatasetFormatError(
+                    f"{metadata_path} sensing.range_reference must be a non-empty string"
+                )
         if role in {schema.ROLE_UE_UPLINK_TX, schema.ROLE_BS_UPLINK_RX}:
             duplex_period = metadata.get("duplex_period")
             if not isinstance(duplex_period, dict):
@@ -573,6 +591,50 @@ class DatasetLoader:
                     f"{metadata_path} provenance.rx_grid_stage must be 'post_fft_pre_equalizer' when rx_symbol_grid exists"
                 )
 
+        rx_packets = metadata.get("rx_packets")
+        if rx_packets is not None:
+            if not isinstance(rx_packets, list):
+                raise DatasetFormatError(f"{metadata_path} rx_packets must be an array")
+            artifacts = metadata.get("artifacts", {})
+            decoded_info = artifacts.get("decoded_payload") if isinstance(artifacts, dict) else None
+            decoded_size = None
+            if isinstance(decoded_info, dict):
+                shape = decoded_info.get("shape")
+                if isinstance(shape, list) and len(shape) == 1 and isinstance(shape[0], int):
+                    decoded_size = shape[0]
+            if rx_packets and decoded_size is None:
+                raise DatasetFormatError(
+                    f"{metadata_path} non-empty rx_packets requires decoded_payload artifact"
+                )
+            for packet_index, packet in enumerate(rx_packets):
+                if not isinstance(packet, dict):
+                    raise DatasetFormatError(
+                        f"{metadata_path} rx_packets[{packet_index}] must be an object"
+                    )
+                sequence = packet.get("packet_sequence")
+                flags = packet.get("flags")
+                offset = packet.get("payload_offset")
+                size = packet.get("payload_size")
+                if not isinstance(sequence, int) or not 0 <= sequence <= 0xFFFF:
+                    raise DatasetFormatError(
+                        f"{metadata_path} rx_packets[{packet_index}].packet_sequence must be uint16"
+                    )
+                if not isinstance(flags, int) or not 0 <= flags <= 0xFF:
+                    raise DatasetFormatError(
+                        f"{metadata_path} rx_packets[{packet_index}].flags must be uint8"
+                    )
+                if (
+                    not isinstance(offset, int)
+                    or not isinstance(size, int)
+                    or offset < 0
+                    or size < 0
+                    or decoded_size is None
+                    or offset + size > decoded_size
+                ):
+                    raise DatasetFormatError(
+                        f"{metadata_path} rx_packets[{packet_index}] payload range is invalid"
+                    )
+
     def _validate_artifacts(self, frame_dir: Path, metadata: Dict[str, Any]) -> None:
         artifacts = metadata.get("artifacts")
         if artifacts is None:
@@ -632,11 +694,14 @@ class DatasetLoader:
                     subcarrier_axis = axes.index("subcarrier")
                     if arr.shape[subcarrier_axis] != fft_size:
                         raise ArtifactValidationError("Artifact 'channel_est' subcarrier axis size must equal fft_size")
-                if artifact_name == "sensing_channel_pre_mti":
+                if artifact_name in {
+                    "sensing_channel_pre_mti",
+                    "sensing_channel_post_mti",
+                }:
                     sensing = metadata.get("sensing")
                     if not isinstance(sensing, dict):
                         raise ArtifactValidationError(
-                            "Artifact 'sensing_channel_pre_mti' requires sensing metadata"
+                            f"Artifact '{artifact_name}' requires sensing metadata"
                         )
                     symbol_count = sensing.get("symbol_count")
                     range_fft_size = sensing.get("range_fft_size")
@@ -651,14 +716,14 @@ class DatasetLoader:
                         )
                     if tuple(arr.shape) != (symbol_count, range_fft_size):
                         raise ArtifactValidationError(
-                            "Artifact 'sensing_channel_pre_mti' shape must match "
+                            f"Artifact '{artifact_name}' shape must match "
                             "(sensing.symbol_count, sensing.range_fft_size)"
                         )
                     if axes is not None and tuple(axes) != tuple(
                         schema.SENSING_CHANNEL_AXIS_ORDER
                     ):
                         raise ArtifactValidationError(
-                            "Artifact 'sensing_channel_pre_mti' axes mismatch"
+                            f"Artifact '{artifact_name}' axes mismatch"
                         )
                     selected_symbols = sensing.get("selected_symbol_indices")
                     selected_subcarriers = sensing.get(
@@ -698,6 +763,26 @@ class DatasetLoader:
                             raise ArtifactValidationError(
                                 "Applied sensing calibration requires a SHA-256 digest"
                             )
+                if artifact_name == "rd_complex":
+                    sensing = metadata.get("sensing")
+                    if not isinstance(sensing, dict):
+                        raise ArtifactValidationError(
+                            "Artifact 'rd_complex' requires sensing metadata"
+                        )
+                    expected = (
+                        sensing.get("doppler_fft_size"),
+                        sensing.get("range_fft_size"),
+                    )
+                    if tuple(arr.shape) != expected:
+                        raise ArtifactValidationError(
+                            "Artifact 'rd_complex' shape must match "
+                            "(sensing.doppler_fft_size, sensing.range_fft_size)"
+                        )
+                    if axes is not None and tuple(axes) != ("doppler_bin", "range_bin"):
+                        raise ArtifactValidationError(
+                            "Artifact 'rd_complex' axes must be "
+                            "('doppler_bin', 'range_bin')"
+                        )
             else:
                 if artifact_name in _BIT_ARTIFACT_KEYS:
                     with artifact_path.open("rb") as bit_file:

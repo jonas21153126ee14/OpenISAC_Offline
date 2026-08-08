@@ -605,13 +605,18 @@ public:
         bool have_tx = false;
 
         while (true) {
-            const uint64_t current_generation =
+            uint64_t current_generation =
                 generation_ref.load(std::memory_order_acquire);
             if (!have_rx) {
                 if (!_pop_next_rx(rx_item)) {
                     return false;
                 }
                 have_rx = true;
+                // _pop_next_rx may block across a generation change. Reload
+                // before classifying the item, otherwise a new-generation RX
+                // frame can be incorrectly discarded against a stale snapshot.
+                current_generation =
+                    generation_ref.load(std::memory_order_acquire);
             }
             if (rx_item.generation != current_generation) {
                 _log_stale_rx(rx_item.frame_seq, rx_item.generation, current_generation);
@@ -626,6 +631,8 @@ public:
                     return false;
                 }
                 have_tx = true;
+                current_generation =
+                    generation_ref.load(std::memory_order_acquire);
             }
             if (tx_item.generation != current_generation) {
                 _log_stale_tx(tx_item.frame_seq, tx_item.generation, current_generation);
@@ -1104,6 +1111,8 @@ void SensingChannel::start(const radio::TimeSpec& start_time) {
     _rx_io.stream_start_time = start_time;
     _rx_io.rx_frame_seq_base = 0;
     _rx_io.next_rx_frame_seq = 0;
+    _rx_io.startup_epoch_synchronized.store(false, std::memory_order_release);
+    _rx_io.tx_accept_from_frame_seq.store(0, std::memory_order_release);
     _rx_io.restart_requested.store(false, std::memory_order_relaxed);
     _rx_io.pairing_generation.store(1, std::memory_order_release);
     _rx_io.compute_reset_requested.store(false, std::memory_order_relaxed);
@@ -1162,6 +1171,12 @@ void SensingChannel::_populate_sensing_record_common(
     record.rf.time_source = _cfg.clock_time.time_source;
     record.rf.duplex_mode = duplex_mode_to_string(_cfg.uplink.duplex.mode);
     record.sensing.mode = sensing_role_label(_role);
+    record.sensing.range_reference_bin = _role == SensingRole::Bistatic
+        ? static_cast<std::size_t>(std::max(0, _cfg.sync_tracking.desired_peak_pos))
+        : 0U;
+    record.sensing.range_reference = _role == SensingRole::Bistatic
+        ? "los_tracking_excess_path"
+        : "absolute_round_trip_delay";
     record.sensing.range_fft_size = _cfg.sensing.range_fft_size;
     record.sensing.doppler_fft_size = _cfg.sensing.doppler_fft_size;
     record.sensing.symbol_stride = _compute.active_stride;
@@ -1286,6 +1301,7 @@ void SensingChannel::_capture_pre_mti_batch(
     uint64_t first_symbol_index,
     const std::vector<int>& selected_subcarrier_indices)
 {
+    _compute.pending_offline_capture.reset();
     if (_offline_recorder == nullptr ||
         !_offline_recorder->config().captures_sensing() ||
         !_offline_recorder->config().wants_channel() ||
@@ -1363,13 +1379,56 @@ void SensingChannel::_capture_pre_mti_batch(
         channel_buffer.begin(),
         channel_buffer.begin() +
             static_cast<std::ptrdiff_t>(symbol_count * range_stride));
+    _compute.pending_offline_capture =
+        std::make_unique<openisac::offline::CaptureRecord>(std::move(record));
+}
+
+void SensingChannel::_finish_runtime_rd_capture(
+    const std::complex<float>* rd_data,
+    size_t rows,
+    size_t cols)
+{
+    if (!_compute.pending_offline_capture) {
+        return;
+    }
+    auto& record = *_compute.pending_offline_capture;
+    const bool expected_shape =
+        rows == record.sensing.doppler_fft_size &&
+        cols == record.sensing.range_fft_size;
+    if (rd_data != nullptr && expected_shape &&
+        _offline_recorder != nullptr &&
+        _offline_recorder->config().wants_rd()) {
+        record.artifacts.rd_complex.assign(rd_data, rd_data + rows * cols);
+    }
+    record.identity.host_time_ns =
+        openisac::offline::recorder_host_time_ns();
     _offline_recorder->submit(std::move(record));
+    _compute.pending_offline_capture.reset();
+}
+
+void SensingChannel::_capture_post_mti_batch(
+    const AlignedVector& channel_buffer,
+    size_t range_stride,
+    size_t symbol_count)
+{
+    if (!_compute.pending_offline_capture || range_stride == 0 ||
+        symbol_count == 0 ||
+        channel_buffer.size() < symbol_count * range_stride) {
+        return;
+    }
+    auto& artifact =
+        _compute.pending_offline_capture->artifacts.sensing_channel_post_mti;
+    artifact.assign(
+        channel_buffer.begin(),
+        channel_buffer.begin() +
+            static_cast<std::ptrdiff_t>(symbol_count * range_stride));
 }
 
 void SensingChannel::request_reacquire(const radio::TimeSpec& start_time, uint64_t frame_seq) {
     const uint64_t generation =
         _rx_io.pairing_generation.fetch_add(1, std::memory_order_acq_rel) + 1;
     _rx_io.compute_reset_requested.store(true, std::memory_order_release);
+    _rx_io.tx_accept_from_frame_seq.store(frame_seq, std::memory_order_release);
     {
         std::lock_guard<std::mutex> lock(_rx_io.restart_mutex);
         _rx_io.pending_restart_time = start_time;
@@ -1387,6 +1446,53 @@ bool SensingChannel::enqueue_tx_symbols(
     uint64_t frame_start_symbol_index,
     uint64_t frame_seq
 ) {
+    // Do not let continuous BS TX fill the pairing queue before the sensing RX
+    // stream has produced its first aligned frame. If the two streams acquired
+    // different startup epochs, schedule one generation restart on a future TX
+    // frame boundary. This makes process launch gaps harmless instead of
+    // requiring the user to start UE/ChannelSimulator within a few seconds.
+    if (_rx_io.restart_requested.load(std::memory_order_acquire)) {
+        return false;
+    }
+    const RxState rx_state = _rx_io.rx_state.load(std::memory_order_acquire);
+    if (rx_state != RxState::NORMAL) {
+        // After a timed restart has been issued, retain TX frames beginning at
+        // the declared common epoch while RX performs its one-frame alignment
+        // read. This lets the alignment RX frame find its exact TX peer instead
+        // of always starting one or more frames behind.
+        if (!_rx_io.startup_epoch_synchronized.load(std::memory_order_acquire) ||
+            frame_seq < _rx_io.tx_accept_from_frame_seq.load(std::memory_order_acquire)) {
+            return false;
+        }
+    }
+    bool expected = false;
+    if (rx_state == RxState::NORMAL &&
+        _rx_io.startup_epoch_synchronized.compare_exchange_strong(
+            expected, true, std::memory_order_acq_rel, std::memory_order_relaxed)) {
+        const uint64_t next_rx =
+            _rx_io.next_rx_frame_seq.load(std::memory_order_acquire);
+        const uint64_t gap = frame_seq > next_rx
+            ? frame_seq - next_rx
+            : next_rx - frame_seq;
+        if (gap != 0U) {
+            const double frame_duration_s =
+                static_cast<double>(_cfg.samples_per_frame()) /
+                std::max(1.0, _cfg.rf_sampling.sample_rate);
+            const uint64_t lead_frames = static_cast<uint64_t>(std::ceil(
+                1.0 / std::max(frame_duration_s, 1.0e-9)));
+            const uint64_t restart_frame_seq = frame_seq + lead_frames;
+            const radio::TimeSpec restart_time(
+                _rx_io.stream_start_time.get_real_secs() +
+                static_cast<double>(restart_frame_seq) * frame_duration_s);
+            LOG_RT_WARN_M(Sensing) << "[Sensing CH " << _rx_io.logical_id
+                          << "] startup TX/RX epoch gap=" << gap
+                          << " frames; automatically rebasing at frame_seq="
+                          << restart_frame_seq;
+            request_reacquire(restart_time, restart_frame_seq);
+            return false;
+        }
+    }
+
     TxSymbolsFrame tx_frame;
     tx_frame.symbols = symbols;
     tx_frame.frame_start_symbol_index = frame_start_symbol_index;
@@ -2320,7 +2426,22 @@ void SensingChannel::_handle_alignment() {
             _rx_io.rx_sample_rate > 0.0 ? _rx_io.rx_sample_rate : _cfg.rf_sampling.sample_rate,
             _rx_io.rx_tick_rate > 0.0 ? _rx_io.rx_tick_rate :
                 (_rx_io.rx_sample_rate > 0.0 ? _rx_io.rx_sample_rate : _cfg.rf_sampling.sample_rate)))
-        : _rx_io.next_rx_frame_seq;
+        : _rx_io.next_rx_frame_seq.load(std::memory_order_acquire);
+    // The first alignment frame establishes the RX epoch but must not enter
+    // the pairing queue before a TX frame confirms that both sides name the
+    // same next frame. Otherwise a small process-start gap leaves one or more
+    // stale RX items at the queue head and guarantees seq-mismatch drops.
+    if (!_rx_io.startup_epoch_synchronized.load(std::memory_order_acquire)) {
+        _rx_io.next_rx_frame_seq = frame_seq + 1;
+        _rx_io.rx_frame_pool.release(std::move(aligned_frame));
+        _rx_io.rx_state.store(RxState::NORMAL, std::memory_order_release);
+        LOG_RT_INFO_M(Sensing) << "[Sensing CH " << _rx_io.logical_id
+                      << "] initial RX epoch observed at frame_seq=" << frame_seq
+                      << "; waiting for TX epoch confirmation at next_rx_frame_seq="
+                      << (frame_seq + 1);
+        return;
+    }
+
     RxSymbolsFrame rx_item;
     rx_item.samples = std::move(aligned_frame);
     rx_item.frame_seq = frame_seq;
@@ -2419,7 +2540,7 @@ void SensingChannel::_handle_normal_rx() {
             _rx_io.rx_sample_rate > 0.0 ? _rx_io.rx_sample_rate : _cfg.rf_sampling.sample_rate,
             _rx_io.rx_tick_rate > 0.0 ? _rx_io.rx_tick_rate :
                 (_rx_io.rx_sample_rate > 0.0 ? _rx_io.rx_sample_rate : _cfg.rf_sampling.sample_rate)))
-        : _rx_io.next_rx_frame_seq;
+        : _rx_io.next_rx_frame_seq.load(std::memory_order_acquire);
     RxSymbolsFrame rx_item;
     rx_item.samples = std::move(rx_frame);
     rx_item.frame_seq = frame_seq;
@@ -2884,6 +3005,7 @@ void SensingChannel::_process_regular_compact_buffer(
         frame_start_symbol_index,
         analysis.common_subcarrier_indices);
     compact_core.apply_mti(_compute.active_enable_mti, symbol_count);
+    _capture_post_mti_batch(channel_buf, range_stride, symbol_count);
 
     if (_compute.active_skip_sensing_fft) {
         AlignedVector compact_output(symbol_count * analysis.common_subcarrier_count);
@@ -2897,6 +3019,7 @@ void SensingChannel::_process_regular_compact_buffer(
             compact_output,
             _compute.sensing_mask_layout.mask_hash,
             frame_start_symbol_index);
+        _finish_runtime_rd_capture(nullptr, 0, 0);
         return;
     }
 
@@ -3007,6 +3130,8 @@ void SensingChannel::_process_regular_compact_buffer(
             symbol_count,
             compact_core.params().fft_size);
         scale_complex_buffer_inplace(output_buf->data(), output_buf->size(), amplitude_scale);
+        _finish_runtime_rd_capture(
+            output_buf->data(), output_rows, output_cols);
         _compute.metadata_bytes = _build_backend_metadata(
             output_buf->data(),
             output_rows,
@@ -3017,6 +3142,8 @@ void SensingChannel::_process_regular_compact_buffer(
             frame_start_symbol_index,
             std::move(_compute.metadata_bytes));
     } else {
+        _finish_runtime_rd_capture(
+            channel_buf.data(), fft_rows, range_stride);
         _compute.sensing_sender.push_data(channel_buf, frame_start_symbol_index);
     }
     compact_core.clear_channel_buffer();
@@ -3129,6 +3256,10 @@ void SensingChannel::_sensing_process_finalize(
         ProfileClock::now() - chest_start).count();
     const auto mti_start = ProfileClock::now();
     _compute.sensing_core.apply_mti(_compute.active_enable_mti, symbol_count);
+    _capture_post_mti_batch(
+        channel_buf,
+        _compute.sensing_core.params().range_fft_size,
+        symbol_count);
     const double mti_us = std::chrono::duration<double, std::micro>(
         ProfileClock::now() - mti_start).count();
 
@@ -3246,6 +3377,10 @@ void SensingChannel::_sensing_process_finalize(
             symbol_count,
             _compute.sensing_core.params().fft_size);
         scale_complex_buffer_inplace(output_buf->data(), output_buf->size(), amplitude_scale);
+        _finish_runtime_rd_capture(
+            _compute.active_skip_sensing_fft ? nullptr : output_buf->data(),
+            _compute.active_skip_sensing_fft ? 0 : output_rows,
+            _compute.active_skip_sensing_fft ? 0 : output_cols);
         _compute.metadata_bytes = _build_backend_metadata(
             output_buf->data(),
             output_rows,
@@ -3256,6 +3391,12 @@ void SensingChannel::_sensing_process_finalize(
             first_symbol_index,
             std::move(_compute.metadata_bytes));
     } else {
+        _finish_runtime_rd_capture(
+            _compute.active_skip_sensing_fft ? nullptr : channel_buf.data(),
+            _compute.active_skip_sensing_fft ? 0 : fft_rows,
+            _compute.active_skip_sensing_fft
+                ? 0
+                : _compute.sensing_core.params().range_fft_size);
         _compute.sensing_sender.push_data(channel_buf, first_symbol_index);
     }
     const double send_us = std::chrono::duration<double, std::micro>(

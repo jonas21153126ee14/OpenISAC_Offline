@@ -19,6 +19,10 @@ class OsCfarParams:
     rank_percent: float = 75.0
     suppress_doppler: int = 2
     suppress_range: int = 2
+    # Reject accepted cells far below the frame's strongest peak. This removes
+    # deterministic OFDM/window sidelobes that can satisfy a purely local OS
+    # threshold while not representing another physical target.
+    relative_peak_floor_db: float = 18.0
 
 
 def run_os_cfar_2d(
@@ -42,6 +46,7 @@ def run_os_cfar_2d(
     dc_excl = max(0, int(params.dc_exclusion_bins))
     min_power_db = float(params.min_power_db)
     rank_percent = float(params.rank_percent)
+    relative_peak_floor_db = max(0.0, float(params.relative_peak_floor_db))
     max_points = max(1, int(params.max_points))
     eps = 1e-12
 
@@ -85,7 +90,11 @@ def run_os_cfar_2d(
 
     candidate_valid = np.ones((active_rows, active_cols), dtype=bool)
     if min_range > 0:
-        candidate_valid[:, :min(active_cols, min_range)] = False
+        # min_range_bin is expressed in the original RD matrix coordinates.
+        # active_rd already starts at col_start to protect the CFAR training
+        # footprint, so convert the boundary to this local view exactly once.
+        local_min_range = max(0, min_range - col_start)
+        candidate_valid[:, :min(active_cols, local_min_range)] = False
 
     center_row = (rows // 2) if dc_center_row is None else int(dc_center_row)
     center_row_local = center_row - row_start
@@ -104,6 +113,9 @@ def run_os_cfar_2d(
         return np.empty((0, 2), dtype=np.int32), 0, 0, "os-cfar", stats
 
     candidate_scores = np.where(candidate_valid, active_rd, np.float32(-np.inf)).astype(np.float32, copy=False)
+    finite_candidates = candidate_scores[np.isfinite(candidate_scores)]
+    frame_peak_db = float(np.max(finite_candidates)) if finite_candidates.size else float("-inf")
+    effective_min_power_db = max(min_power_db, frame_peak_db - relative_peak_floor_db)
     candidate_total = int(np.count_nonzero(np.isfinite(candidate_scores)))
     candidate_limit = min(candidate_total, max(max_points * 32, 1024))
     if candidate_limit <= 0:
@@ -137,7 +149,7 @@ def run_os_cfar_2d(
             continue
 
         cut_db = float(active_rd[local_row, local_col])
-        if not np.isfinite(cut_db) or cut_db < min_power_db:
+        if not np.isfinite(cut_db) or cut_db < effective_min_power_db:
             continue
 
         row = row_start + local_row
@@ -188,6 +200,9 @@ def run_os_cfar_2d(
         'thresh_min': float(np.min(thresh_vals)) if thresh_vals else 0.0,
         'thresh_max': float(np.max(thresh_vals)) if thresh_vals else 0.0,
         'power_min_db': min_power_db,
+        'effective_power_min_db': effective_min_power_db,
+        'frame_peak_db': frame_peak_db,
+        'relative_peak_floor_db': relative_peak_floor_db,
         'invalid_cells': invalid_cells,
         'nonfinite_cells': nonfinite_cells,
         'nonpositive_cells': nonpositive_cells,

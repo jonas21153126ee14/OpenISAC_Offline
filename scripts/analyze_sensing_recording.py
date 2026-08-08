@@ -8,6 +8,7 @@ import csv
 import math
 import sys
 from collections import defaultdict
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -26,6 +27,8 @@ from offline_analysis_common import (
     default_output_dir,
     discover_dataset_roots,
     issue_rows,
+    live_message,
+    open_plot,
     read_json_if_present,
     write_json,
 )
@@ -42,10 +45,17 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("recording", nargs="?", type=Path)
     parser.add_argument("--output", type=Path, help="分析輸出資料夾")
     parser.add_argument("--no-plots", action="store_true", help="略過 RD PNG")
+    parser.add_argument("--no-open-plots", action="store_true", help="產生圖片但不自動開啟")
+    parser.add_argument(
+        "--allow-anomalies",
+        action="store_true",
+        help="偵測到資料錯誤或不合理指標時仍以 exit code 0 結束",
+    )
     parser.add_argument("--max-plots", type=int, default=20, help="最多輸出的 RD PNG 數")
-    parser.add_argument("--cfar-alpha-db", type=float, default=16.99)
+    parser.add_argument("--cfar-alpha-db", type=float, default=18.5)
     parser.add_argument("--cfar-min-power-db", type=float, default=-80.0)
-    parser.add_argument("--cfar-max-targets", type=int, default=64)
+    parser.add_argument("--cfar-max-targets", type=int, default=8)
+    parser.add_argument("--cfar-relative-peak-db", type=float, default=18.0)
     return parser.parse_args(argv)
 
 
@@ -108,7 +118,13 @@ def _radar_config(frame: Any) -> RadarProcessingConfig:
     )
 
 
-def _cfar_params(rows: int, cols: int, args: argparse.Namespace) -> OsCfarParams:
+def _cfar_params(
+    rows: int,
+    cols: int,
+    args: argparse.Namespace,
+    *,
+    min_range_bin: int = 1,
+) -> OsCfarParams:
     train_d = max(2, min(12, max(2, rows // 12)))
     train_r = max(2, min(8, max(2, cols // 128)))
     guard_d = max(1, min(4, train_d // 3))
@@ -119,10 +135,17 @@ def _cfar_params(rows: int, cols: int, args: argparse.Namespace) -> OsCfarParams
         guard_doppler=guard_d,
         guard_range=guard_r,
         alpha_db=float(args.cfar_alpha_db),
-        min_range_bin=1,
+        min_range_bin=max(1, min(cols - 1, int(min_range_bin))),
         dc_exclusion_bins=1,
         min_power_db=float(args.cfar_min_power_db),
         max_points=max(1, int(args.cfar_max_targets)),
+        rank_percent=82.0,
+        # Symmetric Hamming produces a roughly two-bin main lobe. Keep NMS
+        # large enough to collapse one lobe, but not so large that two physical
+        # targets separated by several bins are merged into one detection.
+        suppress_doppler=4,
+        suppress_range=4,
+        relative_peak_floor_db=max(0.0, float(args.cfar_relative_peak_db)),
     )
 
 
@@ -167,6 +190,61 @@ def _runtime_comparison(frame: Any, offline_rd: np.ndarray) -> dict[str, Any]:
     }
 
 
+def _bistatic_reference_bin(
+    dataset: dict[str, Any], frame: Any, role: str
+) -> tuple[int, str]:
+    if role != schema.ROLE_UE_BISTATIC:
+        return 0, "absolute_round_trip_delay"
+    sensing = frame.metadata.get("sensing", {})
+    recorded = sensing.get("range_reference_bin")
+    if isinstance(recorded, int) and recorded >= 0:
+        return recorded, str(
+            sensing.get("range_reference", "los_tracking_excess_path")
+        )
+    config_path = Path(str(dataset["root"])) / "configs" / "UE.yaml"
+    try:
+        import yaml
+
+        config = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
+        sync = config.get("sync_tracking", {})
+        desired = int(sync.get("desired_peak_pos", 0))
+        return max(0, desired), "los_tracking_excess_path_from_config"
+    except (ImportError, OSError, TypeError, ValueError):
+        return 0, "legacy_unreferenced_delay"
+
+
+def _estimate_los_reference_bin(
+    channel_pre_mti: np.ndarray,
+    config: RadarProcessingConfig,
+    nominal_bin: int,
+) -> tuple[int, float]:
+    """Locate the coherent bistatic LOS delay close to the tracking setpoint."""
+
+    channel = np.asarray(channel_pre_mti, dtype=np.complex64)
+    if channel.ndim != 2 or channel.shape[0] == 0 or channel.shape[1] < config.fft_size:
+        return nominal_bin, 0.0
+    active = channel[:, : config.fft_size]
+    if config.range_window:
+        active = active * np.hamming(config.fft_size).astype(np.float32)[None, :]
+    profiles = np.fft.ifft(active, n=int(config.range_fft_size), axis=1)
+    # Static LOS is coherent over slow time; moving target returns largely
+    # cancel here. This is more stable than choosing the strongest post-MTI RD
+    # bin and follows sync drift on both simulation and physical radios.
+    coherent = np.abs(np.mean(profiles, axis=0))
+    search_radius = max(8, min(64, int(config.cp_length) // 2))
+    start = max(0, int(nominal_bin) - search_radius)
+    stop = min(coherent.size, int(nominal_bin) + search_radius + 1)
+    if start >= stop or not np.isfinite(coherent[start:stop]).any():
+        return nominal_bin, 0.0
+    observed = start + int(np.nanargmax(coherent[start:stop]))
+    background = float(np.nanmedian(coherent[start:stop]))
+    peak = float(coherent[observed])
+    confidence = float("inf") if background <= 0.0 and peak > 0.0 else (
+        0.0 if background <= 0.0 else peak / background
+    )
+    return observed, confidence
+
+
 def _plot_rd(
     path: Path,
     rd_complex: np.ndarray,
@@ -184,20 +262,25 @@ def _plot_rd(
     rd_db = 20.0 * np.log10(np.maximum(np.abs(shifted_rd), 1.0e-12))
     fig, ax = plt.subplots(figsize=(10, 6), constrained_layout=True)
     image = ax.imshow(
-        rd_db,
+        rd_db.T,
         origin="lower",
         aspect="auto",
-        extent=[float(ranges[0]), float(ranges[-1]), float(shifted_velocity[0]), float(shifted_velocity[-1])],
+        extent=[
+            float(shifted_velocity[0]),
+            float(shifted_velocity[-1]),
+            float(ranges[0]),
+            float(ranges[-1]),
+        ],
         cmap="viridis",
     )
     if detections.size:
         shifted_rows = (detections[:, 0] + rd_complex.shape[0] // 2) % rd_complex.shape[0]
         ax.scatter(
-            ranges[detections[:, 1]], shifted_velocity[shifted_rows],
+            shifted_velocity[shifted_rows], ranges[detections[:, 1]],
             s=32, facecolors="none", edgecolors="red", linewidths=0.8,
         )
-    ax.set_xlabel("Range (m)")
-    ax.set_ylabel("Radial velocity (m/s)")
+    ax.set_xlabel("Doppler / radial velocity (m/s)")
+    ax.set_ylabel("Range (m)")
     ax.set_title(title)
     fig.colorbar(image, ax=ax, label="Magnitude (dB)")
     fig.savefig(path, dpi=160)
@@ -212,7 +295,289 @@ def _write_csv(path: Path, rows: list[dict[str, Any]]) -> None:
         writer.writerows(rows)
 
 
+def _simulation_truth(dataset: dict[str, Any], role: str) -> list[dict[str, float]]:
+    """Read the immutable BS.yaml snapshot that drove ChannelSimulator."""
+
+    config_path = Path(str(dataset["root"])) / "configs" / "BS.yaml"
+    if not config_path.is_file():
+        return []
+    try:
+        import yaml
+        document = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
+    except (ImportError, OSError, ValueError):
+        return []
+    simulation = document.get("simulation", {})
+    if not isinstance(simulation, dict):
+        return []
+    field = "targets" if schema.is_monostatic_role(role) else "bistatic_targets"
+    values = simulation.get(field)
+    if not values and field == "bistatic_targets":
+        values = simulation.get("targets")
+    if not isinstance(values, list):
+        return []
+    truth: list[dict[str, float]] = []
+    for target in values:
+        if not isinstance(target, dict):
+            continue
+        try:
+            truth.append(
+                {
+                    "range_m": float(target["range_m"]),
+                    "velocity_mps": float(target["velocity_mps"]),
+                    "gain_db": float(target.get("gain_db", 0.0)),
+                }
+            )
+        except (KeyError, TypeError, ValueError):
+            continue
+    return truth
+
+
+def _associate_truth(
+    detections: list[dict[str, Any]],
+    truth: list[dict[str, float]],
+    *,
+    range_resolution_m: float,
+    velocity_resolution_mps: float,
+) -> dict[str, Any]:
+    range_gate = max(1.0, 2.5 * abs(range_resolution_m))
+    velocity_gate = max(0.5, 2.5 * abs(velocity_resolution_mps))
+    available = set(range(len(detections)))
+    matches: list[dict[str, float]] = []
+    for expected in truth:
+        candidates: list[tuple[float, int]] = []
+        for index in available:
+            observed = detections[index]
+            range_error = float(observed["range_m"]) - expected["range_m"]
+            velocity_error = float(observed["velocity_mps"]) - expected["velocity_mps"]
+            if abs(range_error) <= range_gate and abs(velocity_error) <= velocity_gate:
+                normalized = math.hypot(range_error / range_gate, velocity_error / velocity_gate)
+                candidates.append((normalized, index))
+        if not candidates:
+            continue
+        _, chosen = min(candidates)
+        available.remove(chosen)
+        observed = detections[chosen]
+        matches.append(
+            {
+                "range_error_m": float(observed["range_m"]) - expected["range_m"],
+                "velocity_error_mps": float(observed["velocity_mps"]) - expected["velocity_mps"],
+            }
+        )
+    return {
+        "truth_targets": len(truth),
+        "matched_truth_targets": len(matches),
+        "false_detections": len(available),
+        "range_gate_m": range_gate,
+        "velocity_gate_mps": velocity_gate,
+        "matches": matches,
+    }
+
+
+def _consolidate_tracks(target_rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Merge repeated per-frame detections into physical target tracks."""
+
+    grouped: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
+    for row in target_rows:
+        grouped[(str(row["dataset_id"]), str(row["role"]))].append(row)
+    tracks: list[dict[str, Any]] = []
+    for (dataset_id, role), rows in grouped.items():
+        role_tracks: list[dict[str, Any]] = []
+        for row in sorted(rows, key=lambda value: float(value["magnitude_db"]), reverse=True):
+            range_gate = max(1.0, 2.5 * abs(float(row.get("range_resolution_m") or 1.0)))
+            velocity_gate = max(0.5, 2.5 * abs(float(row.get("velocity_resolution_mps") or 0.5)))
+            chosen = None
+            for track in role_tracks:
+                if (
+                    abs(float(row["range_m"]) - float(track["range_m"])) <= range_gate
+                    and abs(float(row["velocity_mps"]) - float(track["velocity_mps"])) <= velocity_gate
+                ):
+                    chosen = track
+                    break
+            if chosen is None:
+                chosen = {
+                    "dataset_id": dataset_id,
+                    "role": role,
+                    "range_m": float(row["range_m"]),
+                    "velocity_mps": float(row["velocity_mps"]),
+                    "peak_magnitude_db": float(row["magnitude_db"]),
+                    "observations": 0,
+                    "frame_ids": set(),
+                    "_range_sum": 0.0,
+                    "_velocity_sum": 0.0,
+                }
+                role_tracks.append(chosen)
+            frame_id = str(row["frame"])
+            if frame_id in chosen["frame_ids"]:
+                continue
+            chosen["frame_ids"].add(frame_id)
+            chosen["observations"] += 1
+            chosen["_range_sum"] += float(row["range_m"])
+            chosen["_velocity_sum"] += float(row["velocity_mps"])
+            chosen["range_m"] = chosen["_range_sum"] / chosen["observations"]
+            chosen["velocity_mps"] = chosen["_velocity_sum"] / chosen["observations"]
+            chosen["peak_magnitude_db"] = max(
+                chosen["peak_magnitude_db"], float(row["magnitude_db"])
+            )
+        for track in role_tracks:
+            track.pop("_range_sum", None)
+            track.pop("_velocity_sum", None)
+            track["frames_observed"] = len(track.pop("frame_ids"))
+            tracks.append(track)
+    tracks.sort(key=lambda item: (item["dataset_id"], item["role"], -item["frames_observed"]))
+    return tracks
+
+
+def _truth_summary(frame_rows: list[dict[str, Any]]) -> dict[str, Any]:
+    evaluations = [row.get("truth_evaluation") for row in frame_rows]
+    evaluations = [value for value in evaluations if isinstance(value, dict)]
+    truth_total = sum(int(value["truth_targets"]) for value in evaluations)
+    matched = sum(int(value["matched_truth_targets"]) for value in evaluations)
+    false = sum(int(value["false_detections"]) for value in evaluations)
+    errors = [match for value in evaluations for match in value.get("matches", [])]
+    range_rmse = (
+        None
+        if not errors
+        else math.sqrt(sum(float(value["range_error_m"]) ** 2 for value in errors) / len(errors))
+    )
+    velocity_rmse = (
+        None
+        if not errors
+        else math.sqrt(sum(float(value["velocity_error_mps"]) ** 2 for value in errors) / len(errors))
+    )
+    return {
+        "available": bool(evaluations),
+        "truth_target_observations": truth_total,
+        "matched_truth_target_observations": matched,
+        "detection_probability": None if truth_total == 0 else matched / truth_total,
+        "false_detection_observations": false,
+        "range_rmse_m": range_rmse,
+        "velocity_rmse_mps": velocity_rmse,
+    }
+
+
+def _sensing_anomalies(
+    datasets: list[dict[str, Any]], frame_rows: list[dict[str, Any]], tracks: list[dict[str, Any]]
+) -> list[dict[str, str]]:
+    anomalies: list[dict[str, str]] = []
+
+    def add(code: str, message: str, severity: str = "error") -> None:
+        anomalies.append({"severity": severity, "code": code, "message": message})
+        live_message(message, level="ERROR" if severity == "error" else "WARNING")
+
+    for dataset in datasets:
+        dataset_id = str(dataset.get("dataset_id"))
+        if dataset.get("status") != "complete":
+            add("dataset_not_complete", f"{dataset_id} status={dataset.get('status')!r}，不是 complete")
+        for issue in dataset.get("validation_issues", []):
+            if issue.get("severity") == "error":
+                add("dataset_validation_error", f"{dataset_id} 驗證錯誤：{issue.get('message')}")
+        stats = dataset.get("recorder_stats")
+        if not isinstance(stats, dict):
+            add("missing_recorder_stats", f"{dataset_id} 缺少 recorder_stats.json")
+        else:
+            for field in ("frames_dropped_queue_full", "writer_failures", "events_dropped_queue_full"):
+                value = int(stats.get(field, 0) or 0)
+                if value:
+                    add("recorder_drop_or_failure", f"{dataset_id} {field}={value}")
+
+    successful = [row for row in frame_rows if "error" not in row]
+    for side, predicate in (
+        ("BS", lambda role: schema.is_monostatic_role(role)),
+        ("UE", lambda role: role == schema.ROLE_UE_BISTATIC),
+    ):
+        rows = [row for row in successful if predicate(str(row["role"]))]
+        if not rows:
+            add("missing_side_sensing", f"{side} 端沒有可分析的 sensing batch")
+            continue
+        unavailable = sum(not bool(row.get("runtime_rd_available")) for row in rows)
+        if unavailable:
+            add("runtime_rd_missing", f"{side} 端有 {unavailable}/{len(rows)} 個 batch 缺少 runtime rd_complex")
+        for row in rows:
+            correlation = row.get("runtime_offline_correlation")
+            if (
+                row.get("exact_replay_input") is True
+                and correlation is not None
+                and float(correlation) < 0.999
+            ):
+                add(
+                    "runtime_rd_mismatch",
+                    f"{row['role']} frame={row['local_capture_index']} runtime/offline correlation={correlation}",
+                )
+                break
+        legacy = sum(row.get("exact_replay_input") is not True for row in rows)
+        if legacy:
+            add(
+                "post_mti_state_missing",
+                f"{side} 端有 {legacy}/{len(rows)} 個舊式 batch 缺少 sensing_channel_post_mti；"
+                "可重算 RD，但無法宣稱與錄影時 MTI 狀態精確一致",
+                severity="warning",
+            )
+
+    failed = [row for row in frame_rows if "error" in row]
+    if failed:
+        add("failed_batches", f"有 {len(failed)} 個 sensing batch 分析失敗")
+
+    truth = _truth_summary(successful)
+    if truth["available"]:
+        probability = truth["detection_probability"]
+        if probability is not None and probability < 0.50:
+            add("low_detection_probability", f"模擬 ground-truth Pd={probability:.1%} 低於 50%")
+        false = int(truth["false_detection_observations"])
+        matched = int(truth["matched_truth_target_observations"])
+        if false > max(10, matched * 2):
+            add(
+                "excess_false_detections",
+                f"CFAR false detections={false}，明顯高於 matched truth={matched}",
+            )
+    for side, predicate in (
+        ("BS", lambda role: schema.is_monostatic_role(role)),
+        ("UE", lambda role: role == schema.ROLE_UE_BISTATIC),
+    ):
+        side_truth = _truth_summary(
+            [row for row in successful if predicate(str(row.get("role", "")))]
+        )
+        probability = side_truth.get("detection_probability")
+        if probability is not None and float(probability) < 0.50:
+            add(
+                "low_side_detection_probability",
+                f"{side} 端模擬 ground-truth Pd={float(probability):.1%} 低於 50%",
+            )
+    if len(tracks) > max(32, len({row["role"] for row in successful}) * 16):
+        add("too_many_tracks", f"跨 frame 合併後仍有 {len(tracks)} 條 tracks，CFAR/場景可能不合理")
+    return anomalies
+
+
+def _node_sensing_report(
+    side: str,
+    frame_rows: list[dict[str, Any]],
+    target_rows: list[dict[str, Any]],
+    tracks: list[dict[str, Any]],
+    plots: list[str],
+) -> dict[str, Any]:
+    if side == "bs":
+        predicate = lambda role: schema.is_monostatic_role(role)
+    else:
+        predicate = lambda role: role == schema.ROLE_UE_BISTATIC
+    frames = [row for row in frame_rows if predicate(str(row.get("role", "")))]
+    targets = [row for row in target_rows if predicate(str(row.get("role", "")))]
+    local_tracks = [row for row in tracks if predicate(str(row.get("role", "")))]
+    role_names = sorted({str(row.get("role")) for row in frames})
+    return {
+        "analysis": f"OpenISAC {side.upper()} sensing performance",
+        "roles": role_names,
+        "processed_batches": len([row for row in frames if "error" not in row]),
+        "failed_batches": len([row for row in frames if "error" in row]),
+        "detection_observations": len(targets),
+        "detected_tracks": len(local_tracks),
+        "truth_metrics": _truth_summary(frames),
+        "frames": frames,
+        "tracks": local_tracks,
+        "plots": [path for path in plots if any(role in path for role in role_names)],
+    }
+
+
 def analyze(selected: Path, output: Path, args: argparse.Namespace) -> dict[str, Any]:
+    live_message(f"載入感測 Dataset：{selected}", level="PROGRESS")
     datasets = _load(selected)
     output.mkdir(parents=True, exist_ok=True)
     frame_rows: list[dict[str, Any]] = []
@@ -225,30 +590,68 @@ def analyze(selected: Path, output: Path, args: argparse.Namespace) -> dict[str,
     for dataset in datasets:
         loader = dataset["loader"]
         for role in [role for role in loader.list_roles() if _is_sensing_role(role)]:
+            live_message(
+                f"開始處理 {dataset['dataset_id']} / {role}", level="PROGRESS"
+            )
+            truth_targets = _simulation_truth(dataset, role)
             for frame in loader.list_frames(role=role):
                 if frame.metadata.get("record_kind") != schema.RECORD_KIND_SENSING_BATCH:
                     sensing_pairs += 1
                     continue
                 sensing_batches += 1
-                channel = frame.load_npy("sensing_channel_pre_mti", mmap_mode=None, required=False)
-                if channel is None:
+                channel_pre_mti = frame.load_npy(
+                    "sensing_channel_pre_mti", mmap_mode=None, required=False
+                )
+                channel_post_mti = frame.load_npy(
+                    "sensing_channel_post_mti", mmap_mode=None, required=False
+                )
+                if channel_pre_mti is None and channel_post_mti is None:
                     frame_rows.append(
                         {
                             "dataset_id": dataset["dataset_id"],
                             "role": role,
                             "frame": str(frame.path),
-                            "error": "missing sensing_channel_pre_mti",
+                            "error": (
+                                "missing sensing_channel_pre_mti and "
+                                "sensing_channel_post_mti"
+                            ),
                         }
                     )
                     continue
                 config = _radar_config(frame)
                 generation = int(frame.identity.get("generation", 0))
-                key = (str(dataset["root"]), role, generation)
-                mti_filter = mti_filters.setdefault(key, OpenISACMTIFilter())
-                radar = range_doppler_from_channel(
-                    np.asarray(channel), config, mti_filter=mti_filter
-                )
+                exact_replay_input = channel_post_mti is not None
+                if exact_replay_input:
+                    replay_channel = np.asarray(channel_post_mti)
+                    radar = range_doppler_from_channel(
+                        replay_channel,
+                        replace(config, enable_mti=False),
+                    )
+                    replay_source = "sensing_channel_post_mti"
+                else:
+                    replay_channel = np.asarray(channel_pre_mti)
+                    key = (str(dataset["root"]), role, generation)
+                    mti_filter = mti_filters.setdefault(key, OpenISACMTIFilter())
+                    radar = range_doppler_from_channel(
+                        replay_channel, config, mti_filter=mti_filter
+                    )
+                    replay_source = "sensing_channel_pre_mti_stateful_reconstruction"
                 rd = np.asarray(radar.rd_complex)
+                nominal_reference_bin, range_reference = _bistatic_reference_bin(
+                    dataset, frame, role
+                )
+                reference_bin = nominal_reference_bin
+                reference_confidence = None
+                if role == schema.ROLE_UE_BISTATIC and channel_pre_mti is not None:
+                    observed_bin, reference_confidence = _estimate_los_reference_bin(
+                        np.asarray(channel_pre_mti), config, nominal_reference_bin
+                    )
+                    if reference_confidence >= 3.0:
+                        reference_bin = observed_bin
+                        range_reference = "observed_coherent_los_per_batch"
+                reference_bin = min(reference_bin, rd.shape[1] - 1)
+                reference_range_m = float(radar.range_axis_m[reference_bin])
+                range_axis_m = np.asarray(radar.range_axis_m) - reference_range_m
                 magnitude = np.abs(rd)
                 rd_db = 20.0 * np.log10(np.maximum(magnitude, 1.0e-12))
                 peak_flat = int(np.argmax(magnitude))
@@ -258,7 +661,12 @@ def analyze(selected: Path, output: Path, args: argparse.Namespace) -> dict[str,
                     None if median <= 0.0
                     else 20.0 * math.log10(float(magnitude[peak_row, peak_col]) / median)
                 )
-                params = _cfar_params(rd.shape[0], rd.shape[1], args)
+                params = _cfar_params(
+                    rd.shape[0],
+                    rd.shape[1],
+                    args,
+                    min_range_bin=(reference_bin + 2 if reference_bin else 1),
+                )
                 shifted_rd_db = np.fft.fftshift(rd_db, axes=0)
                 shifted_points, raw_hits, shown_hits, detector, cfar_stats = run_os_cfar_2d(
                     shifted_rd_db, params, dc_center_row=rd.shape[0] // 2
@@ -269,8 +677,8 @@ def analyze(selected: Path, output: Path, args: argparse.Namespace) -> dict[str,
                         points[:, 0] - rd.shape[0] // 2
                     ) % rd.shape[0]
                 range_step = (
-                    None if radar.range_axis_m.size < 2
-                    else float(np.median(np.diff(radar.range_axis_m)))
+                    None if range_axis_m.size < 2
+                    else float(np.median(np.diff(range_axis_m)))
                 )
                 sorted_velocity = np.sort(radar.velocity_axis_mps)
                 velocity_step = (
@@ -278,24 +686,82 @@ def analyze(selected: Path, output: Path, args: argparse.Namespace) -> dict[str,
                     else float(np.median(np.diff(sorted_velocity)))
                 )
                 comparison = _runtime_comparison(frame, rd)
+                comparison["exact_input_state"] = exact_replay_input
+                reported_peak_row, reported_peak_col = peak_row, peak_col
+                if points.size:
+                    reported_peak_row = int(points[0, 0])
+                    reported_peak_col = int(points[0, 1])
+                peak_to_median_db = (
+                    None
+                    if median <= 0.0
+                    else 20.0
+                    * math.log10(
+                        float(magnitude[reported_peak_row, reported_peak_col]) / median
+                    )
+                )
+                current_detections: list[dict[str, Any]] = []
+                for point in np.asarray(points):
+                    row_index, col_index = int(point[0]), int(point[1])
+                    current_detections.append(
+                        {
+                            "range_m": float(range_axis_m[col_index]),
+                            "velocity_mps": float(radar.velocity_axis_mps[row_index]),
+                        }
+                    )
+                truth_evaluation = None
+                if truth_targets and range_step is not None and velocity_step is not None:
+                    evaluable_truth = list(truth_targets)
+                    suppressed_truth: list[dict[str, float]] = []
+                    if config.enable_mti:
+                        static_gate = max(1.0e-6, 0.5 * abs(velocity_step))
+                        suppressed_truth = [
+                            target
+                            for target in evaluable_truth
+                            if abs(float(target["velocity_mps"])) < static_gate
+                        ]
+                        evaluable_truth = [
+                            target
+                            for target in evaluable_truth
+                            if abs(float(target["velocity_mps"])) >= static_gate
+                        ]
+                    truth_evaluation = _associate_truth(
+                        current_detections,
+                        evaluable_truth,
+                        range_resolution_m=range_step,
+                        velocity_resolution_mps=velocity_step,
+                    )
+                    truth_evaluation["configured_truth_targets"] = len(truth_targets)
+                    truth_evaluation["mti_suppressed_truth_targets"] = len(
+                        suppressed_truth
+                    )
                 frame_row = {
                     "dataset_id": dataset["dataset_id"],
                     "role": role,
                     "local_capture_index": frame.index_entry["local_capture_index"],
                     "air_frame_seq": frame.identity.get("air_frame_seq"),
                     "generation": generation,
-                    "slow_time_symbols": int(np.asarray(channel).shape[0]),
-                    "channel_bins": int(np.asarray(channel).shape[1]),
+                    "slow_time_symbols": int(replay_channel.shape[0]),
+                    "channel_bins": int(replay_channel.shape[1]),
                     "rd_doppler_bins": int(rd.shape[0]),
                     "rd_range_bins": int(rd.shape[1]),
                     "range_resolution_m": range_step,
-                    "maximum_range_m": float(radar.range_axis_m[-1]),
+                    "minimum_range_m": float(range_axis_m[0]),
+                    "maximum_range_m": float(range_axis_m[-1]),
+                    "range_reference_bin": reference_bin,
+                    "nominal_range_reference_bin": nominal_reference_bin,
+                    "range_reference_confidence": reference_confidence,
+                    "range_reference_m": reference_range_m,
+                    "range_reference": range_reference,
                     "velocity_resolution_mps": velocity_step,
                     "minimum_velocity_mps": float(np.min(radar.velocity_axis_mps)),
                     "maximum_velocity_mps": float(np.max(radar.velocity_axis_mps)),
-                    "peak_range_m": float(radar.range_axis_m[peak_col]),
-                    "peak_velocity_mps": float(radar.velocity_axis_mps[peak_row]),
-                    "peak_magnitude_db": float(rd_db[peak_row, peak_col]),
+                    "peak_range_m": float(range_axis_m[reported_peak_col]),
+                    "peak_velocity_mps": float(
+                        radar.velocity_axis_mps[reported_peak_row]
+                    ),
+                    "peak_magnitude_db": float(
+                        rd_db[reported_peak_row, reported_peak_col]
+                    ),
                     "peak_to_median_db": peak_to_median_db,
                     "detector": detector,
                     "cfar_raw_hits": int(raw_hits),
@@ -303,12 +769,22 @@ def analyze(selected: Path, output: Path, args: argparse.Namespace) -> dict[str,
                     "runtime_rd_available": bool(comparison.get("available")),
                     "runtime_offline_correlation": comparison.get("complex_correlation"),
                     "runtime_offline_nmse": comparison.get("scale_aligned_nmse"),
+                    "exact_replay_input": exact_replay_input,
+                    "replay_source": replay_source,
+                    "truth_evaluation": truth_evaluation,
                     "calibration_applied": bool(
                         frame.metadata.get("sensing", {}).get("calibration", {}).get("applied", False)
                     ),
                     "frame": str(frame.path),
                 }
                 frame_rows.append(frame_row)
+                live_message(
+                    f"{role} frame={frame.index_entry['local_capture_index']} "
+                    f"peak=({frame_row['peak_range_m']:.3f} m, "
+                    f"{frame_row['peak_velocity_mps']:.3f} m/s) "
+                    f"CFAR={shown_hits} runtime_RD={frame_row['runtime_rd_available']}",
+                    level="INFO",
+                )
                 for point in np.asarray(points):
                     row_index, col_index = int(point[0]), int(point[1])
                     target_rows.append(
@@ -316,11 +792,14 @@ def analyze(selected: Path, output: Path, args: argparse.Namespace) -> dict[str,
                             "dataset_id": dataset["dataset_id"],
                             "role": role,
                             "local_capture_index": frame.index_entry["local_capture_index"],
-                            "range_m": float(radar.range_axis_m[col_index]),
+                            "range_m": float(range_axis_m[col_index]),
                             "velocity_mps": float(radar.velocity_axis_mps[row_index]),
                             "magnitude_db": float(rd_db[row_index, col_index]),
                             "doppler_bin": row_index,
                             "range_bin": col_index,
+                            "range_resolution_m": range_step,
+                            "velocity_resolution_mps": velocity_step,
+                            "frame": str(frame.path),
                         }
                     )
                 if not args.no_plots and len(plots) < max(0, int(args.max_plots)):
@@ -329,15 +808,27 @@ def analyze(selected: Path, output: Path, args: argparse.Namespace) -> dict[str,
                         f"{int(frame.index_entry['local_capture_index']):09d}.png"
                     )
                     _plot_rd(
-                        plot_path, rd, radar.range_axis_m, radar.velocity_axis_mps,
+                        plot_path, rd, range_axis_m, radar.velocity_axis_mps,
                         np.asarray(points),
                         f"{dataset['dataset_id']} / {role} / frame {frame.index_entry['local_capture_index']}",
                     )
                     plots.append(str(plot_path))
+                    open_plot(plot_path, enabled=not args.no_open_plots)
 
+    tracks = _consolidate_tracks(target_rows)
+    truth_metrics = _truth_summary(frame_rows)
+    anomalies = _sensing_anomalies(datasets, frame_rows, tracks)
+    node_reports = {
+        "bs": _node_sensing_report("bs", frame_rows, target_rows, tracks, plots),
+        "ue": _node_sensing_report("ue", frame_rows, target_rows, tracks, plots),
+    }
     public_datasets = [{key: value for key, value in item.items() if key != "loader"} for item in datasets]
     report = {
         "analysis": "OpenISAC sensing recording",
+        "measurement_paths": {
+            "monostatic": "Monostatic: BS → Target → BS",
+            "bistatic": "Bistatic: BS → Target → UE",
+        },
         "selected_path": str(selected),
         "output_dir": str(output),
         "datasets": public_datasets,
@@ -345,14 +836,24 @@ def analyze(selected: Path, output: Path, args: argparse.Namespace) -> dict[str,
         "sensing_batch_frames": sensing_batches,
         "processed_batches": len([row for row in frame_rows if "error" not in row]),
         "failed_batches": len([row for row in frame_rows if "error" in row]),
-        "detected_targets": len(target_rows),
+        "detection_observations": len(target_rows),
+        "detected_tracks": len(tracks),
         "frames": frame_rows,
         "targets": target_rows,
+        "tracks": tracks,
+        "truth_metrics": truth_metrics,
         "plots": plots,
+        "node_reports": {
+            "bs": str(output / "bs_sensing_report.json"),
+            "ue": str(output / "ue_sensing_report.json"),
+        },
+        "anomalies": anomalies,
+        "health_ok": not any(item["severity"] == "error" for item in anomalies),
         "metric_limits": {
-            "detection_probability": "需要逐 frame target ground truth，目前 Dataset 未保存，故不虛構 Pd。",
-            "false_alarm_probability": "需要標註空場或 ground truth mask，目前 Dataset 未保存。",
-            "range_velocity_rmse": "需要真實 target range/velocity ground truth，目前 Dataset 未保存。",
+            "simulation_ground_truth": (
+                "模擬 Run 由 Dataset configs/BS.yaml 的 targets/bistatic_targets 計算 Pd、"
+                "false detections 與 range/velocity RMSE；實體 USRP 沒有標註時保持 unavailable。"
+            ),
             "runtime_rd": (
                 "若 frame 沒有 rd_complex，仍可由 sensing_channel_pre_mti 完整重算 RD；"
                 "report 會將 runtime/offline 比較標為 unavailable。"
@@ -360,8 +861,13 @@ def analyze(selected: Path, output: Path, args: argparse.Namespace) -> dict[str,
         },
     }
     write_json(output / "sensing_report.json", report)
+    write_json(output / "bs_sensing_report.json", node_reports["bs"])
+    write_json(output / "ue_sensing_report.json", node_reports["ue"])
     _write_csv(output / "sensing_frame_metrics.csv", frame_rows)
     _write_csv(output / "sensing_targets.csv", target_rows)
+    _write_csv(output / "sensing_tracks.csv", tracks)
+    live_message(f"BS 感測報告：{output / 'bs_sensing_report.json'}", level="OK")
+    live_message(f"UE 感測報告：{output / 'ue_sensing_report.json'}", level="OK")
     return report
 
 
@@ -380,13 +886,38 @@ def main(argv: list[str] | None = None) -> int:
     try:
         report = analyze(selected, output, args)
     except Exception as exc:
-        print(f"感測分析失敗：{exc}", file=sys.stderr)
+        live_message(f"感測分析失敗：{exc}", level="ERROR")
         return 1
-    print(f"感測分析完成：{output}")
+    live_message(f"感測分析完成：{output}", level="OK")
+    print("Sensing", flush=True)
+    print("├── Monostatic: BS → Target → BS", flush=True)
+    print("└── Bistatic: BS → Target → UE", flush=True)
+    bs_report = read_json_if_present(output / "bs_sensing_report.json") or {}
+    ue_report = read_json_if_present(output / "ue_sensing_report.json") or {}
+    print(
+        "BS 端感測效能："
+        f"batches={bs_report.get('processed_batches')} tracks={bs_report.get('detected_tracks')} "
+        f"truth={bs_report.get('truth_metrics')}",
+        flush=True,
+    )
+    print(
+        "UE 端感測效能："
+        f"batches={ue_report.get('processed_batches')} tracks={ue_report.get('detected_tracks')} "
+        f"truth={ue_report.get('truth_metrics')}",
+        flush=True,
+    )
     print(
         f"  batches={report['processed_batches']} failed={report['failed_batches']} "
-        f"detections={report['detected_targets']} plots={len(report['plots'])}"
+        f"detection_observations={report['detection_observations']} "
+        f"tracks={report['detected_tracks']} plots={len(report['plots'])}",
+        flush=True,
     )
+    if not report["health_ok"] and not args.allow_anomalies:
+        live_message(
+            f"偵測到 {len(report['anomalies'])} 項異常；報告已保留，exit code=2。",
+            level="ERROR",
+        )
+        return 2
     return 0
 
 

@@ -1099,6 +1099,7 @@ private:
         int64_t rx_enqueue_time_ns = 0;
         int64_t process_dequeue_time_ns = 0;
         int64_t demod_done_time_ns = 0;
+        std::unique_ptr<openisac::offline::CaptureRecord> offline_capture;
     };
     // int16 (Q16) variant used when cfg_.ldpc.fixed_point is set. The demapper
     // quantizes LLRs directly into this so the whole pipeline runs int16.
@@ -1108,6 +1109,7 @@ private:
         int64_t rx_enqueue_time_ns = 0;
         int64_t process_dequeue_time_ns = 0;
         int64_t demod_done_time_ns = 0;
+        std::unique_ptr<openisac::offline::CaptureRecord> offline_capture;
     };
     struct LatencyAccumulator {
         std::atomic<int64_t> rx_queue_total_ns{0};
@@ -1327,6 +1329,7 @@ private:
         int64_t demod_done_time_ns = 0;
         std::vector<CpuLdpcPacketRef> packets;
         std::vector<uint8_t> payload_bytes; // flat decoded-payload storage
+        std::unique_ptr<openisac::offline::CaptureRecord> offline_capture;
     };
 
     struct CpuLdpcTask {
@@ -1337,6 +1340,7 @@ private:
         int64_t rx_enqueue_time_ns = 0;
         int64_t process_dequeue_time_ns = 0;
         int64_t demod_done_time_ns = 0;
+        std::unique_ptr<openisac::offline::CaptureRecord> offline_capture;
     };
 
     struct CpuLdpcWorkerContext {
@@ -3691,6 +3695,8 @@ private:
 //        LOG_G_INFO_M(Root) <<  discard_samples_<< std::endl;
         _set_uplink_waveform_enabled(true);
         state_ = RxState::NORMAL;
+        LOG_G_INFO_M(Sync)
+            << "[UE] receiver state NORMAL; downlink and uplink payload traffic may start.";
     }
 
     /**
@@ -5561,39 +5567,43 @@ private:
         result.profile.udp_send_total += std::chrono::duration<double, std::micro>(
             prof_step_end - prof_step_start).count();
 
-        if (result.offline_capture) {
-            result.offline_capture->identity.host_time_ns =
-                openisac::offline::recorder_host_time_ns();
-            _offline_recorder.submit(std::move(*result.offline_capture));
-            result.offline_capture.reset();
-        }
-
         const int64_t demod_done_time_ns = do_latency_profile ? host_now_ns() : 0;
         if (result.has_llr_i16) {
-            if (spsc_wait_push(_data_llr_buffer_i16, LlrFrameI16{
+            LlrFrameI16 queued{
                     std::move(result.llr_i16),
                     frame.generation,
                     frame.host_enqueue_time_ns,
                     result.frame_dequeue_time_ns,
                     demod_done_time_ns,
-                }, [this]() {
+                    std::move(result.offline_capture),
+                };
+            if (spsc_wait_push(_data_llr_buffer_i16, std::move(queued), [this]() {
                     return !_bit_processing_running.load(std::memory_order_acquire);
                 })) {
                 result.has_llr_i16 = false;
+            } else {
+                _submit_downlink_capture(queued.offline_capture, nullptr);
             }
         } else if (result.has_llr_float) {
-            if (spsc_wait_push(_data_llr_buffer, LlrFrame{
+            LlrFrame queued{
                     std::move(result.llr),
                     frame.generation,
                     frame.host_enqueue_time_ns,
                     result.frame_dequeue_time_ns,
                     demod_done_time_ns,
-                }, [this]() {
+                    std::move(result.offline_capture),
+                };
+            if (spsc_wait_push(_data_llr_buffer, std::move(queued), [this]() {
                     return !_bit_processing_running.load(std::memory_order_acquire);
                 })) {
                 result.has_llr_float = false;
+            } else {
+                _submit_downlink_capture(queued.offline_capture, nullptr);
             }
         }
+        // Configurations without payload REs have no LDPC stage. Commit the
+        // receive capture here so the recording still contains the frame.
+        _submit_downlink_capture(result.offline_capture, nullptr);
 
         _log_arq_profile_if_due("periodic", arq_now_ms());
         _merge_cpu_demod_profile(prof_acc, result.profile);
@@ -5946,6 +5956,7 @@ private:
                                   std::vector<uint8_t>& expected_measurement_payload) {
         if (!result.packets.empty()) {
             _offline_recorder.notify_payload_activity(
+                openisac::offline::PayloadDirection::Downlink,
                 "UE downlink RX decoded its first payload");
         }
         const int64_t rx_enqueue_time_ns = result.rx_enqueue_time_ns;
@@ -6141,6 +6152,40 @@ private:
         }
     }
 
+    void _submit_downlink_capture(
+        std::unique_ptr<openisac::offline::CaptureRecord>& capture,
+        const CpuLdpcResult* decoded) {
+        if (!capture) {
+            return;
+        }
+        if (decoded != nullptr) {
+            auto& artifacts = capture->artifacts;
+            artifacts.decoded_payload.assign(
+                decoded->payload_bytes.begin(), decoded->payload_bytes.end());
+            artifacts.rx_packets.clear();
+            artifacts.rx_packets.reserve(decoded->packets.size());
+            for (const CpuLdpcPacketRef& packet : decoded->packets) {
+                if (packet.payload_offset + packet.payload_len >
+                    artifacts.decoded_payload.size()) {
+                    LOG_G_ERROR_M(Demod)
+                        << "[offline] decoded downlink packet range exceeds payload buffer"
+                        << ": seq=" << packet.mini_header.seq;
+                    continue;
+                }
+                openisac::offline::RxPacketDecodeResult recorded;
+                recorded.packet_sequence = packet.mini_header.seq;
+                recorded.flags = packet.mini_header.flags;
+                recorded.payload_offset = packet.payload_offset;
+                recorded.payload_size = packet.payload_len;
+                artifacts.rx_packets.push_back(recorded);
+            }
+        }
+        capture->identity.host_time_ns =
+            openisac::offline::recorder_host_time_ns();
+        _offline_recorder.submit(std::move(*capture));
+        capture.reset();
+    }
+
     size_t _cpu_ldpc_worker_count() const {
         if (!cfg_.cpu_cores.ldpc_worker_cpu_cores.empty()) {
             return cfg_.cpu_cores.ldpc_worker_cpu_cores.size();
@@ -6240,6 +6285,7 @@ private:
             CpuLdpcResult* result = slot.result_queue.producer_slot();
             while (result == nullptr) {
                 if (!_bit_processing_running.load(std::memory_order_acquire)) {
+                    _submit_downlink_capture(task.offline_capture, nullptr);
                     _release_cpu_ldpc_task(task);
                     return;
                 }
@@ -6254,6 +6300,8 @@ private:
             result->demod_done_time_ns = task.demod_done_time_ns;
             result->packets.clear();
             result->payload_bytes.clear();
+            result->offline_capture.reset();
+            result->offline_capture = std::move(task.offline_capture);
             if (task.generation != _sync_generation.load(std::memory_order_acquire)) {
                 LOG_RT_WARN_HZ_M(Recovery, 5)
                     << "[UE recovery] dropping stale LDPC task before decode"
@@ -6298,9 +6346,11 @@ private:
             }
             CpuLdpcTask task;
             while (slot->task_queue.try_pop(task)) {
+                _submit_downlink_capture(task.offline_capture, nullptr);
                 _release_cpu_ldpc_task(task);
             }
-            while (slot->result_queue.consumer_slot() != nullptr) {
+            while (CpuLdpcResult* result = slot->result_queue.consumer_slot()) {
+                _submit_downlink_capture(result->offline_capture, result);
                 slot->result_queue.consumer_pop();
             }
             slot->pending = 0;
@@ -6365,6 +6415,7 @@ private:
                         << ", current_generation="
                         << _sync_generation.load(std::memory_order_relaxed);
                 }
+                _submit_downlink_capture(result->offline_capture, result);
                 slot.result_queue.consumer_pop();
                 --slot.pending;
                 collect_slot_idx = (collect_slot_idx + 1) % _cpu_ldpc_slots.size();
@@ -6382,6 +6433,7 @@ private:
                 ++launch_slot.pending;
                 launch_slot_idx = (launch_slot_idx + 1) % _cpu_ldpc_slots.size();
             } else {
+                _submit_downlink_capture(task.offline_capture, nullptr);
                 _release_cpu_ldpc_task(task);
             }
         };
@@ -6410,7 +6462,10 @@ private:
                     continue;
                 }
                 llr_backoff.reset();
-                if (frame_llr.llr.empty()) continue;
+                if (frame_llr.llr.empty()) {
+                    _submit_downlink_capture(frame_llr.offline_capture, nullptr);
+                    continue;
+                }
                 if (frame_llr.generation != _sync_generation.load(std::memory_order_acquire)) {
                     LOG_RT_WARN_HZ_M(Recovery, 5)
                         << "[UE recovery] dropping stale fixed-point LLR frame"
@@ -6418,6 +6473,7 @@ private:
                         << ", current_generation="
                         << _sync_generation.load(std::memory_order_relaxed);
                     _llr_pool_i16.release(std::move(frame_llr.llr));
+                    _submit_downlink_capture(frame_llr.offline_capture, nullptr);
                     continue;
                 }
                 CpuLdpcTask task;
@@ -6427,6 +6483,7 @@ private:
                 task.rx_enqueue_time_ns = frame_llr.rx_enqueue_time_ns;
                 task.process_dequeue_time_ns = frame_llr.process_dequeue_time_ns;
                 task.demod_done_time_ns = frame_llr.demod_done_time_ns;
+                task.offline_capture = std::move(frame_llr.offline_capture);
                 dispatch_ldpc_task(std::move(task));
             } else {
                 LlrFrame frame_llr;
@@ -6437,7 +6494,10 @@ private:
                     continue;
                 }
                 llr_backoff.reset();
-                if (frame_llr.llr.empty()) continue;
+                if (frame_llr.llr.empty()) {
+                    _submit_downlink_capture(frame_llr.offline_capture, nullptr);
+                    continue;
+                }
                 if (frame_llr.generation != _sync_generation.load(std::memory_order_acquire)) {
                     LOG_RT_WARN_HZ_M(Recovery, 5)
                         << "[UE recovery] dropping stale floating-point LLR frame"
@@ -6445,6 +6505,7 @@ private:
                         << ", current_generation="
                         << _sync_generation.load(std::memory_order_relaxed);
                     _llr_pool.release(std::move(frame_llr.llr));
+                    _submit_downlink_capture(frame_llr.offline_capture, nullptr);
                     continue;
                 }
                 CpuLdpcTask task;
@@ -6454,6 +6515,7 @@ private:
                 task.rx_enqueue_time_ns = frame_llr.rx_enqueue_time_ns;
                 task.process_dequeue_time_ns = frame_llr.process_dequeue_time_ns;
                 task.demod_done_time_ns = frame_llr.demod_done_time_ns;
+                task.offline_capture = std::move(frame_llr.offline_capture);
                 dispatch_ldpc_task(std::move(task));
             }
         }
@@ -6469,12 +6531,14 @@ private:
             if (!pending_i16.llr.empty()) {
                 _llr_pool_i16.release(std::move(pending_i16.llr));
             }
+            _submit_downlink_capture(pending_i16.offline_capture, nullptr);
         }
         LlrFrame pending_float;
         while (_data_llr_buffer.try_pop(pending_float)) {
             if (!pending_float.llr.empty()) {
                 _llr_pool.release(std::move(pending_float.llr));
             }
+            _submit_downlink_capture(pending_float.offline_capture, nullptr);
         }
     }
 };
