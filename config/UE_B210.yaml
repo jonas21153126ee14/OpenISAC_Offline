@@ -1,3 +1,7 @@
+# ===== Radio backend =====
+radio:
+  radio_backend: uhd  # Physical USRP; do not start ChannelSimulator
+
 # ===== RF / Sampling =====
 rf_sampling:
   sample_rate: 50000000  # Baseband sample rate (Hz)
@@ -54,6 +58,8 @@ downlink:
 
 # ===== Uplink =====
 uplink:
+  enabled: true  # Record and analyze UE-to-BS uplink together with downlink
+  duplex_mode: tdd  # Shared carrier with the configured uplink symbol window
   idle_waveform: random_qpsk  # UE uplink idle waveform when no UDP payload is queued
   symbol_start: 90  # TDD only; first uplink symbol in the downlink frame
   symbol_count: 10  # TDD only; uplink window length in OFDM symbols; 0 disables TDD uplink
@@ -163,3 +169,18 @@ runtime:
   default_out_ip: 127.0.0.1  # Default destination IP for UDP payload and VOFA+ debug outputs
   vofa_debug_ip: ""  # VOFA+ debug output IP
   vofa_debug_port: 12347  # VOFA+ debug output port
+
+# ===== Offline Recorder =====
+offline_recorder:
+  enable: true
+  output_dir: ./data/usrp_record_run001
+  dataset_id: usrp_record_run001_ue
+  node_id: ue0
+  profile: isac_full
+  queue_capacity_frames: 256
+  start_trigger: first_payload
+  start_frame: 0
+  max_frames: 100
+  frame_stride: 1
+  drop_policy: drop_newest
+  yaml_snapshots: [BS.yaml, UE.yaml]

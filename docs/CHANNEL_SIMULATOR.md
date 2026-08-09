@@ -36,16 +36,17 @@ USRP. `radio_backend: uhd` (the default) keeps the hardware behaviour.
 
 ## Build
 
-```
-cd build && cmake .. && make -j ChannelSimulator BS UE
+```bash
+cmake -S . -B build-release -DCMAKE_BUILD_TYPE=Release
+cmake --build build-release --parallel --target ChannelSimulator BS UE
 ```
 
 ## Run (three terminals, same machine)
 
 ```
-cd build
-cp ../config/BS_Sim.yaml   BS.yaml
-cp ../config/UE_Sim.yaml UE.yaml
+cd build-release
+cp ../config/BS_Sim_Record.yaml BS.yaml
+cp ../config/UE_Sim_Record.yaml UE.yaml
 
 # 1) start the "air" FIRST (it creates the shared memory and is the sample clock)
 ./ChannelSimulator                 # reads BS.yaml (+ its simulation: block)
@@ -73,7 +74,7 @@ There are two ways to disable sensing RX: set `enable_sensing_rx: false`, or set
 To view monostatic sensing results, run `python3 scripts/plot_sensing_fast.py`. As in
 hardware mode, RD streaming starts when the viewer connects.
 
-## Configuring the channel (`simulation:` block in BS_Sim.yaml)
+## Configuring the channel (`simulation:` block in BS_Sim_Record.yaml)
 
 ```yaml
 radio_backend: sim
@@ -81,7 +82,7 @@ simulation:
   session: oisac_sim             # must match across all three processes
   enable_comm_rx: true           # produce the comm RX path (false = sensing-only, no UE)
   enable_sensing_rx: true        # produce the sensing RX paths (false = comm-only)
-  enable_uplink: false           # route UE ul.tx to BS rx.ul; true in BS_Sim_Duplex.yaml
+  enable_uplink: true            # route UE ul.tx to BS rx.ul
   pacing_enabled: true           # pace shared-memory output to wall-clock sample time
   noise_power_dbfs: -50          # AWGN per RX channel; <= -200 disables
   cfo_hz: 0.0                    # initial BS->UE CFO; UE->BS is opposite/scaled and follows TX retune

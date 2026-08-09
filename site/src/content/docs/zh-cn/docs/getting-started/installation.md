@@ -48,7 +48,7 @@ git clone https://github.com/zhouzhiwen2000/OpenISAC.git
 *   **配置文件名**: `BS` 读取 `BS.yaml`，`UE` 读取 `UE.yaml`。
 *   **首次运行**: 模板 YAML 统一放在 `config/` 目录。请将 `config/BS_X310.yaml` / `config/BS_B210.yaml` 或
     `config/UE_X310.yaml` / `config/UE_B210.yaml` 复制为 `BS.yaml` / `UE.yaml`，再按需修改。
-    B210 TDD 双工预设可直接复制 `config/BS_B210_Duplex.yaml` 和 `config/UE_B210_Duplex.yaml`。
+    保留的 X310 与 B210 模板已经启用 TDD 上行和 Offline Recorder。
 
 ## 前端 (Python)
 

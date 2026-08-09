@@ -10,8 +10,9 @@ OUT="$ROOT/measurement/sim_profile"
 mkdir -p "$OUT"
 cd "$BUILD" || exit 1
 
-cp "$ROOT/config/BS_Sim.yaml"   BS.yaml
-cp "$ROOT/config/UE_Sim.yaml" UE.yaml
+cp "$ROOT/config/BS_Sim_Record.yaml" BS.yaml
+cp "$ROOT/config/UE_Sim_Record.yaml" UE.yaml
+sed -i '/^offline_recorder:/,$ s/enable: true/enable: false/' BS.yaml UE.yaml
 # Enable demod timing reports via hierarchical logging (replaces profiling_modules).
 python3 - <<'PY'
 from pathlib import Path

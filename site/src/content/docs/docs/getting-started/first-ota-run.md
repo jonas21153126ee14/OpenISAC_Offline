@@ -27,8 +27,8 @@ cp ../config/BS_B210.yaml BS.yaml
 sudo ../scripts/isolate_cpus.py
 sudo ../scripts/isolate_cpus.py run ./BS
 
-# For B210 duplex:
-cp ../config/BS_B210_Duplex.yaml BS.yaml
+# For B210:
+cp ../config/BS_B210.yaml BS.yaml
 sudo ../scripts/isolate_cpus.py
 sudo ../scripts/isolate_cpus.py run ./BS
 ```
@@ -48,8 +48,8 @@ cp ../config/UE_B210.yaml UE.yaml
 sudo ../scripts/isolate_cpus.py
 sudo ../scripts/isolate_cpus.py run ./UE
 
-# For B210 duplex:
-cp ../config/UE_B210_Duplex.yaml UE.yaml
+# For B210:
+cp ../config/UE_B210.yaml UE.yaml
 sudo ../scripts/isolate_cpus.py
 sudo ../scripts/isolate_cpus.py run ./UE
 ```

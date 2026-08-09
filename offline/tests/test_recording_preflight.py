@@ -3,6 +3,7 @@ from __future__ import annotations
 import importlib.util
 import sys
 import unittest
+import tempfile
 from pathlib import Path
 
 
@@ -95,6 +96,83 @@ class RecordingPreflightTests(unittest.TestCase):
         self.assertEqual(minimal.bs_sensing_bytes, 0)
         self.assertEqual(minimal.ue_sensing_bytes, 0)
         self.assertLess(minimal.total_bytes, full.total_bytes)
+
+    def test_physical_usrp_pair_does_not_require_simulation_section(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            launch = Path(temporary)
+            (launch / "BS.yaml").write_text("bs", encoding="utf-8")
+            (launch / "UE.yaml").write_text("ue", encoding="utf-8")
+            bs = _config()
+            ue = _config()
+            for config, dataset_id in ((bs, "physical_bs"), (ue, "physical_ue")):
+                config["radio"] = {"radio_backend": "uhd"}
+                config["usrp_device"] = {
+                    "device_args": "type=x300,addr=192.168.40.2",
+                    "clock_source": "external",
+                    "time_source": "external",
+                }
+                config["uplink"] = {
+                    "enabled": True,
+                    "duplex_mode": "tdd",
+                    "symbol_start": 90,
+                    "symbol_count": 10,
+                    "guard_symbols": 1,
+                }
+                config["offline_recorder"].update(
+                    {
+                        "enable": True,
+                        "output_dir": "data/run",
+                        "dataset_id": dataset_id,
+                        "queue_capacity_frames": 64,
+                        "start_trigger": "first_payload",
+                        "start_frame": 0,
+                        "frame_stride": 1,
+                        "yaml_snapshots": ["BS.yaml", "UE.yaml"],
+                    }
+                )
+
+            errors, warnings = preflight._recording_pair_issues(bs, ue, launch)
+
+            self.assertEqual(errors, [])
+            self.assertTrue(warnings)
+
+    def test_physical_pair_rejects_disabled_uplink_on_one_side(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            launch = Path(temporary)
+            (launch / "BS.yaml").write_text("bs", encoding="utf-8")
+            (launch / "UE.yaml").write_text("ue", encoding="utf-8")
+            bs = _config()
+            ue = _config()
+            for config, dataset_id in ((bs, "physical_bs"), (ue, "physical_ue")):
+                config["radio"] = {"radio_backend": "uhd"}
+                config["usrp_device"] = {
+                    "device_args": "type=x300,addr=192.168.40.2",
+                    "clock_source": "external",
+                }
+                config["uplink"] = {
+                    "enabled": True,
+                    "duplex_mode": "tdd",
+                    "symbol_start": 90,
+                    "symbol_count": 10,
+                    "guard_symbols": 1,
+                }
+                config["offline_recorder"].update(
+                    {
+                        "enable": True,
+                        "output_dir": "data/run",
+                        "dataset_id": dataset_id,
+                        "queue_capacity_frames": 64,
+                        "start_trigger": "first_payload",
+                        "start_frame": 0,
+                        "frame_stride": 1,
+                        "yaml_snapshots": ["BS.yaml", "UE.yaml"],
+                    }
+                )
+            ue["uplink"]["enabled"] = False
+
+            errors, _ = preflight._recording_pair_issues(bs, ue, launch)
+
+            self.assertTrue(any("uplink.enabled" in item for item in errors))
 
 
 if __name__ == "__main__":

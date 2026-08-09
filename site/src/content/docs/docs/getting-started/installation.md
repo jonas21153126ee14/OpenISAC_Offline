@@ -50,7 +50,7 @@ The system uses YAML files for runtime configuration.
 *   **First run**:
     Template YAML files live in `config/`. Copy `config/BS_X310.yaml` / `config/BS_B210.yaml` or
     `config/UE_X310.yaml` / `config/UE_B210.yaml` to `BS.yaml` / `UE.yaml`, then edit them in place.
-    For the B210 TDD duplex preset, copy `config/BS_B210_Duplex.yaml` and `config/UE_B210_Duplex.yaml`.
+    The retained X310 and B210 templates already enable the TDD uplink and Offline Recorder.
 
 ## Frontend (Python)
 

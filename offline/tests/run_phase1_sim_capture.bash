@@ -20,19 +20,25 @@ if [[ -e "$OUTPUT_DIR" ]]; then
 fi
 mkdir "$OUTPUT_DIR"
 
-cp "$ROOT_DIR/config/BS_Sim.yaml" "$BUILD_DIR/BS.yaml"
-cp "$ROOT_DIR/config/UE_Sim.yaml" "$BUILD_DIR/UE.yaml"
+cp "$ROOT_DIR/config/BS_Sim_Record.yaml" "$BUILD_DIR/BS.yaml"
+cp "$ROOT_DIR/config/UE_Sim_Record.yaml" "$BUILD_DIR/UE.yaml"
 sed -i \
-    -e 's/cfo_hz: 5000/cfo_hz: 0/' \
+    -e 's/cfo_hz: 5000.0/cfo_hz: 0.0/' \
     -e 's/predictive_delay: true/predictive_delay: false/' \
     -e 's/enable_sensing_rx: true/enable_sensing_rx: false/' \
+    -e 's/rx_channel_count: 4/rx_channel_count: 0/' \
     -e 's/modules: {}/modules: {mod_profiling: info, mod_ldpc_profiling: info}/' \
-    -e '/^offline_recorder:/,$ s/enable: false/enable: true/' \
-    -e "/^offline_recorder:/,\$ s#output_dir: capture#output_dir: $OUTPUT_DIR#" \
-    -e '/^offline_recorder:/,$ s/queue_capacity_frames: 8/queue_capacity_frames: 64/' \
-    -e '/^offline_recorder:/,$ s/start_frame: 0/start_frame: 500/' \
-    -e '/^offline_recorder:/,$ s/max_frames: 0/max_frames: 10/' \
+    -e "/^offline_recorder:/,\$ s#output_dir: ./data/sim_record_run001#output_dir: $OUTPUT_DIR#" \
+    -e '/^offline_recorder:/,$ s/profile: isac_full/profile: communication_full/' \
+    -e '/^offline_recorder:/,$ s/queue_capacity_frames: 256/queue_capacity_frames: 64/' \
+    -e '/^offline_recorder:/,$ s/max_frames: 100/max_frames: 10/' \
     "$BUILD_DIR/BS.yaml" "$BUILD_DIR/UE.yaml"
+sed -i \
+    -e 's/dataset_id: sim_record_run001_bs/dataset_id: openisac_bs_sim/' \
+    "$BUILD_DIR/BS.yaml"
+sed -i \
+    -e 's/dataset_id: sim_record_run001_ue/dataset_id: openisac_ue_sim/' \
+    "$BUILD_DIR/UE.yaml"
 
 cd "$BUILD_DIR"
 ./ChannelSimulator BS.yaml >phase1_sim.log 2>&1 &

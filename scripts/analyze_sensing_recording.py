@@ -6,6 +6,8 @@ from __future__ import annotations
 import argparse
 import csv
 import math
+import shutil
+import subprocess
 import sys
 from collections import defaultdict
 from dataclasses import replace
@@ -28,7 +30,6 @@ from offline_analysis_common import (
     discover_dataset_roots,
     issue_rows,
     live_message,
-    open_plot,
     read_json_if_present,
     write_json,
 )
@@ -45,13 +46,21 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("recording", nargs="?", type=Path)
     parser.add_argument("--output", type=Path, help="分析輸出資料夾")
     parser.add_argument("--no-plots", action="store_true", help="略過 RD PNG")
-    parser.add_argument("--no-open-plots", action="store_true", help="產生圖片但不自動開啟")
+    parser.add_argument(
+        "--no-open-plots",
+        action="store_true",
+        help="相容舊指令；感測分析現在一律不自動開啟圖片",
+    )
+    parser.add_argument("--no-videos", action="store_true", help="不將 RD 圖序列合併成影片")
     parser.add_argument(
         "--allow-anomalies",
         action="store_true",
         help="偵測到資料錯誤或不合理指標時仍以 exit code 0 結束",
     )
-    parser.add_argument("--max-plots", type=int, default=20, help="最多輸出的 RD PNG 數")
+    parser.add_argument(
+        "--max-plots", type=int, default=20,
+        help="每個 Dataset/role 最多輸出的 RD PNG 數",
+    )
     parser.add_argument("--cfar-alpha-db", type=float, default=18.5)
     parser.add_argument("--cfar-min-power-db", type=float, default=-80.0)
     parser.add_argument("--cfar-max-targets", type=int, default=8)
@@ -285,6 +294,100 @@ def _plot_rd(
     fig.colorbar(image, ax=ax, label="Magnitude (dB)")
     fig.savefig(path, dpi=160)
     plt.close(fig)
+
+
+def _concat_line(path: Path) -> str:
+    """Return one ffconcat-safe file line for an absolute path."""
+
+    escaped = str(path.resolve()).replace("'", "'\\''")
+    return f"file '{escaped}'"
+
+
+def _create_video_variants(
+    output: Path,
+    plot_groups: dict[tuple[str, str], list[Path]],
+    *,
+    ffmpeg: str | None = None,
+    base_fps: float = 10.0,
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """Create 0.1x and 0.01x MP4 variants for each Dataset/role plot sequence."""
+
+    if not math.isfinite(base_fps) or base_fps <= 0.0:
+        raise ValueError("video base_fps 必須是正有限值")
+    executable = ffmpeg or shutil.which("ffmpeg")
+    if not executable:
+        warning = "找不到 ffmpeg；RD PNG 已保存，但未建立慢放影片"
+        live_message(warning, level="WARNING")
+        return [], [warning]
+
+    videos: list[dict[str, Any]] = []
+    warnings: list[str] = []
+    for (dataset_id, role), paths in sorted(plot_groups.items()):
+        frames = [Path(path).resolve() for path in paths if Path(path).is_file()]
+        if not frames:
+            continue
+        safe_dataset = "".join(ch if ch.isalnum() or ch in "_-" else "_" for ch in dataset_id)
+        safe_role = "".join(ch if ch.isalnum() or ch in "_-" else "_" for ch in role)
+        for speed in (0.1, 0.01):
+            token = "0p1x" if speed == 0.1 else "0p01x"
+            video_path = output / f"rd_video_{safe_dataset}_{safe_role}_{token}.mp4"
+            concat_path = output / f".rd_video_{safe_dataset}_{safe_role}_{token}.ffconcat"
+            duration = 1.0 / (base_fps * speed)
+            lines = ["ffconcat version 1.0"]
+            for frame in frames:
+                lines.extend((_concat_line(frame), f"duration {duration:.9f}"))
+            # ffmpeg ignores the last duration unless the last frame is repeated.
+            lines.append(_concat_line(frames[-1]))
+            concat_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+            command = [
+                executable,
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-y",
+                "-f",
+                "concat",
+                "-safe",
+                "0",
+                "-i",
+                str(concat_path),
+                "-vf",
+                "scale=trunc(iw/2)*2:trunc(ih/2)*2,fps=10",
+                "-c:v",
+                "libx264",
+                "-preset",
+                "veryfast",
+                "-crf",
+                "23",
+                "-pix_fmt",
+                "yuv420p",
+                "-movflags",
+                "+faststart",
+                str(video_path),
+            ]
+            try:
+                subprocess.run(command, check=True, capture_output=True, text=True)
+                if not video_path.is_file() or video_path.stat().st_size <= 0:
+                    raise RuntimeError("ffmpeg 未產生非空影片")
+                item = {
+                    "dataset_id": dataset_id,
+                    "role": role,
+                    "speed": speed,
+                    "frame_count": len(frames),
+                    "path": str(video_path),
+                }
+                videos.append(item)
+                live_message(
+                    f"RD 影片 {speed:g}x：{video_path}", level="PLOT"
+                )
+            except (OSError, subprocess.SubprocessError, RuntimeError) as exc:
+                detail = getattr(exc, "stderr", None)
+                warning = f"{dataset_id}/{role} {speed:g}x RD 影片建立失敗：{detail or exc}"
+                warnings.append(warning)
+                live_message(warning, level="WARNING")
+            finally:
+                concat_path.unlink(missing_ok=True)
+    return videos, warnings
 
 
 def _write_csv(path: Path, rows: list[dict[str, Any]]) -> None:
@@ -553,6 +656,7 @@ def _node_sensing_report(
     target_rows: list[dict[str, Any]],
     tracks: list[dict[str, Any]],
     plots: list[str],
+    videos: list[dict[str, Any]],
 ) -> dict[str, Any]:
     if side == "bs":
         predicate = lambda role: schema.is_monostatic_role(role)
@@ -573,6 +677,7 @@ def _node_sensing_report(
         "frames": frames,
         "tracks": local_tracks,
         "plots": [path for path in plots if any(role in path for role in role_names)],
+        "videos": [item for item in videos if item.get("role") in role_names],
     }
 
 
@@ -583,6 +688,7 @@ def analyze(selected: Path, output: Path, args: argparse.Namespace) -> dict[str,
     frame_rows: list[dict[str, Any]] = []
     target_rows: list[dict[str, Any]] = []
     plots: list[str] = []
+    plot_groups: dict[tuple[str, str], list[Path]] = defaultdict(list)
     mti_filters: dict[tuple[str, str, int], OpenISACMTIFilter] = {}
     sensing_pairs = 0
     sensing_batches = 0
@@ -802,7 +908,11 @@ def analyze(selected: Path, output: Path, args: argparse.Namespace) -> dict[str,
                             "frame": str(frame.path),
                         }
                     )
-                if not args.no_plots and len(plots) < max(0, int(args.max_plots)):
+                plot_key = (str(dataset["dataset_id"]), role)
+                if (
+                    not args.no_plots
+                    and len(plot_groups[plot_key]) < max(0, int(args.max_plots))
+                ):
                     plot_path = output / (
                         f"rd_{dataset['dataset_id']}_{role}_"
                         f"{int(frame.index_entry['local_capture_index']):09d}.png"
@@ -813,14 +923,19 @@ def analyze(selected: Path, output: Path, args: argparse.Namespace) -> dict[str,
                         f"{dataset['dataset_id']} / {role} / frame {frame.index_entry['local_capture_index']}",
                     )
                     plots.append(str(plot_path))
-                    open_plot(plot_path, enabled=not args.no_open_plots)
+                    plot_groups[plot_key].append(plot_path)
+
+    videos: list[dict[str, Any]] = []
+    video_warnings: list[str] = []
+    if not args.no_plots and not args.no_videos:
+        videos, video_warnings = _create_video_variants(output, plot_groups)
 
     tracks = _consolidate_tracks(target_rows)
     truth_metrics = _truth_summary(frame_rows)
     anomalies = _sensing_anomalies(datasets, frame_rows, tracks)
     node_reports = {
-        "bs": _node_sensing_report("bs", frame_rows, target_rows, tracks, plots),
-        "ue": _node_sensing_report("ue", frame_rows, target_rows, tracks, plots),
+        "bs": _node_sensing_report("bs", frame_rows, target_rows, tracks, plots, videos),
+        "ue": _node_sensing_report("ue", frame_rows, target_rows, tracks, plots, videos),
     }
     public_datasets = [{key: value for key, value in item.items() if key != "loader"} for item in datasets]
     report = {
@@ -843,6 +958,8 @@ def analyze(selected: Path, output: Path, args: argparse.Namespace) -> dict[str,
         "tracks": tracks,
         "truth_metrics": truth_metrics,
         "plots": plots,
+        "videos": videos,
+        "video_warnings": video_warnings,
         "node_reports": {
             "bs": str(output / "bs_sensing_report.json"),
             "ue": str(output / "ue_sensing_report.json"),
@@ -909,7 +1026,8 @@ def main(argv: list[str] | None = None) -> int:
     print(
         f"  batches={report['processed_batches']} failed={report['failed_batches']} "
         f"detection_observations={report['detection_observations']} "
-        f"tracks={report['detected_tracks']} plots={len(report['plots'])}",
+        f"tracks={report['detected_tracks']} plots={len(report['plots'])} "
+        f"videos={len(report['videos'])}",
         flush=True,
     )
     if not report["health_ok"] and not args.allow_anomalies:

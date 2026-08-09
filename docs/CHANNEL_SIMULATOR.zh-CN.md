@@ -18,16 +18,17 @@
 
 ## 编译
 
-```
-cd build && cmake .. && make -j ChannelSimulator BS UE
+```bash
+cmake -S . -B build-release -DCMAKE_BUILD_TYPE=Release
+cmake --build build-release --parallel --target ChannelSimulator BS UE
 ```
 
 ## 运行（同一台机器，三个终端）
 
 ```
-cd build
-cp ../config/BS_Sim.yaml   BS.yaml
-cp ../config/UE_Sim.yaml UE.yaml
+cd build-release
+cp ../config/BS_Sim_Record.yaml BS.yaml
+cp ../config/UE_Sim_Record.yaml UE.yaml
 
 # 1) 先启动"空口"（它创建共享内存，并充当采样时钟）
 ./ChannelSimulator                 # 读取 BS.yaml（及其中的 simulation: 块）
@@ -48,7 +49,7 @@ cp ../config/UE_Sim.yaml UE.yaml
 
 需要查看单站感知结果时，运行 `python3 scripts/plot_sensing_fast.py`。与硬件模式一致，RD 数据流由查看器连接后触发启动。
 
-## 配置信道（BS_Sim.yaml 中的 `simulation:` 块）
+## 配置信道（BS_Sim_Record.yaml 中的 `simulation:` 块）
 
 ```yaml
 radio_backend: sim
@@ -56,7 +57,7 @@ simulation:
   session: oisac_sim             # 三个进程必须保持一致
   enable_comm_rx: true           # 生成通信 RX 路径（false = 仅感知，不运行UE）
   enable_sensing_rx: true        # 生成感知 RX 路径（false = 仅通信）
-  enable_uplink: false           # 将 UE ul.tx 路由到 BS rx.ul；BS_Sim_Duplex.yaml 中为 true
+  enable_uplink: true            # 将 UE ul.tx 路由到 BS rx.ul
   pacing_enabled: true           # 按 wall-clock 采样时间释放共享内存输出
   noise_power_dbfs: -50          # 每个 RX 通道的 AWGN 功率；<= -200 表示关闭
   cfo_hz: 0.0                    # BS->UE 初始 CFO；UE->BS 反号/按载频比缩放并跟随 TX retune

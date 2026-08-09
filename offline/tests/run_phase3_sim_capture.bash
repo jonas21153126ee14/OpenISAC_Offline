@@ -25,8 +25,8 @@ if [[ -e "$OUTPUT_DIR" ]]; then
 fi
 mkdir "$OUTPUT_DIR"
 
-cp "$ROOT_DIR/config/BS_Sim_Duplex.yaml" "$BUILD_DIR/BS.yaml"
-cp "$ROOT_DIR/config/UE_Sim_Duplex.yaml" "$BUILD_DIR/UE.yaml"
+cp "$ROOT_DIR/config/BS_Sim_Record.yaml" "$BUILD_DIR/BS.yaml"
+cp "$ROOT_DIR/config/UE_Sim_Record.yaml" "$BUILD_DIR/UE.yaml"
 sed -i \
     -e "s/session: oisac_sim/session: oisac_phase3_${MODE}/" \
     -e "s/duplex_mode: tdd/duplex_mode: $MODE/" \
@@ -37,39 +37,17 @@ sed -i \
     -e 's/mono_sensing_output_enabled: true/mono_sensing_output_enabled: false/' \
     -e 's/bi_enabled: true/bi_enabled: false/' \
     -e 's/bi_sensing_output_enabled: true/bi_sensing_output_enabled: false/' \
+    -e "/^offline_recorder:/,\$ s#output_dir: ./data/sim_record_run001#output_dir: $OUTPUT_DIR#" \
+    -e '/^offline_recorder:/,$ s/profile: isac_full/profile: communication_full/' \
+    -e '/^offline_recorder:/,$ s/queue_capacity_frames: 256/queue_capacity_frames: 64/' \
+    -e '/^offline_recorder:/,$ s/max_frames: 100/max_frames: 12/' \
     "$BUILD_DIR/BS.yaml" "$BUILD_DIR/UE.yaml"
-
-cat >>"$BUILD_DIR/BS.yaml" <<EOF
-
-offline_recorder:
-  enable: true
-  output_dir: $OUTPUT_DIR
-  dataset_id: phase3_bs_${MODE}
-  node_id: bs0
-  profile: communication_full
-  queue_capacity_frames: 64
-  start_frame: 500
-  max_frames: 12
-  frame_stride: 1
-  drop_policy: drop_newest
-  yaml_snapshots: [BS.yaml, UE.yaml]
-EOF
-
-cat >>"$BUILD_DIR/UE.yaml" <<EOF
-
-offline_recorder:
-  enable: true
-  output_dir: $OUTPUT_DIR
-  dataset_id: phase3_ue_${MODE}
-  node_id: ue0
-  profile: communication_full
-  queue_capacity_frames: 64
-  start_frame: 100
-  max_frames: 12
-  frame_stride: 1
-  drop_policy: drop_newest
-  yaml_snapshots: [BS.yaml, UE.yaml]
-EOF
+sed -i \
+    -e "s/dataset_id: sim_record_run001_bs/dataset_id: phase3_bs_${MODE}/" \
+    "$BUILD_DIR/BS.yaml"
+sed -i \
+    -e "s/dataset_id: sim_record_run001_ue/dataset_id: phase3_ue_${MODE}/" \
+    "$BUILD_DIR/UE.yaml"
 
 cd "$BUILD_DIR"
 ./ChannelSimulator BS.yaml >"phase3_${MODE}_sim.log" 2>&1 &

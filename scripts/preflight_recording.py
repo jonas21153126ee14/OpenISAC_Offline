@@ -236,6 +236,102 @@ def _resolve_output(config: dict[str, Any], launch_dir: Path) -> tuple[Path, Pat
     return output, output / dataset_id
 
 
+def _radio_backend(config: dict[str, Any]) -> str:
+    radio = config.get("radio", {})
+    if radio is None:
+        radio = {}
+    radio = _mapping(radio, "radio")
+    backend = radio.get("radio_backend", "uhd")
+    if backend not in {"sim", "uhd"}:
+        raise ValueError(f"radio.radio_backend 必須是 sim 或 uhd，目前為 {backend!r}")
+    return str(backend)
+
+
+def _recording_pair_issues(
+    bs: dict[str, Any], ue: dict[str, Any], launch_dir: Path
+) -> tuple[list[str], list[str]]:
+    """Validate runtime-sensitive settings shared by simulation and physical USRP."""
+
+    errors: list[str] = []
+    warnings: list[str] = []
+    bs_backend = _radio_backend(bs)
+    ue_backend = _radio_backend(ue)
+    if bs_backend != ue_backend:
+        errors.append(f"radio_backend 不一致：BS={bs_backend!r}, UE={ue_backend!r}")
+        return errors, warnings
+
+    if bs_backend == "sim":
+        bs_session = _mapping(bs.get("simulation"), "BS.simulation").get("session")
+        ue_session = _mapping(ue.get("simulation"), "UE.simulation").get("session")
+        if not isinstance(bs_session, str) or not bs_session:
+            errors.append("BS simulation.session 必須是非空字串")
+        if bs_session != ue_session:
+            errors.append(f"simulation.session 不一致：BS={bs_session!r}, UE={ue_session!r}")
+    else:
+        for label, config in (("BS", bs), ("UE", ue)):
+            usrp = _mapping(config.get("usrp_device"), f"{label}.usrp_device")
+            device_args = usrp.get("device_args")
+            if not isinstance(device_args, str) or not device_args.strip():
+                errors.append(f"{label}.usrp_device.device_args 必須明確指定 USRP")
+            clock = config.get("clock_time", usrp)
+            clock = _mapping(clock, f"{label}.clock/time")
+            clock_source = clock.get("clock_source", "")
+            time_source = clock.get("time_source", "")
+            if clock_source not in {"internal", "external", "gpsdo"}:
+                errors.append(
+                    f"{label} clock_source={clock_source!r}，必須是 internal/external/gpsdo"
+                )
+            if time_source not in {"", "internal", "external", "gpsdo"}:
+                errors.append(
+                    f"{label} time_source={time_source!r}，必須是 internal/external/gpsdo"
+                )
+        warnings.append(
+            "USRP preflight 只能檢查 YAML；仍須執行 uhd_find_devices/uhd_usrp_probe，"
+            "並實際確認 10 MHz、PPS、RF 衰減與天線接線"
+        )
+
+    for label, config in (("BS", bs), ("UE", ue)):
+        recorder = _mapping(config.get("offline_recorder"), f"{label}.offline_recorder")
+        if recorder.get("enable") is not True:
+            errors.append(f"{label}.offline_recorder.enable 必須是 true")
+        if recorder.get("start_trigger", "immediate") == "first_payload":
+            if recorder.get("start_frame", 0) != 0:
+                errors.append(
+                    f"{label}.offline_recorder.start_frame 在 first_payload 模式必須是 0"
+                )
+        if int(recorder.get("queue_capacity_frames", 0) or 0) < 1:
+            errors.append(f"{label}.offline_recorder.queue_capacity_frames 必須 >= 1")
+        if int(recorder.get("frame_stride", 0) or 0) != 1:
+            errors.append(
+                f"{label}.offline_recorder.frame_stride 必須是 1，才能可靠保留共同 packet_sequence"
+            )
+        snapshots = recorder.get("yaml_snapshots", [])
+        if not isinstance(snapshots, list):
+            errors.append(f"{label}.offline_recorder.yaml_snapshots 必須是 list")
+        else:
+            for snapshot in snapshots:
+                if not isinstance(snapshot, str) or not snapshot:
+                    errors.append(f"{label}.offline_recorder.yaml_snapshots 含無效路徑")
+                    continue
+                path = Path(snapshot).expanduser()
+                if not path.is_absolute():
+                    path = launch_dir / path
+                if not path.is_file():
+                    errors.append(f"{label} 設定快照不存在：{path.resolve()}")
+
+    bs_uplink = _mapping(bs.get("uplink"), "BS.uplink")
+    ue_uplink = _mapping(ue.get("uplink"), "UE.uplink")
+    if bool(bs_uplink.get("enabled", False)) != bool(ue_uplink.get("enabled", False)):
+        errors.append("BS/UE uplink.enabled 必須一致")
+    if bool(bs_uplink.get("enabled", False)):
+        if bs_uplink.get("duplex_mode", "tdd") != ue_uplink.get("duplex_mode", "tdd"):
+            errors.append("BS/UE uplink.duplex_mode 必須一致")
+        for key in ("symbol_start", "symbol_count", "guard_symbols"):
+            if bs_uplink.get(key) != ue_uplink.get(key):
+                errors.append(f"BS/UE uplink.{key} 必須一致")
+    return errors, warnings
+
+
 def _existing_parent(path: Path) -> Path:
     current = path
     while not current.exists() and current.parent != current:
@@ -273,11 +369,8 @@ def main(argv: list[str] | None = None) -> int:
         bs_output, bs_dataset = _resolve_output(bs, launch_dir)
         ue_output, ue_dataset = _resolve_output(ue, launch_dir)
 
-        bs_session = _mapping(bs.get("simulation"), "BS.simulation").get("session")
-        ue_session = _mapping(ue.get("simulation"), "UE.simulation").get("session")
-        errors: list[str] = []
-        if bs_session != ue_session:
-            errors.append(f"simulation.session 不一致：BS={bs_session!r}, UE={ue_session!r}")
+        errors, warnings = _recording_pair_issues(bs, ue, launch_dir)
+        backend = _radio_backend(bs)
         if bs_dataset == ue_dataset:
             errors.append("BS 與 UE 的 dataset_id 不可相同")
         for dataset in (bs_dataset, ue_dataset):
@@ -301,6 +394,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"  Metadata 估計：{_human_size(estimate.metadata_bytes)}", flush=True)
         print(f"  加安全係數後：{_human_size(required)}", flush=True)
         print(f"  磁碟可用：{_human_size(free)}", flush=True)
+        print(f"  Radio backend：{backend}", flush=True)
+        for message in warnings:
+            print(f"[警告] {message}", flush=True)
         if free - reserve < required:
             errors.append(
                 "磁碟容量不足：扣除保留空間後，無法容納安全係數後的估計量"
@@ -312,7 +408,10 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         print(f"  BS Dataset：{bs_dataset}", flush=True)
         print(f"  UE Dataset：{ue_dataset}", flush=True)
-        print("錄製前檢查成功，可以啟動 ChannelSimulator、BS、UE。", flush=True)
+        if backend == "sim":
+            print("錄製前檢查成功，可以啟動 ChannelSimulator、BS、UE。", flush=True)
+        else:
+            print("錄製前檢查成功，可以在完成硬體檢查後啟動 BS、UE。", flush=True)
         return 0
     except Exception as exc:
         print(f"[錯誤] 錄製前檢查無法完成：{exc}", file=sys.stderr, flush=True)

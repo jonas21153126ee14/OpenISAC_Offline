@@ -27,8 +27,8 @@ Run the three processes on the same machine in three terminals:
 
 ```bash
 cd build
-cp ../config/BS_Sim.yaml BS.yaml
-cp ../config/UE_Sim.yaml UE.yaml
+cp ../config/BS_Sim_Record.yaml BS.yaml
+cp ../config/UE_Sim_Record.yaml UE.yaml
 
 # 1) start the "air" FIRST (it creates the shared memory and is the sample clock)
 ./ChannelSimulator                 # reads BS.yaml (+ its simulation: block)
@@ -46,8 +46,8 @@ Use the dedicated pair when validating bidirectional timing and absolute eRTM de
 
 ```bash
 cd build
-cp ../config/BS_Sim_eRTM.yaml BS.yaml
-cp ../config/UE_Sim_eRTM.yaml UE.yaml
+cp ../config/BS_Sim_Record.yaml BS.yaml
+cp ../config/UE_Sim_Record.yaml UE.yaml
 
 ./ChannelSimulator  # terminal 1
 ./BS                # terminal 2
@@ -70,7 +70,7 @@ To view monostatic sensing results, run `python3 scripts/plot_sensing_fast.py`. 
 
 ## Configuration
 
-Configure the channel in the `simulation:` block in `BS_Sim.yaml`:
+Configure the channel in the `simulation:` block in `BS_Sim_Record.yaml`:
 
 ```yaml
 radio_backend: sim
@@ -78,7 +78,7 @@ simulation:
   session: oisac_sim             # must match across all three processes
   enable_comm_rx: true           # produce the comm RX path (false = sensing-only, no UE)
   enable_sensing_rx: true        # produce the sensing RX paths (false = comm-only)
-  enable_uplink: false           # route UE ul.tx to BS rx.ul; true in BS_Sim_Duplex.yaml
+  enable_uplink: true            # route UE ul.tx to BS rx.ul
   pacing_enabled: true           # pace shared-memory output to wall-clock sample time
   noise_power_dbfs: -50          # AWGN per RX channel; <= -200 disables
   cfo_hz: 0.0                    # initial BS->UE CFO; UE->BS is opposite/scaled and follows TX retune

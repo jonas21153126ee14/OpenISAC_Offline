@@ -692,7 +692,7 @@ def _aggregate_link_metrics(
 
     if not matches:
         metric_errors.append(
-            "TX/RX 沒有共同 packet_sequence、可信 radio_time_ns 對齊或 air_frame_seq；"
+            "TX/RX 沒有共同 packet_sequence；radio_time_ns 與 air_frame_seq 只供診斷，"
             "未以資料夾順序猜測，因此 ground-truth BER/BLER/PER/SER/EVM 不可用。"
         )
     elif packet_count == 0:
@@ -966,7 +966,10 @@ def _communication_anomalies(
         denominator = min(tx_frames, rx_frames)
         ratio = matched / denominator if denominator else 0.0
         if matched == 0:
-            add("matched_zero", f"{direction} matched=0；停止使用此報告，請檢查 packet/radio-time identity")
+            add(
+                "matched_zero",
+                f"{direction} matched=0；停止使用此報告，請檢查 TX/RX packet_sequence",
+            )
         elif ratio < ratio_floor:
             add(
                 "low_match_ratio",

@@ -555,6 +555,42 @@ target_compile_options(ChannelSimulator PRIVATE
 )
 
 if(OPENISAC_BUILD_OFFLINE_TESTS)
+    add_executable(ConfigTemplateTests
+        tests/config_template_tests.cpp
+        ${OPENISAC_SRC_DIR}/AsyncLogger.cpp
+    )
+    target_include_directories(ConfigTemplateTests PRIVATE
+        ${UHD_INCLUDE_DIRS}
+        ${Boost_INCLUDE_DIRS}
+        ${FFTW3f_INCLUDE_DIRS}
+        ${YAMLCPP_INCLUDE_DIRS}
+        ${OPENISAC_ZMQ_INCLUDE_DIRS}
+        ${OPENISAC_INCLUDE_DIR}
+        ${CMAKE_CURRENT_SOURCE_DIR}
+    )
+    target_link_libraries(ConfigTemplateTests PRIVATE
+        OpenISACOfflineIO
+        ${UHD_LIBRARIES}
+        ${FFTW3f_LIBRARIES}
+        Threads::Threads
+        OpenMP::OpenMP_CXX
+        ${OPENISAC_YAMLCPP_TARGET}
+        ${YAMLCPP_LIBRARIES}
+        ${OPENISAC_ZMQ_LINK}
+        rt
+    )
+    target_compile_options(ConfigTemplateTests PRIVATE ${COMMON_COMPILE_OPTIONS})
+    add_test(
+        NAME ConfigTemplatePairs
+        COMMAND ConfigTemplateTests
+            ${CMAKE_CURRENT_SOURCE_DIR}/config/BS_Sim_Record.yaml
+            ${CMAKE_CURRENT_SOURCE_DIR}/config/UE_Sim_Record.yaml
+            ${CMAKE_CURRENT_SOURCE_DIR}/config/BS_X310.yaml
+            ${CMAKE_CURRENT_SOURCE_DIR}/config/UE_X310.yaml
+            ${CMAKE_CURRENT_SOURCE_DIR}/config/BS_B210.yaml
+            ${CMAKE_CURRENT_SOURCE_DIR}/config/UE_B210.yaml
+    )
+
     add_executable(SensingRdFixture tests/sensing_rd_fixture.cpp)
     target_include_directories(SensingRdFixture PRIVATE
         ${UHD_INCLUDE_DIRS}

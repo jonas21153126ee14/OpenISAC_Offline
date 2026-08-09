@@ -1,3 +1,7 @@
+# ===== Radio backend =====
+radio:
+  radio_backend: uhd  # Physical USRP; do not start ChannelSimulator
+
 # ===== RF / Sampling =====
 rf_sampling:
   sample_rate: 50000000  # Baseband sample rate (Hz)
@@ -47,6 +51,8 @@ downlink:
 
 # ===== Uplink =====
 uplink:
+  enabled: true  # Record and analyze UE-to-BS uplink together with downlink
+  duplex_mode: tdd  # Shared carrier with the configured uplink symbol window
   symbol_start: 90  # TDD only; first uplink symbol in the downlink frame
   symbol_count: 10  # TDD only; uplink window length in OFDM symbols; 0 disables TDD uplink
   guard_symbols: 1  # TDD only; leading guard symbols inside the uplink window
@@ -121,3 +127,18 @@ logging:
   timestamps: false  # Prefix each line with local HH:MM:SS.uuuuuu
   force_error: true  # Always emit Error (unrecoverable failures only)
   modules: {}  # Optional overrides, e.g. demod.ldpc: debug, cuda.demod: warn, ul_rx: warn
+
+# ===== Offline Recorder =====
+offline_recorder:
+  enable: true
+  output_dir: ./data/usrp_record_run001
+  dataset_id: usrp_record_run001_bs
+  node_id: bs0
+  profile: isac_full
+  queue_capacity_frames: 256
+  start_trigger: first_payload
+  start_frame: 0
+  max_frames: 100
+  frame_stride: 1
+  drop_policy: drop_newest
+  yaml_snapshots: [BS.yaml, UE.yaml]
