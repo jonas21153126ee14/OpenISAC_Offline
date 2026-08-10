@@ -65,6 +65,18 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--cfar-min-power-db", type=float, default=-80.0)
     parser.add_argument("--cfar-max-targets", type=int, default=8)
     parser.add_argument("--cfar-relative-peak-db", type=float, default=18.0)
+    parser.add_argument(
+        "--maximum-range-m",
+        type=float,
+        default=500.0,
+        help="Maximum displayed and evaluated sensing range in metres (default: 500)",
+    )
+    parser.add_argument(
+        "--maximum-absolute-velocity-mps",
+        type=float,
+        default=40.0,
+        help="Maximum displayed and evaluated absolute velocity in m/s (default: 40)",
+    )
     return parser.parse_args(argv)
 
 
@@ -261,6 +273,9 @@ def _plot_rd(
     velocities: np.ndarray,
     detections: np.ndarray,
     title: str,
+    *,
+    maximum_range_m: float,
+    maximum_absolute_velocity_mps: float,
 ) -> None:
     import matplotlib
     matplotlib.use("Agg")
@@ -269,16 +284,23 @@ def _plot_rd(
     shifted_rd = np.fft.fftshift(rd_complex, axes=0)
     shifted_velocity = np.fft.fftshift(velocities)
     rd_db = 20.0 * np.log10(np.maximum(np.abs(shifted_rd), 1.0e-12))
+    range_mask = (ranges >= 0.0) & (ranges <= maximum_range_m)
+    velocity_mask = np.abs(shifted_velocity) <= maximum_absolute_velocity_mps
+    if not np.any(range_mask) or not np.any(velocity_mask):
+        raise ValueError("The requested range/velocity display window contains no RD bins")
+    range_view = ranges[range_mask]
+    velocity_view = shifted_velocity[velocity_mask]
+    rd_view = rd_db[np.ix_(velocity_mask, range_mask)]
     fig, ax = plt.subplots(figsize=(10, 6), constrained_layout=True)
     image = ax.imshow(
-        rd_db.T,
+        rd_view.T,
         origin="lower",
         aspect="auto",
         extent=[
-            float(shifted_velocity[0]),
-            float(shifted_velocity[-1]),
-            float(ranges[0]),
-            float(ranges[-1]),
+            float(velocity_view[0]),
+            float(velocity_view[-1]),
+            float(range_view[0]),
+            float(range_view[-1]),
         ],
         cmap="viridis",
     )
@@ -290,10 +312,106 @@ def _plot_rd(
         )
     ax.set_xlabel("Doppler / radial velocity (m/s)")
     ax.set_ylabel("Range (m)")
+    ax.set_xlim(-maximum_absolute_velocity_mps, maximum_absolute_velocity_mps)
+    ax.set_ylim(0.0, maximum_range_m)
     ax.set_title(title)
     fig.colorbar(image, ax=ax, label="Magnitude (dB)")
     fig.savefig(path, dpi=160)
     plt.close(fig)
+
+
+def _evaluate_rd_view(
+    rd_complex: np.ndarray,
+    ranges: np.ndarray,
+    velocities: np.ndarray,
+    args: argparse.Namespace,
+    *,
+    min_range_bin: int,
+    exclude_dc: bool = True,
+) -> dict[str, Any]:
+    """Run peak selection and CFAR only inside the requested physical view."""
+
+    rd = np.asarray(rd_complex)
+    ranges = np.asarray(ranges)
+    velocities = np.asarray(velocities)
+    range_mask = (ranges >= 0.0) & (ranges <= float(args.maximum_range_m))
+    velocity_mask = np.abs(velocities) <= float(args.maximum_absolute_velocity_mps)
+    if not np.any(range_mask) or not np.any(velocity_mask):
+        raise ValueError("The requested range/velocity analysis window contains no RD bins")
+
+    range_indices = np.flatnonzero(range_mask)
+    velocity_indices = np.flatnonzero(velocity_mask)
+    magnitude = np.abs(rd)
+    rd_db = 20.0 * np.log10(np.maximum(magnitude, 1.0e-12))
+    view_magnitude = magnitude[np.ix_(velocity_indices, range_indices)]
+    local_peak = int(np.argmax(view_magnitude))
+    local_row, local_col = np.unravel_index(local_peak, view_magnitude.shape)
+    peak_row = int(velocity_indices[local_row])
+    peak_col = int(range_indices[local_col])
+    median = float(np.median(view_magnitude))
+
+    shifted_rd_db = np.fft.fftshift(rd_db, axes=0)
+    shifted_velocity = np.fft.fftshift(velocities)
+    shifted_velocity_indices = np.flatnonzero(
+        np.abs(shifted_velocity) <= float(args.maximum_absolute_velocity_mps)
+    )
+    params = _cfar_params(
+        rd.shape[0], rd.shape[1], args,
+        min_range_bin=max(int(min_range_bin), int(range_indices[0])),
+    )
+    if not exclude_dc:
+        params = replace(params, dc_exclusion_bins=0)
+    shifted_points, raw_hits, shown_hits, detector, cfar_stats = run_os_cfar_2d(
+        shifted_rd_db,
+        params,
+        active_row_start=int(shifted_velocity_indices[0]),
+        active_row_stop=int(shifted_velocity_indices[-1]) + 1,
+        active_col_start=int(range_indices[0]),
+        active_col_stop=int(range_indices[-1]) + 1,
+        dc_center_row=rd.shape[0] // 2,
+    )
+    points = np.asarray(shifted_points, dtype=np.int32).copy()
+    if points.size:
+        points[:, 0] = (points[:, 0] - rd.shape[0] // 2) % rd.shape[0]
+        peak_row, peak_col = int(points[0, 0]), int(points[0, 1])
+
+    peak_to_median_db = (
+        None
+        if median <= 0.0
+        else 20.0 * math.log10(float(magnitude[peak_row, peak_col]) / median)
+    )
+    detections = [
+        {
+            "range_m": float(ranges[int(point[1])]),
+            "velocity_mps": float(velocities[int(point[0])]),
+        }
+        for point in points
+    ]
+    zero_velocity_width = max(
+        0.5,
+        float(np.median(np.diff(np.sort(velocities)))) if velocities.size > 1 else 0.5,
+    )
+    static_velocity_mask = np.abs(velocities) <= zero_velocity_width
+    static_power = float(
+        np.sum(np.square(magnitude[np.ix_(np.flatnonzero(static_velocity_mask), range_indices)]))
+    )
+    return {
+        "points": points,
+        "detections": detections,
+        "magnitude": magnitude,
+        "rd_db": rd_db,
+        "median_magnitude": median,
+        "peak_row": peak_row,
+        "peak_col": peak_col,
+        "peak_to_median_db": peak_to_median_db,
+        "raw_hits": int(raw_hits),
+        "shown_hits": int(shown_hits),
+        "detector": detector,
+        "cfar_stats": cfar_stats,
+        "static_band_power_db": (
+            None if static_power <= 0.0 else 10.0 * math.log10(static_power)
+        ),
+    }
 
 
 def _concat_line(path: Path) -> str:
@@ -305,7 +423,7 @@ def _concat_line(path: Path) -> str:
 
 def _create_video_variants(
     output: Path,
-    plot_groups: dict[tuple[str, str], list[Path]],
+    plot_groups: dict[tuple[str, str, str], list[Path]],
     *,
     ffmpeg: str | None = None,
     base_fps: float = 10.0,
@@ -322,16 +440,17 @@ def _create_video_variants(
 
     videos: list[dict[str, Any]] = []
     warnings: list[str] = []
-    for (dataset_id, role), paths in sorted(plot_groups.items()):
+    for (dataset_id, role, mti_mode), paths in sorted(plot_groups.items()):
         frames = [Path(path).resolve() for path in paths if Path(path).is_file()]
         if not frames:
             continue
         safe_dataset = "".join(ch if ch.isalnum() or ch in "_-" else "_" for ch in dataset_id)
         safe_role = "".join(ch if ch.isalnum() or ch in "_-" else "_" for ch in role)
+        safe_mode = "".join(ch if ch.isalnum() or ch in "_-" else "_" for ch in mti_mode)
         for speed in (0.1, 0.01):
             token = "0p1x" if speed == 0.1 else "0p01x"
-            video_path = output / f"rd_video_{safe_dataset}_{safe_role}_{token}.mp4"
-            concat_path = output / f".rd_video_{safe_dataset}_{safe_role}_{token}.ffconcat"
+            video_path = output / f"rd_video_{safe_dataset}_{safe_role}_{safe_mode}_{token}.mp4"
+            concat_path = output / f".rd_video_{safe_dataset}_{safe_role}_{safe_mode}_{token}.ffconcat"
             duration = 1.0 / (base_fps * speed)
             lines = ["ffconcat version 1.0"]
             for frame in frames:
@@ -372,6 +491,7 @@ def _create_video_variants(
                 item = {
                     "dataset_id": dataset_id,
                     "role": role,
+                    "mti_mode": mti_mode,
                     "speed": speed,
                     "frame_count": len(frames),
                     "path": str(video_path),
@@ -657,6 +777,7 @@ def _node_sensing_report(
     tracks: list[dict[str, Any]],
     plots: list[str],
     videos: list[dict[str, Any]],
+    mti_comparison_rows: list[dict[str, Any]],
 ) -> dict[str, Any]:
     if side == "bs":
         predicate = lambda role: schema.is_monostatic_role(role)
@@ -665,6 +786,11 @@ def _node_sensing_report(
     frames = [row for row in frame_rows if predicate(str(row.get("role", "")))]
     targets = [row for row in target_rows if predicate(str(row.get("role", "")))]
     local_tracks = [row for row in tracks if predicate(str(row.get("role", "")))]
+    local_mti_comparison = [
+        row
+        for row in mti_comparison_rows
+        if predicate(str(row.get("role", "")))
+    ]
     role_names = sorted({str(row.get("role")) for row in frames})
     return {
         "analysis": f"OpenISAC {side.upper()} sensing performance",
@@ -674,6 +800,17 @@ def _node_sensing_report(
         "detection_observations": len(targets),
         "detected_tracks": len(local_tracks),
         "truth_metrics": _truth_summary(frames),
+        "truth_metrics_by_mti": {
+            "mti_on": _truth_summary(frames),
+            "mti_off": _truth_summary(
+                [
+                    {**row, "truth_evaluation": row.get("truth_evaluation_mti_off")}
+                    for row in frames
+                    if row.get("truth_evaluation_mti_off") is not None
+                ]
+            ),
+        },
+        "mti_comparison": local_mti_comparison,
         "frames": frames,
         "tracks": local_tracks,
         "plots": [path for path in plots if any(role in path for role in role_names)],
@@ -681,14 +818,54 @@ def _node_sensing_report(
     }
 
 
+def _evaluate_truth_for_mode(
+    detections: list[dict[str, Any]],
+    truth_targets: list[dict[str, float]],
+    *,
+    range_step: float | None,
+    velocity_step: float | None,
+    mti_enabled: bool,
+) -> dict[str, Any] | None:
+    if not truth_targets or range_step is None or velocity_step is None:
+        return None
+    evaluable_truth = list(truth_targets)
+    suppressed_truth: list[dict[str, float]] = []
+    if mti_enabled:
+        static_gate = max(1.0e-6, 0.5 * abs(velocity_step))
+        suppressed_truth = [
+            target
+            for target in evaluable_truth
+            if abs(float(target["velocity_mps"])) < static_gate
+        ]
+        evaluable_truth = [
+            target
+            for target in evaluable_truth
+            if abs(float(target["velocity_mps"])) >= static_gate
+        ]
+    result = _associate_truth(
+        detections,
+        evaluable_truth,
+        range_resolution_m=range_step,
+        velocity_resolution_mps=velocity_step,
+    )
+    result["configured_truth_targets"] = len(truth_targets)
+    result["mti_suppressed_truth_targets"] = len(suppressed_truth)
+    return result
+
+
 def analyze(selected: Path, output: Path, args: argparse.Namespace) -> dict[str, Any]:
+    for name in ("maximum_range_m", "maximum_absolute_velocity_mps"):
+        value = float(getattr(args, name))
+        if not math.isfinite(value) or value <= 0.0:
+            raise ValueError(f"{name} must be finite and greater than zero")
     live_message(f"載入感測 Dataset：{selected}", level="PROGRESS")
     datasets = _load(selected)
     output.mkdir(parents=True, exist_ok=True)
     frame_rows: list[dict[str, Any]] = []
     target_rows: list[dict[str, Any]] = []
+    mti_comparison_rows: list[dict[str, Any]] = []
     plots: list[str] = []
-    plot_groups: dict[tuple[str, str], list[Path]] = defaultdict(list)
+    plot_groups: dict[tuple[str, str, str], list[Path]] = defaultdict(list)
     mti_filters: dict[tuple[str, str, int], OpenISACMTIFilter] = {}
     sensing_pairs = 0
     sensing_batches = 0
@@ -726,23 +903,39 @@ def analyze(selected: Path, output: Path, args: argparse.Namespace) -> dict[str,
                     continue
                 config = _radar_config(frame)
                 generation = int(frame.identity.get("generation", 0))
-                exact_replay_input = channel_post_mti is not None
+                pre_mti_array = (
+                    None if channel_pre_mti is None else np.asarray(channel_pre_mti)
+                )
+                exact_replay_input = channel_post_mti is not None and config.enable_mti
                 if exact_replay_input:
                     replay_channel = np.asarray(channel_post_mti)
-                    radar = range_doppler_from_channel(
+                    radar_on = range_doppler_from_channel(
                         replay_channel,
                         replace(config, enable_mti=False),
                     )
                     replay_source = "sensing_channel_post_mti"
                 else:
-                    replay_channel = np.asarray(channel_pre_mti)
+                    replay_channel = (
+                        pre_mti_array
+                        if pre_mti_array is not None
+                        else np.asarray(channel_post_mti)
+                    )
                     key = (str(dataset["root"]), role, generation)
                     mti_filter = mti_filters.setdefault(key, OpenISACMTIFilter())
-                    radar = range_doppler_from_channel(
-                        replay_channel, config, mti_filter=mti_filter
+                    radar_on = range_doppler_from_channel(
+                        replay_channel,
+                        replace(config, enable_mti=True),
+                        mti_filter=mti_filter,
                     )
                     replay_source = "sensing_channel_pre_mti_stateful_reconstruction"
-                rd = np.asarray(radar.rd_complex)
+                radar_off = (
+                    None
+                    if pre_mti_array is None
+                    else range_doppler_from_channel(
+                        pre_mti_array, replace(config, enable_mti=False)
+                    )
+                )
+                rd = np.asarray(radar_on.rd_complex)
                 nominal_reference_bin, range_reference = _bistatic_reference_bin(
                     dataset, frame, role
                 )
@@ -756,89 +949,72 @@ def analyze(selected: Path, output: Path, args: argparse.Namespace) -> dict[str,
                         reference_bin = observed_bin
                         range_reference = "observed_coherent_los_per_batch"
                 reference_bin = min(reference_bin, rd.shape[1] - 1)
-                reference_range_m = float(radar.range_axis_m[reference_bin])
-                range_axis_m = np.asarray(radar.range_axis_m) - reference_range_m
-                magnitude = np.abs(rd)
-                rd_db = 20.0 * np.log10(np.maximum(magnitude, 1.0e-12))
-                peak_flat = int(np.argmax(magnitude))
-                peak_row, peak_col = np.unravel_index(peak_flat, magnitude.shape)
-                median = float(np.median(magnitude))
-                peak_to_median_db = (
-                    None if median <= 0.0
-                    else 20.0 * math.log10(float(magnitude[peak_row, peak_col]) / median)
-                )
-                params = _cfar_params(
-                    rd.shape[0],
-                    rd.shape[1],
-                    args,
-                    min_range_bin=(reference_bin + 2 if reference_bin else 1),
-                )
-                shifted_rd_db = np.fft.fftshift(rd_db, axes=0)
-                shifted_points, raw_hits, shown_hits, detector, cfar_stats = run_os_cfar_2d(
-                    shifted_rd_db, params, dc_center_row=rd.shape[0] // 2
-                )
-                points = np.asarray(shifted_points, dtype=np.int32).copy()
-                if points.size:
-                    points[:, 0] = (
-                        points[:, 0] - rd.shape[0] // 2
-                    ) % rd.shape[0]
+                reference_range_m = float(radar_on.range_axis_m[reference_bin])
+                range_axis_m = np.asarray(radar_on.range_axis_m) - reference_range_m
                 range_step = (
                     None if range_axis_m.size < 2
                     else float(np.median(np.diff(range_axis_m)))
                 )
-                sorted_velocity = np.sort(radar.velocity_axis_mps)
+                sorted_velocity = np.sort(radar_on.velocity_axis_mps)
                 velocity_step = (
                     None if sorted_velocity.size < 2
                     else float(np.median(np.diff(sorted_velocity)))
                 )
-                comparison = _runtime_comparison(frame, rd)
-                comparison["exact_input_state"] = exact_replay_input
-                reported_peak_row, reported_peak_col = peak_row, peak_col
-                if points.size:
-                    reported_peak_row = int(points[0, 0])
-                    reported_peak_col = int(points[0, 1])
-                peak_to_median_db = (
+                minimum_detection_bin = reference_bin + 2 if reference_bin else 1
+                mti_on = _evaluate_rd_view(
+                    rd,
+                    range_axis_m,
+                    radar_on.velocity_axis_mps,
+                    args,
+                    min_range_bin=minimum_detection_bin,
+                    exclude_dc=True,
+                )
+                mti_off = (
                     None
-                    if median <= 0.0
-                    else 20.0
-                    * math.log10(
-                        float(magnitude[reported_peak_row, reported_peak_col]) / median
+                    if radar_off is None
+                    else _evaluate_rd_view(
+                        np.asarray(radar_off.rd_complex),
+                        range_axis_m,
+                        radar_off.velocity_axis_mps,
+                        args,
+                        min_range_bin=minimum_detection_bin,
+                        exclude_dc=False,
                     )
                 )
-                current_detections: list[dict[str, Any]] = []
-                for point in np.asarray(points):
-                    row_index, col_index = int(point[0]), int(point[1])
-                    current_detections.append(
-                        {
-                            "range_m": float(range_axis_m[col_index]),
-                            "velocity_mps": float(radar.velocity_axis_mps[row_index]),
-                        }
+                points = np.asarray(mti_on["points"])
+                magnitude = np.asarray(mti_on["magnitude"])
+                rd_db = np.asarray(mti_on["rd_db"])
+                reported_peak_row = int(mti_on["peak_row"])
+                reported_peak_col = int(mti_on["peak_col"])
+                shown_hits = int(mti_on["shown_hits"])
+                comparison = _runtime_comparison(frame, rd)
+                comparison["exact_input_state"] = exact_replay_input
+                truth_evaluation = _evaluate_truth_for_mode(
+                    mti_on["detections"],
+                    truth_targets,
+                    range_step=range_step,
+                    velocity_step=velocity_step,
+                    mti_enabled=True,
+                )
+                truth_evaluation_mti_off = (
+                    None
+                    if mti_off is None
+                    else _evaluate_truth_for_mode(
+                        mti_off["detections"],
+                        truth_targets,
+                        range_step=range_step,
+                        velocity_step=velocity_step,
+                        mti_enabled=False,
                     )
-                truth_evaluation = None
-                if truth_targets and range_step is not None and velocity_step is not None:
-                    evaluable_truth = list(truth_targets)
-                    suppressed_truth: list[dict[str, float]] = []
-                    if config.enable_mti:
-                        static_gate = max(1.0e-6, 0.5 * abs(velocity_step))
-                        suppressed_truth = [
-                            target
-                            for target in evaluable_truth
-                            if abs(float(target["velocity_mps"])) < static_gate
-                        ]
-                        evaluable_truth = [
-                            target
-                            for target in evaluable_truth
-                            if abs(float(target["velocity_mps"])) >= static_gate
-                        ]
-                    truth_evaluation = _associate_truth(
-                        current_detections,
-                        evaluable_truth,
-                        range_resolution_m=range_step,
-                        velocity_resolution_mps=velocity_step,
-                    )
-                    truth_evaluation["configured_truth_targets"] = len(truth_targets)
-                    truth_evaluation["mti_suppressed_truth_targets"] = len(
-                        suppressed_truth
+                )
+                static_suppression_db = None
+                if (
+                    mti_off is not None
+                    and mti_off["static_band_power_db"] is not None
+                    and mti_on["static_band_power_db"] is not None
+                ):
+                    static_suppression_db = float(mti_off["static_band_power_db"]) - float(
+                        mti_on["static_band_power_db"]
                     )
                 frame_row = {
                     "dataset_id": dataset["dataset_id"],
@@ -851,33 +1027,39 @@ def analyze(selected: Path, output: Path, args: argparse.Namespace) -> dict[str,
                     "rd_doppler_bins": int(rd.shape[0]),
                     "rd_range_bins": int(rd.shape[1]),
                     "range_resolution_m": range_step,
-                    "minimum_range_m": float(range_axis_m[0]),
-                    "maximum_range_m": float(range_axis_m[-1]),
+                    "minimum_range_m": 0.0,
+                    "maximum_range_m": float(args.maximum_range_m),
                     "range_reference_bin": reference_bin,
                     "nominal_range_reference_bin": nominal_reference_bin,
                     "range_reference_confidence": reference_confidence,
                     "range_reference_m": reference_range_m,
                     "range_reference": range_reference,
                     "velocity_resolution_mps": velocity_step,
-                    "minimum_velocity_mps": float(np.min(radar.velocity_axis_mps)),
-                    "maximum_velocity_mps": float(np.max(radar.velocity_axis_mps)),
+                    "minimum_velocity_mps": -float(args.maximum_absolute_velocity_mps),
+                    "maximum_velocity_mps": float(args.maximum_absolute_velocity_mps),
                     "peak_range_m": float(range_axis_m[reported_peak_col]),
                     "peak_velocity_mps": float(
-                        radar.velocity_axis_mps[reported_peak_row]
+                        radar_on.velocity_axis_mps[reported_peak_row]
                     ),
                     "peak_magnitude_db": float(
                         rd_db[reported_peak_row, reported_peak_col]
                     ),
-                    "peak_to_median_db": peak_to_median_db,
-                    "detector": detector,
-                    "cfar_raw_hits": int(raw_hits),
+                    "peak_to_median_db": mti_on["peak_to_median_db"],
+                    "detector": mti_on["detector"],
+                    "cfar_raw_hits": int(mti_on["raw_hits"]),
                     "cfar_reported_hits": int(shown_hits),
+                    "mti_on_static_band_power_db": mti_on["static_band_power_db"],
+                    "mti_off_static_band_power_db": (
+                        None if mti_off is None else mti_off["static_band_power_db"]
+                    ),
+                    "mti_static_suppression_db": static_suppression_db,
                     "runtime_rd_available": bool(comparison.get("available")),
                     "runtime_offline_correlation": comparison.get("complex_correlation"),
                     "runtime_offline_nmse": comparison.get("scale_aligned_nmse"),
                     "exact_replay_input": exact_replay_input,
                     "replay_source": replay_source,
                     "truth_evaluation": truth_evaluation,
+                    "truth_evaluation_mti_off": truth_evaluation_mti_off,
                     "calibration_applied": bool(
                         frame.metadata.get("sensing", {}).get("calibration", {}).get("applied", False)
                     ),
@@ -888,7 +1070,10 @@ def analyze(selected: Path, output: Path, args: argparse.Namespace) -> dict[str,
                     f"{role} frame={frame.index_entry['local_capture_index']} "
                     f"peak=({frame_row['peak_range_m']:.3f} m, "
                     f"{frame_row['peak_velocity_mps']:.3f} m/s) "
-                    f"CFAR={shown_hits} runtime_RD={frame_row['runtime_rd_available']}",
+                    f"MTI_ON_CFAR={shown_hits} "
+                    f"MTI_OFF_CFAR={None if mti_off is None else mti_off['shown_hits']} "
+                    f"static_suppression={static_suppression_db} dB "
+                    f"runtime_RD={frame_row['runtime_rd_available']}",
                     level="INFO",
                 )
                 for point in np.asarray(points):
@@ -899,28 +1084,73 @@ def analyze(selected: Path, output: Path, args: argparse.Namespace) -> dict[str,
                             "role": role,
                             "local_capture_index": frame.index_entry["local_capture_index"],
                             "range_m": float(range_axis_m[col_index]),
-                            "velocity_mps": float(radar.velocity_axis_mps[row_index]),
+                            "velocity_mps": float(radar_on.velocity_axis_mps[row_index]),
                             "magnitude_db": float(rd_db[row_index, col_index]),
                             "doppler_bin": row_index,
                             "range_bin": col_index,
                             "range_resolution_m": range_step,
                             "velocity_resolution_mps": velocity_step,
                             "frame": str(frame.path),
+                            "mti_mode": "mti_on",
                         }
                     )
-                plot_key = (str(dataset["dataset_id"]), role)
-                if (
-                    not args.no_plots
-                    and len(plot_groups[plot_key]) < max(0, int(args.max_plots))
-                ):
+                mti_comparison_rows.append(
+                    {
+                        "dataset_id": dataset["dataset_id"],
+                        "role": role,
+                        "local_capture_index": frame.index_entry["local_capture_index"],
+                        "mti_on_cfar_hits": shown_hits,
+                        "mti_off_cfar_hits": None if mti_off is None else mti_off["shown_hits"],
+                        "mti_on_peak_range_m": float(range_axis_m[reported_peak_col]),
+                        "mti_on_peak_velocity_mps": float(
+                            radar_on.velocity_axis_mps[reported_peak_row]
+                        ),
+                        "mti_off_peak_range_m": (
+                            None
+                            if mti_off is None
+                            else float(range_axis_m[int(mti_off["peak_col"])])
+                        ),
+                        "mti_off_peak_velocity_mps": (
+                            None
+                            if mti_off is None
+                            else float(
+                                radar_off.velocity_axis_mps[int(mti_off["peak_row"])]
+                            )
+                        ),
+                        "mti_on_static_band_power_db": mti_on["static_band_power_db"],
+                        "mti_off_static_band_power_db": (
+                            None if mti_off is None else mti_off["static_band_power_db"]
+                        ),
+                        "static_suppression_db": static_suppression_db,
+                        "frame": str(frame.path),
+                    }
+                )
+                plot_modes = [("mti_on", radar_on, mti_on)]
+                if radar_off is not None and mti_off is not None:
+                    plot_modes.append(("mti_off", radar_off, mti_off))
+                for mti_mode, current_radar, current_result in plot_modes:
+                    plot_key = (str(dataset["dataset_id"]), role, mti_mode)
+                    if (
+                        args.no_plots
+                        or len(plot_groups[plot_key]) >= max(0, int(args.max_plots))
+                    ):
+                        continue
                     plot_path = output / (
-                        f"rd_{dataset['dataset_id']}_{role}_"
+                        f"rd_{dataset['dataset_id']}_{role}_{mti_mode}_"
                         f"{int(frame.index_entry['local_capture_index']):09d}.png"
                     )
                     _plot_rd(
-                        plot_path, rd, range_axis_m, radar.velocity_axis_mps,
-                        np.asarray(points),
-                        f"{dataset['dataset_id']} / {role} / frame {frame.index_entry['local_capture_index']}",
+                        plot_path,
+                        np.asarray(current_radar.rd_complex),
+                        range_axis_m,
+                        current_radar.velocity_axis_mps,
+                        np.asarray(current_result["points"]),
+                        f"{dataset['dataset_id']} / {role} / {mti_mode.upper()} / "
+                        f"frame {frame.index_entry['local_capture_index']}",
+                        maximum_range_m=float(args.maximum_range_m),
+                        maximum_absolute_velocity_mps=float(
+                            args.maximum_absolute_velocity_mps
+                        ),
                     )
                     plots.append(str(plot_path))
                     plot_groups[plot_key].append(plot_path)
@@ -932,10 +1162,57 @@ def analyze(selected: Path, output: Path, args: argparse.Namespace) -> dict[str,
 
     tracks = _consolidate_tracks(target_rows)
     truth_metrics = _truth_summary(frame_rows)
+    truth_metrics_by_mti = {
+        "mti_on": truth_metrics,
+        "mti_off": _truth_summary(
+            [
+                {**row, "truth_evaluation": row.get("truth_evaluation_mti_off")}
+                for row in frame_rows
+                if row.get("truth_evaluation_mti_off") is not None
+            ]
+        ),
+    }
+    mti_summary: dict[str, dict[str, Any]] = {}
+    for role in sorted({str(row["role"]) for row in mti_comparison_rows}):
+        role_rows = [row for row in mti_comparison_rows if row["role"] == role]
+        suppression_values = [
+            float(row["static_suppression_db"])
+            for row in role_rows
+            if row.get("static_suppression_db") is not None
+            and math.isfinite(float(row["static_suppression_db"]))
+        ]
+        off_hit_values = [
+            int(row["mti_off_cfar_hits"])
+            for row in role_rows
+            if row.get("mti_off_cfar_hits") is not None
+        ]
+        mti_summary[role] = {
+            "compared_batches": len(role_rows),
+            "median_static_suppression_db": (
+                None if not suppression_values else float(np.median(suppression_values))
+            ),
+            "mean_mti_on_cfar_hits": (
+                None
+                if not role_rows
+                else float(np.mean([row["mti_on_cfar_hits"] for row in role_rows]))
+            ),
+            "mean_mti_off_cfar_hits": (
+                None if not off_hit_values else float(np.mean(off_hit_values))
+            ),
+        }
+        live_message(
+            f"{role}: MTI comparison batches={len(role_rows)} "
+            f"median static suppression={mti_summary[role]['median_static_suppression_db']} dB",
+            level="INFO",
+        )
     anomalies = _sensing_anomalies(datasets, frame_rows, tracks)
     node_reports = {
-        "bs": _node_sensing_report("bs", frame_rows, target_rows, tracks, plots, videos),
-        "ue": _node_sensing_report("ue", frame_rows, target_rows, tracks, plots, videos),
+        "bs": _node_sensing_report(
+            "bs", frame_rows, target_rows, tracks, plots, videos, mti_comparison_rows
+        ),
+        "ue": _node_sensing_report(
+            "ue", frame_rows, target_rows, tracks, plots, videos, mti_comparison_rows
+        ),
     }
     public_datasets = [{key: value for key, value in item.items() if key != "loader"} for item in datasets]
     report = {
@@ -957,6 +1234,15 @@ def analyze(selected: Path, output: Path, args: argparse.Namespace) -> dict[str,
         "targets": target_rows,
         "tracks": tracks,
         "truth_metrics": truth_metrics,
+        "truth_metrics_by_mti": truth_metrics_by_mti,
+        "mti_comparison": mti_comparison_rows,
+        "mti_summary": mti_summary,
+        "analysis_window": {
+            "minimum_range_m": 0.0,
+            "maximum_range_m": float(args.maximum_range_m),
+            "minimum_velocity_mps": -float(args.maximum_absolute_velocity_mps),
+            "maximum_velocity_mps": float(args.maximum_absolute_velocity_mps),
+        },
         "plots": plots,
         "videos": videos,
         "video_warnings": video_warnings,
@@ -983,6 +1269,7 @@ def analyze(selected: Path, output: Path, args: argparse.Namespace) -> dict[str,
     _write_csv(output / "sensing_frame_metrics.csv", frame_rows)
     _write_csv(output / "sensing_targets.csv", target_rows)
     _write_csv(output / "sensing_tracks.csv", tracks)
+    _write_csv(output / "sensing_mti_comparison.csv", mti_comparison_rows)
     live_message(f"BS 感測報告：{output / 'bs_sensing_report.json'}", level="OK")
     live_message(f"UE 感測報告：{output / 'ue_sensing_report.json'}", level="OK")
     return report

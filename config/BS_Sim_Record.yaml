@@ -35,9 +35,9 @@ simulation:
       velocity_mps: -3.0
       gain_db: -42.0
       angle_deg: -10.0
-    - range_m: 50.0
+    - range_m: 120.0  # Static clutter reflector for comparing MTI ON and MTI OFF
       velocity_mps: 0.0
-      gain_db: -42.0
+      gain_db: -34.0
       angle_deg: 60.0
   bistatic_targets:  # Bistatic / communication-channel point scatterers
     - range_m: 30.0
@@ -47,6 +47,10 @@ simulation:
     - range_m: 75.0
       velocity_mps: -3.0
       gain_db: -56.0
+      angle_deg: 0.0
+    - range_m: 120.0  # Static bistatic reflector visible before MTI suppression
+      velocity_mps: 0.0
+      gain_db: -48.0
       angle_deg: 0.0
 
 # ===== RF / Sampling =====

@@ -245,6 +245,13 @@ Grid/Channel，仍保留 packet identity、bits、payload 與 LLR。preflight �
 使用 `scripts/verify_communication_noise_sweep.py` 檢查趨勢，不應期待同一個 SNR 旋鈕讓 DL 與 UL
 以相同幅度惡化。
 
+九組長錄製回歸可使用 `offline/tests/run_snr_range_mti_sweep.bash`。它保留 DL/sensing 的
+`target_snr_db`，並依預設 −30 dB communication direct tap 設成
+`noise_power_dbfs = -30 - SNR`，目前通過回歸的 40/20/18 dB 分別使用 −70/−50/−48 dBFS；這讓
+UL 也得到近似相同的 SNR 條件。每組 340 frames，腳本會強制 DL、UL 的 matched frames 都至少為
+300。10 dB 可作為額外的失效壓力點，但若 UL header 無法解碼而造成 matched 不足，就不能列入這
+九組合格表。
+
 ## 18. 高雜訊時 payload BER 很低，但 matched coverage 大幅下降
 
 packet ground truth 只接受相同 `packet_sequence`。嚴重雜訊會使部分 RX header/sequence 無法正確
@@ -271,8 +278,9 @@ coverage 低於 80% 時，即使 payload BER 小於 10%，仍不能判為健康�
 
 ## 20. 感測分析為什麼沒有自動打開 RD 圖
 
-這是目前的預期行為。感測 Run 可能產生數十張 PNG，自動逐張開啟會阻塞操作。分析器會保存 PNG，
-並用 ffmpeg 為每個 Dataset/role 產生 `0p1x` 與 `0p01x` MP4。若影片缺失，先執行：
+這是目前的預期行為。感測 Run 可能產生數十張 PNG，自動逐張開啟會阻塞操作。分析器會為同一份
+量測保存 `mti_on` 與 `mti_off` PNG，並用 ffmpeg 為每個 Dataset/role/MTI mode 產生 `0p1x` 與
+`0p01x` MP4。若影片缺失，先執行：
 
 ```bash
 ffmpeg -version
@@ -281,13 +289,29 @@ ffmpeg -version
 找不到 ffmpeg 時，重新安裝套件後再分析；原 Dataset 與 PNG 不受影響。`--no-videos` 可刻意停用
 影片，`--no-plots` 則同時停用 PNG 與影片。
 
-## 21. USRP preflight 顯示 snapshot 不存在
+## 21. MTI ON/OFF 圖看起來一樣，如何確認靜止物體真的被抑制
+
+先確認使用最新版 `config/BS_Sim_Record.yaml`；其 monostatic 與 bistatic 場景都包含 120 m、0 m/s
+的靜止反射體。分析後比較檔名相同 frame 的 `*_mti_off_*.png` 與 `*_mti_on_*.png`，並查看：
+
+```bash
+jq '.mti_summary' build-release/data/<run>/analysis/sensing/sensing_report.json
+```
+
+`median_static_suppression_db` 是同一批 pre/post-MTI RD 在零速度帶的功率差；正值表示 MTI ON 已
+抑制靜止分量。MTI OFF CFAR 會保留零 Doppler 候選，正常時靜止反射體可被紅圈標示；MTI ON
+會排除 DC bin。若值接近 0，依序確認 `sensing_channel_pre_mti.npy` 與
+`sensing_channel_post_mti.npy` 都存在、YAML 的 `mti_enabled: true`、靜止目標速度確實為 0，且
+比較的是相同 Dataset/role/frame。新版預設圖與 CFAR 只看 0–500 m、±40 m/s；目標放在範圍外也
+不會出現在圖與 detection 統計中。
+
+## 22. USRP preflight 顯示 snapshot 不存在
 
 Recorder 的 `yaml_snapshots: [BS.yaml, UE.yaml]` 是資料可重現性的一部分。即使 BS、UE 分別跑在兩台
 主機，每台的 `build-release` 都要同時放兩份 YAML，再從該資料夾啟動對應程式。不要刪掉另一端
 YAML，也不要把 snapshot 指到日後可能被覆寫的暫存檔。
 
-## 22. 為什麼文件使用 `~/workarea`，不是 `/~/workarea`
+## 23. 為什麼文件使用 `~/workarea`，不是 `/~/workarea`
 
 shell 只會在路徑開頭把 `~` 展開成家目錄。`~/workarea/OpenISAC_Offline` 是有效的可攜寫法；
 `/~/workarea/OpenISAC_Offline` 則表示根目錄 `/` 下名為 `~` 的實體資料夾，通常不存在。

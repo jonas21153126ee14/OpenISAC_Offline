@@ -175,6 +175,9 @@ python3 -B scripts/preflight_recording.py \
 只有看到「錄製前檢查成功」才繼續。它會驗證 backend、session、UL/TDD、Recorder、YAML 快照、
 輸出路徑、Dataset ID、OFDM/sensing 尺寸與磁碟容量。
 
+完整的九組 SNR／距離／MTI 長錄製驗證與封存說明，請見
+[`Offline/SNR_Range_MTI_Long_Test_2026-08-10_zh-TW.md`](Offline/SNR_Range_MTI_Long_Test_2026-08-10_zh-TW.md)。
+
 ### 5.2 五個 Terminal
 
 #### Terminal 1：ChannelSimulator
@@ -304,7 +307,9 @@ python3 -B scripts/analyze_communication_recording.py
 ```
 
 選擇實驗父資料夾。分析器即時輸出 DL/UL matched、BER、SER、EVM 與異常；星座圖產生後會立即
-開啟。SSH/headless 可加 `--no-open-plots`，檔案仍會保存。
+開啟。每張 all-RE 與 payload-only 星座圖左上角也會標示該方向的 coded BER、payload BER、EVM
+與 matched frames，不必在圖片與 JSON 之間來回比對。SSH/headless 可加 `--no-open-plots`，檔案
+仍會保存。
 
 主要輸出：
 
@@ -373,15 +378,30 @@ analysis/sensing/
 ├── bs_sensing_report.json
 ├── ue_sensing_report.json
 ├── sensing_frame_metrics.csv
+├── sensing_mti_comparison.csv
 ├── sensing_targets.csv
 ├── sensing_tracks.csv
-├── rd_<dataset>_<role>_<frame>.png
-├── rd_video_<dataset>_<role>_0p1x.mp4
-└── rd_video_<dataset>_<role>_0p01x.mp4
+├── rd_<dataset>_<role>_mti_on_<frame>.png
+├── rd_<dataset>_<role>_mti_off_<frame>.png
+├── rd_video_<dataset>_<role>_mti_on_0p1x.mp4
+├── rd_video_<dataset>_<role>_mti_on_0p01x.mp4
+├── rd_video_<dataset>_<role>_mti_off_0p1x.mp4
+└── rd_video_<dataset>_<role>_mti_off_0p01x.mp4
 ```
 
 RD 圖固定為 X 軸 Doppler/radial velocity、Y 軸 Range。分析器重算 range IFFT/Doppler FFT、比較
-runtime RD、執行 OS-CFAR/NMS，模擬時並計算 Pd、false detections 與 range/velocity RMSE。
+runtime RD、執行 OS-CFAR/NMS，模擬時並計算 Pd、false detections 與 range/velocity RMSE。預設的
+顯示與 CFAR 評估範圍是 `0–500 m`、`-40–40 m/s`；範圍外的峰值不會污染 peak 或 detection 統計。
+
+同一個 `sensing_channel_pre_mti` 會產生 MTI OFF 結果，再使用錄製的 post-MTI state（或舊資料的
+stateful 重建）產生 MTI ON 結果。兩組 PNG、影片與 `sensing_mti_comparison.csv` 因此來自相同的
+原始量測，可直接觀察零速度靜止物體被抑制的效果。`config/BS_Sim_Record.yaml` 預設在單站及雙站
+場景各放入 120 m、0 m/s 的靜止反射體，供這項比較使用；`mti_static_suppression_db` 為 MTI OFF
+與 ON 的零速度帶功率差，正值越大代表靜止雜波抑制越明顯。MTI OFF 的 CFAR 允許零 Doppler
+候選，MTI ON 則排除 DC bin，因此 OFF 圖可標出靜止反射體，而 ON 圖聚焦移動目標。
+
+需要改變視窗時可加 `--maximum-range-m` 與 `--maximum-absolute-velocity-mps`，但比較不同 Run 時應
+保持相同視窗，否則 CFAR 候選區域與統計基準不同。
 
 可用 `--max-plots 50` 調整每個 role 的影片 frame 數；`--no-videos` 只保留 PNG；`--no-plots`
 則不產生 PNG 和影片。影片生成失敗會顯示 ffmpeg 錯誤並保留所有分析報告與 PNG。
@@ -416,9 +436,9 @@ Grid mode 從 post-FFT/pre-equalizer Grid 開始，適合只研究 channel estim
 decoder。因為輸入本身就是 recorded grid，沒有第二份前級 Grid 可比較，所以
 `recorded_grid_comparisons: 0` 與 `recorded_grid_allclose: null` 是正常的。
 
-感測分析本身就是 batch Replay：由保存的 post-MTI channel 精確重做 RD；成功時
-`runtime_offline_correlation >= 0.999` 且 NMSE 接近 0。Replay 不能補回沒有保存的 artifact，也不能
-取代新的 RF 實驗；它重現的是「相同輸入下的 DSP 結果」。
+感測分析本身就是 batch Replay：由保存的 pre/post-MTI channel 同時重做 MTI OFF/ON RD；其中
+post-MTI Replay 成功時 `runtime_offline_correlation >= 0.999` 且 NMSE 接近 0。Replay 不能補回
+沒有保存的 artifact，也不能取代新的 RF 實驗；它重現的是「相同輸入下的 DSP 結果」。
 
 ## 10. 實體 USRP 錄製
 

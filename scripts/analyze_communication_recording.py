@@ -843,9 +843,29 @@ def _receiver_diagnostics(frames_by_role: dict[str, list[Any]]) -> tuple[dict[st
     return result, replay_rows
 
 
+def _constellation_metric_text(link: dict[str, Any]) -> str:
+    """Return the ground-truth metrics displayed on a constellation plot."""
+
+    def rate(name: str) -> str:
+        value = link.get(name)
+        return "N/A" if value is None else f"{float(value):.6f} ({float(value):.2%})"
+
+    evm = link.get("evm_db")
+    evm_text = "N/A" if evm is None else f"{float(evm):.3f} dB"
+    return "\n".join(
+        (
+            f"Coded BER: {rate('coded_ber')}",
+            f"Payload BER: {rate('information_ber')}",
+            f"EVM: {evm_text}",
+            f"Matched frames: {int(link.get('matched_frames', 0) or 0)}",
+        )
+    )
+
+
 def _plot_constellations(
     output: Path,
     frames_by_role: dict[str, list[Any]],
+    link_reports: dict[str, Any],
     maximum_points: int,
     *,
     open_plots: bool,
@@ -856,6 +876,7 @@ def _plot_constellations(
 
     created: list[str] = []
     for role in (schema.ROLE_UE_DOWNLINK_RX, schema.ROLE_BS_UPLINK_RX):
+        direction = "downlink" if role == schema.ROLE_UE_DOWNLINK_RX else "uplink"
         tx_role = (
             schema.ROLE_BS_DOWNLINK_TX
             if role == schema.ROLE_UE_DOWNLINK_RX
@@ -906,6 +927,22 @@ def _plot_constellations(
             ax.set_ylabel("Quadrature")
             label = "payload-only" if payload_only else "all recorded RE"
             ax.set_title(f"{role}: post-equalizer {label} ({points.size} RE)")
+            ax.text(
+                0.02,
+                0.98,
+                _constellation_metric_text(link_reports.get(direction, {})),
+                transform=ax.transAxes,
+                ha="left",
+                va="top",
+                fontsize=9,
+                family="monospace",
+                bbox={
+                    "boxstyle": "round,pad=0.4",
+                    "facecolor": "white",
+                    "edgecolor": "0.5",
+                    "alpha": 0.88,
+                },
+            )
             ax.grid(True, alpha=0.2)
             suffix = "payload_only" if payload_only else "all_re"
             path = output / f"constellation_{role}_{suffix}.png"
@@ -1093,7 +1130,7 @@ def analyze(
         )
     receiver_report, replay_rows = _receiver_diagnostics(frames)
     plots_created = [] if not plots else _plot_constellations(
-        output, frames, max_points, open_plots=open_plots
+        output, frames, link_reports, max_points, open_plots=open_plots
     )
     anomalies = _communication_anomalies(
         datasets,

@@ -139,6 +139,21 @@ class CommunicationMatchingTests(unittest.TestCase):
         self.assertTrue(detail["accepted"])
         self.assertEqual(detail["median_offset_ns"], 9_216_000.0)
 
+    def test_constellation_metric_text_includes_ground_truth_rates_and_evm(self):
+        text = analysis._constellation_metric_text(
+            {
+                "coded_ber": 0.0125,
+                "information_ber": 0.00625,
+                "evm_db": -21.25,
+                "matched_frames": 321,
+            }
+        )
+
+        self.assertIn("Coded BER: 0.012500 (1.25%)", text)
+        self.assertIn("Payload BER: 0.006250 (0.62%)", text)
+        self.assertIn("EVM: -21.250 dB", text)
+        self.assertIn("Matched frames: 321", text)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -2,8 +2,8 @@
 # Run one bounded, strict, four-path ISAC recording scenario.
 set -euo pipefail
 
-if [[ $# -ne 9 ]]; then
-    echo "usage: $0 BUILD_DIR NEW_OUTPUT_DIR SCENARIO_NAME bs-first|ue-first START_GAP_S SNR_DB CFO_HZ FIRST_TARGET_RANGE_M RUN_SECONDS" >&2
+if [[ $# -lt 9 || $# -gt 12 ]]; then
+    echo "usage: $0 BUILD_DIR NEW_OUTPUT_DIR SCENARIO_NAME bs-first|ue-first START_GAP_S SNR_DB CFO_HZ FIRST_TARGET_RANGE_M RUN_SECONDS [CAPTURE_FRAMES] [MIN_MATCHED_FRAMES] [strict|allow-anomalies]" >&2
     exit 2
 fi
 
@@ -16,11 +16,27 @@ SNR_DB="$6"
 CFO_HZ="$7"
 FIRST_TARGET_RANGE_M="$8"
 RUN_SECONDS="$9"
+CAPTURE_FRAMES="${10:-6}"
+MIN_MATCHED_FRAMES="${11:-1}"
+ANALYSIS_POLICY="${12:-strict}"
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(realpath "$SCRIPT_DIR/../..")"
 
 if [[ "$START_ORDER" != "bs-first" && "$START_ORDER" != "ue-first" ]]; then
     echo "start order must be bs-first or ue-first" >&2
+    exit 2
+fi
+if ! [[ "$CAPTURE_FRAMES" =~ ^[1-9][0-9]*$ ]] ||
+   ! [[ "$MIN_MATCHED_FRAMES" =~ ^[1-9][0-9]*$ ]]; then
+    echo "CAPTURE_FRAMES and MIN_MATCHED_FRAMES must be positive integers" >&2
+    exit 2
+fi
+if (( MIN_MATCHED_FRAMES > CAPTURE_FRAMES )); then
+    echo "MIN_MATCHED_FRAMES cannot exceed CAPTURE_FRAMES" >&2
+    exit 2
+fi
+if [[ "$ANALYSIS_POLICY" != "strict" && "$ANALYSIS_POLICY" != "allow-anomalies" ]]; then
+    echo "analysis policy must be strict or allow-anomalies" >&2
     exit 2
 fi
 if [[ -e "$OUTPUT_DIR" ]]; then
@@ -42,17 +58,27 @@ SESSION="oisac_regression_${SCENARIO}_$$"
 BS_DATASET="${SCENARIO}_bs"
 UE_DATASET="${SCENARIO}_ue"
 DATA_DIR="$OUTPUT_DIR/data"
+QUEUE_CAPACITY_FRAMES=$((CAPTURE_FRAMES + 64))
+if (( QUEUE_CAPACITY_FRAMES < 256 )); then
+    QUEUE_CAPACITY_FRAMES=256
+fi
+# DL and sensing are normalized by target_snr_db. Uplink intentionally avoids
+# per-chunk normalization because its TDD frame contains zero padding, so set
+# the common AWGN floor from the -30 dB direct communication tap as well.
+NOISE_POWER_DBFS="$(awk -v snr="$SNR_DB" 'BEGIN { printf "%.6f", -30.0 - snr }')"
 
 sed -i \
     -e "s/session: oisac_sim/session: $SESSION/" \
     -e "s/target_snr_db: 40.0/target_snr_db: $SNR_DB/" \
+    -e "s/noise_power_dbfs: -70.0/noise_power_dbfs: $NOISE_POWER_DBFS/" \
     -e "s/cfo_hz: 5000.0/cfo_hz: $CFO_HZ/" \
     -e "0,/range_m: 30.0/s//range_m: $FIRST_TARGET_RANGE_M/" \
+    -e "/bistatic_targets:/,/^$/ s/range_m: 30.0/range_m: $FIRST_TARGET_RANGE_M/" \
     -e 's/rx_channel_count: 4/rx_channel_count: 1/' \
     -e "s|output_dir: ./data/sim_record_run001|output_dir: $DATA_DIR|" \
     -e "s/dataset_id: sim_record_run001_bs/dataset_id: $BS_DATASET/" \
-    -e 's/queue_capacity_frames: 256/queue_capacity_frames: 64/' \
-    -e 's/max_frames: 100/max_frames: 6/' \
+    -e "s/queue_capacity_frames: 256/queue_capacity_frames: $QUEUE_CAPACITY_FRAMES/" \
+    -e "s/max_frames: 100/max_frames: $CAPTURE_FRAMES/" \
     -e 's/frame_stride: [0-9][0-9]*/frame_stride: 1/' \
     "$OUTPUT_DIR/runtime/BS.yaml"
 
@@ -60,10 +86,36 @@ sed -i \
     -e "s/session: oisac_sim/session: $SESSION/" \
     -e "s|output_dir: ./data/sim_record_run001|output_dir: $DATA_DIR|" \
     -e "s/dataset_id: sim_record_run001_ue/dataset_id: $UE_DATASET/" \
-    -e 's/queue_capacity_frames: 256/queue_capacity_frames: 64/' \
-    -e 's/max_frames: 100/max_frames: 6/' \
+    -e "s/queue_capacity_frames: 256/queue_capacity_frames: $QUEUE_CAPACITY_FRAMES/" \
+    -e "s/max_frames: 100/max_frames: $CAPTURE_FRAMES/" \
     -e 's/frame_stride: [0-9][0-9]*/frame_stride: 1/' \
     "$OUTPUT_DIR/runtime/UE.yaml"
+
+jq -n \
+    --arg scenario "$SCENARIO" \
+    --arg start_order "$START_ORDER" \
+    --arg analysis_policy "$ANALYSIS_POLICY" \
+    --argjson start_gap_s "$START_GAP_S" \
+    --argjson snr_db "$SNR_DB" \
+    --argjson noise_power_dbfs "$NOISE_POWER_DBFS" \
+    --argjson cfo_hz "$CFO_HZ" \
+    --argjson moving_target_range_m "$FIRST_TARGET_RANGE_M" \
+    --argjson run_seconds "$RUN_SECONDS" \
+    --argjson capture_frames "$CAPTURE_FRAMES" \
+    --argjson minimum_matched_frames "$MIN_MATCHED_FRAMES" \
+    '{
+        scenario: $scenario,
+        start_order: $start_order,
+        start_gap_s: $start_gap_s,
+        snr_db: $snr_db,
+        noise_power_dbfs: $noise_power_dbfs,
+        cfo_hz: $cfo_hz,
+        moving_target_range_m: $moving_target_range_m,
+        run_seconds: $run_seconds,
+        capture_frames: $capture_frames,
+        minimum_matched_frames: $minimum_matched_frames,
+        analysis_policy: $analysis_policy
+    }' >"$OUTPUT_DIR/scenario_parameters.json"
 
 python3 -B "$ROOT_DIR/scripts/preflight_recording.py" \
     "$OUTPUT_DIR/runtime/BS.yaml" \
@@ -208,15 +260,30 @@ if grep -E '\[ERROR\]|seq mismatch|paired (TX|RX) queue full|writer failure' \
     exit 1
 fi
 
+ANALYSIS_EXTRA_ARGS=()
+if [[ "$ANALYSIS_POLICY" == "allow-anomalies" ]]; then
+    ANALYSIS_EXTRA_ARGS+=(--allow-anomalies)
+fi
 python3 -B "$ROOT_DIR/scripts/analyze_communication_recording.py" \
     "$DATA_DIR" --output "$OUTPUT_DIR/analysis/communication" \
-    --no-open-plots
+    --no-open-plots "${ANALYSIS_EXTRA_ARGS[@]}"
 python3 -B "$ROOT_DIR/scripts/analyze_sensing_recording.py" \
     "$DATA_DIR" --output "$OUTPUT_DIR/analysis/sensing" \
-    --no-open-plots --max-plots 4
+    --no-open-plots --max-plots 4 "${ANALYSIS_EXTRA_ARGS[@]}"
 
-python3 -B "$ROOT_DIR/scripts/verify_analysis_scenarios.py" \
-    "$DATA_DIR" --output-root "$OUTPUT_DIR/strict_verification"
+COMMUNICATION_REPORT="$OUTPUT_DIR/analysis/communication/communication_report.json"
+DL_MATCHED_FRAMES="$(jq -r '.links.downlink.matched_frames' "$COMMUNICATION_REPORT")"
+UL_MATCHED_FRAMES="$(jq -r '.links.uplink.matched_frames' "$COMMUNICATION_REPORT")"
+if (( DL_MATCHED_FRAMES < MIN_MATCHED_FRAMES || UL_MATCHED_FRAMES < MIN_MATCHED_FRAMES )); then
+    echo "matched frame requirement failed: DL=$DL_MATCHED_FRAMES UL=$UL_MATCHED_FRAMES required=$MIN_MATCHED_FRAMES" >&2
+    exit 1
+fi
+echo "matched_frames: DL=$DL_MATCHED_FRAMES UL=$UL_MATCHED_FRAMES required>=$MIN_MATCHED_FRAMES"
+
+if [[ "$ANALYSIS_POLICY" == "strict" ]]; then
+    python3 -B "$ROOT_DIR/scripts/verify_analysis_scenarios.py" \
+        "$DATA_DIR" --output-root "$OUTPUT_DIR/strict_verification"
+fi
 
 echo "scenario_passed=$SCENARIO"
 echo "four_reports=$OUTPUT_DIR/analysis/communication/{bs,ue}_communication_report.json,$OUTPUT_DIR/analysis/sensing/{bs,ue}_sensing_report.json"

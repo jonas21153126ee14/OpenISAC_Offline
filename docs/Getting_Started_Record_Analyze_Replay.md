@@ -254,7 +254,8 @@ python3 -B scripts/analyze_communication_recording.py
 ```
 
 Select the experiment parent. Progress, DL/UL matching, BER, SER, EVM, and errors are printed immediately.
-Constellation plots open as soon as they are written; use `--no-open-plots` in SSH/headless sessions.
+Constellation plots open as soon as they are written. Every all-RE and payload-only plot also annotates coded
+BER, payload BER, EVM, and matched frames. Use `--no-open-plots` in SSH/headless sessions.
 
 ### How matched works
 
@@ -289,14 +290,20 @@ python3 -B scripts/analyze_sensing_recording.py
 ```
 
 Select the experiment parent. Sensing analysis never opens individual images. For each Dataset/role it writes
-up to 20 RD PNGs and combines them with ffmpeg into:
+up to 20 RD PNGs for both MTI ON and MTI OFF, and combines each sequence with ffmpeg into:
 
 - `*_0p1x.mp4`: 0.1x speed, about one second per RD frame;
 - `*_0p01x.mp4`: 0.01x speed, about ten seconds per RD frame.
 
-The RD plot uses Doppler/radial velocity on X and Range on Y. The analyzer reconstructs RD, compares runtime
-and Offline matrices, runs OS-CFAR/NMS, and evaluates simulation truth. Use `--max-plots 50` to increase frames
-per role, `--no-videos` to keep PNG only, or `--no-plots` to skip both PNG and video.
+The RD plot uses Doppler/radial velocity on X and Range on Y. The default display and CFAR evaluation window is
+0–500 m and -40–40 m/s. The analyzer reconstructs MTI OFF from the recorded pre-MTI channel and MTI ON from
+the recorded post-MTI state (or a stateful reconstruction for legacy data), compares runtime and Offline
+matrices, runs OS-CFAR/NMS, and evaluates simulation truth. The default simulation configuration includes a
+120 m, 0 m/s static reflector on both monostatic and bistatic paths so the paired plots and
+`sensing_mti_comparison.csv` show the static-band suppression directly. MTI OFF CFAR admits zero-Doppler
+candidates so it can mark the static reflector, while MTI ON excludes the DC bin. Use `--maximum-range-m` and
+`--maximum-absolute-velocity-mps` to change the window, `--max-plots 50` to increase frames per mode/role,
+`--no-videos` to keep PNG only, or `--no-plots` to skip both PNG and video.
 
 ## 9. Replay purpose and effect
 
@@ -323,9 +330,10 @@ python3 -B scripts/replay_dataset.py \
 ```
 
 Because the input is already the recorded Grid, `recorded_grid_comparisons: 0` and
-`recorded_grid_allclose: null` are expected. Sensing analysis is also a batch Replay: a new Dataset should have
-runtime/Offline RD correlation of at least 0.999. Replay cannot recover artifacts that were never recorded and
-does not replace a new RF experiment.
+`recorded_grid_allclose: null` are expected. Sensing analysis is also a batch Replay and produces paired MTI
+OFF/ON RD products from the same capture; a new Dataset's post-MTI replay should have runtime/Offline RD
+correlation of at least 0.999. Replay cannot recover artifacts that were never recorded and does not replace a
+new RF experiment.
 
 ## 10. Physical USRP recording
 
