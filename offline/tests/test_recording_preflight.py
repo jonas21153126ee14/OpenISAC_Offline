@@ -29,6 +29,13 @@ def _config(*, maximum: int = 10, channels: int = 2, bistatic: bool = True):
 
 
 class RecordingPreflightTests(unittest.TestCase):
+    def test_monostatic_capacity_has_no_ue_allocation(self):
+        estimate = preflight.estimate_capacity(_config(maximum=2, channels=1), None)
+
+        self.assertGreater(estimate.bs_sensing_bytes, 0)
+        self.assertEqual(estimate.ue_communication_bytes, 0)
+        self.assertEqual(estimate.ue_sensing_bytes, 0)
+
     def test_estimate_covers_all_four_reports(self):
         estimate = preflight.estimate_capacity(_config(), _config())
         self.assertGreater(estimate.bs_communication_bytes, 0)
@@ -173,6 +180,89 @@ class RecordingPreflightTests(unittest.TestCase):
             errors, _ = preflight._recording_pair_issues(bs, ue, launch)
 
             self.assertTrue(any("uplink.enabled" in item for item in errors))
+
+    def test_n310_monostatic_profile_requires_sensing_rx_and_single_snapshot(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            launch = Path(temporary)
+            (launch / "BS.yaml").write_text("bs", encoding="utf-8")
+            bs = _config(channels=1)
+            bs.update(
+                {
+                    "radio": {"radio_backend": "uhd"},
+                    "rf_sampling": {"sample_rate": 51_200_000},
+                    "usrp_device": {
+                        "device_args": (
+                            "type=n3xx,addr=192.168.20.2,"
+                            "master_clock_rate=122.88e6"
+                        )
+                    },
+                    "clock_time": {
+                        "clock_source": "internal",
+                        "time_source": "internal",
+                    },
+                    "uplink": {"enabled": False},
+                }
+            )
+            bs["sensing"]["rx_channels"] = [{"usrp_channel": 1}]
+            bs["offline_recorder"].update(
+                {
+                    "enable": True,
+                    "profile": "sensing_full",
+                    "queue_capacity_frames": 64,
+                    "start_trigger": "immediate",
+                    "frame_stride": 1,
+                    "yaml_snapshots": ["BS.yaml"],
+                }
+            )
+
+            errors, warnings = preflight._recording_monostatic_issues(bs, launch)
+
+            self.assertEqual(errors, [])
+            self.assertTrue(warnings)
+
+    def test_n310_pair_requires_external_pps(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            launch = Path(temporary)
+            for name in ("BS.yaml", "UE.yaml"):
+                (launch / name).write_text(name, encoding="utf-8")
+            bs = _config(channels=1)
+            ue = _config(channels=1)
+            for config, dataset_id in ((bs, "n310_bs"), (ue, "n310_ue")):
+                config.update(
+                    {
+                        "radio": {"radio_backend": "uhd"},
+                        "rf_sampling": {"sample_rate": 51_200_000},
+                        "usrp_device": {
+                            "device_args": (
+                                "type=n3xx,addr=192.168.20.2,"
+                                "master_clock_rate=122.88e6"
+                            )
+                        },
+                        "clock_time": {
+                            "clock_source": "external",
+                            "time_source": "internal",
+                        },
+                        "uplink": {"enabled": False},
+                        "downlink": {"tx_channel": 0, "rx_channel": 0},
+                    }
+                )
+                config["offline_recorder"].update(
+                    {
+                        "enable": True,
+                        "output_dir": "data/run",
+                        "dataset_id": dataset_id,
+                        "queue_capacity_frames": 64,
+                        "start_trigger": "first_payload",
+                        "start_frame": 0,
+                        "frame_stride": 1,
+                        "yaml_snapshots": ["BS.yaml", "UE.yaml"],
+                    }
+                )
+            bs["sensing"]["rx_channels"] = [{"usrp_channel": 1}]
+
+            errors, _ = preflight._recording_pair_issues(bs, ue, launch)
+
+            self.assertTrue(any("external PPS" in item for item in errors))
 
 
 if __name__ == "__main__":

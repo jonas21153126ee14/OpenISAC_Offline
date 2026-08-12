@@ -48,19 +48,51 @@ Offline 系統如何掛接 OpenISAC runtime，請看
 
 ## 2. `config/` 中保留的設定
 
-`config/` 僅保留六份可直接作為入口的 YAML：
+`config/` 僅保留五份可直接作為入口的 YAML，對應三種正式情境：
 
 | 設定檔 | 用途 | ChannelSimulator |
 | --- | --- | --- |
 | `BS_Sim_Record.yaml` | 模擬 BS、DL/UL、monostatic 與 Recorder | 需要 |
 | `UE_Sim_Record.yaml` | 模擬 UE、DL/UL、bistatic 與 Recorder | 需要 |
-| `BS_X310.yaml` | 實體 X310 BS，TDD UL 與 Recorder 已啟用 | 不需要 |
-| `UE_X310.yaml` | 實體 X310 UE，TDD UL 與 Recorder 已啟用 | 不需要 |
-| `BS_B210.yaml` | 實體 B210 BS，TDD UL 與 Recorder 已啟用 | 不需要 |
-| `UE_B210.yaml` | 實體 B210 UE，TDD UL 與 Recorder 已啟用 | 不需要 |
+| `BS_N310_Monostatic.yaml` | 單台 N310／單台 PC，BS monostatic sensing | 不需要 |
+| `BS_N310_Bistatic.yaml` | 雙站的 BS PC／N310 | 不需要 |
+| `UE_N310_Bistatic.yaml` | 雙站的 UE PC／N310 | 不需要 |
 
-Duplex、ResourceMap、eRTM 與混合硬體不再各放一份近似複本。需要進階模式時，以以上對應硬體
-範本為起點修改欄位，並把實驗使用的 `BS.yaml`、`UE.yaml` 交給 Recorder 保存快照。
+N310 基線採用 0812 實測可工作的 `51.2 MS/s`、`master_clock_rate=122.88e6`、SFP1
+`192.168.20.2`。單站使用 TX channel 0 與 sensing RX channel 1；雙站兩台 N310 必須實際共用
+10 MHz 與 PPS。CPU core、gain、alignment 仍須依 PC 與 RF 接線校正。
+
+### 2.1 `offline_recorder.profile` 可選值
+
+`profile` 只能使用下列 8 個小寫值；拼字或大小寫錯誤會使程式在啟動時回報
+`unknown offline recorder profile` 並停止。表中的資料種類是未設定 `save_*` 覆寫值時的預設：
+
+| `profile` | 會啟用的錄製 hook | 預設保存的可用資料 | 適用情境 |
+| --- | --- | --- | --- |
+| `metadata_only` | 通訊 TX、RX | metadata；不保存 IQ/Grid/bits/channel/LLR/RD | 只檢查時序、frame identity、事件與 Recorder 負載 |
+| `communication_minimal` | 通訊 TX、RX | Grid、bits、channel、LLR；不保存 raw IQ 或 RD | 節省空間的 BER/BLER/EVM、封包與通道分析 |
+| `communication_full` | 通訊 TX、RX | raw IQ、Grid、bits、channel、LLR；不保存 RD | 完整 DL/UL 通訊分析與 IQ Replay |
+| `sensing_paired` | monostatic、bistatic sensing | paired raw IQ/Grid、channel；不保存 runtime RD | 保存可重算 RD 的配對感測輸入，降低 RD 檔案空間 |
+| `sensing_full` | monostatic、bistatic sensing | paired raw IQ/Grid、channel、runtime RD | 完整感測分析；N310 單站模板必須使用此值 |
+| `isac_full` | 通訊 TX/RX 與 sensing | raw IQ、Grid、bits、channel、LLR、runtime RD | 同時分析通訊與感測；N310 雙站及模擬模板使用此值 |
+| `tx_only` | 只限通訊 TX | raw IQ、Grid、bits；不保存 RX、channel、LLR、RD 或 sensing | 發射端除錯；不能用於 monostatic/bistatic 感測分析 |
+| `rx_only` | 只限通訊 RX | raw IQ、Grid、bits、channel、LLR；不保存 TX、RD 或 sensing | 接收端與解調除錯；不能用於感測分析 |
+
+每個 frame 的 metadata 都會照常保存；表中的「預設保存」只表示該 hook 實際產生對應資料時，
+Recorder 是否要求寫出該 artifact。可在 `offline_recorder` 下用 `save_raw_iq`、`save_grid`、
+`save_bits`、`save_channel`、`save_llr`、`save_rd` 個別覆寫 profile 的 artifact 預設值。例如：
+
+```yaml
+offline_recorder:
+  profile: communication_full
+  save_raw_iq: false
+  save_llr: false
+```
+
+`save_*` 不會改變 profile 啟用的 hook：`tx_only` 即使設定 `save_rd: true`，仍然沒有 sensing RX
+資料，無法事後重建 RD。需要單站感測時使用 `sensing_full`；需要同一 Run 的通訊與感測時使用
+`isac_full`。設定完成後應先執行 `scripts/preflight_recording.py`，由容量估算反映實際 profile 與
+`save_*` 組合。
 
 ## 3. Ubuntu 從零安裝
 
@@ -440,85 +472,168 @@ decoder。因為輸入本身就是 recorded grid，沒有第二份前級 Grid �
 post-MTI Replay 成功時 `runtime_offline_correlation >= 0.999` 且 NMSE 接近 0。Replay 不能補回
 沒有保存的 artifact，也不能取代新的 RF 實驗；它重現的是「相同輸入下的 DSP 結果」。
 
-## 10. 實體 USRP 錄製
+## 10. 實體 N310 測試
 
-實體模式使用 `radio_backend: uhd`，不啟動 ChannelSimulator。X310 與 B210 範本已包含 TDD UL、
-`isac_full` Recorder、`first_payload` trigger 與 `frame_stride: 1`。
+實體模式使用 `radio_backend: uhd`，不啟動 ChannelSimulator。先閱讀以下共同安全要求，再依目的只
+執行 10.2 單站或 10.3 雙站；兩套流程不可混用設定檔。
 
-### 10.1 硬體與 RF 安全
+### 10.1 共同硬體、網路與 RF 檢查
+
+1. TX 接天線或經足夠衰減器接入量測路徑；禁止把 TX 無衰減直接接 RX。
+2. OTA 必須使用允許的頻段、功率與天線，第一次測試從 `tx_gain: 30` 或更低開始。
+3. N310 SFP1 預設為 `192.168.20.2/24`。直連 PC 的網卡可設 `192.168.20.1/24`，並將雙方 MTU
+   設成 9000；若你已更改 N310 位址，必須同步修改 YAML。
+4. 檢查連線與 UHD：
 
 ```bash
-uhd_find_devices
-uhd_usrp_probe
+ping -c 3 192.168.20.2
+uhd_find_devices --args "type=n3xx,addr=192.168.20.2"
+uhd_usrp_probe --args "type=n3xx,addr=192.168.20.2"
 ```
 
-- 同軸測試必須使用足夠衰減器，TX 不可直接接 RX；
-- 從低 TX/RX gain 開始；
-- OTA 先確認頻段、法規、天線與功率限制；
-- 修改每台 USRP 的 `device_args`、channel mapping、antenna port 與 gain；
-- 多裝置 coherent sensing 使用實際接好的 10 MHz/PPS、GPSDO 或其他共同參考；
-- `clock_source: external` 只有在外部 reference 確實接上時才能使用。
+Probe 必須辨識為 N310，並顯示 4 個 RX／TX channel。若 streaming 出現 sequence error／overflow，
+先檢查 PC 與 N310 的 MTU、10 GbE link、CPU affinity 與儲存速度，不要先提高 gain。
 
-### 10.2 準備 X310 設定
+### 10.2 單站：一台 N310＋一台 PC
 
-Terminal：`~/workarea/OpenISAC_Offline`
+用途是 `BS → Target → BS` monostatic sensing。N310 RF channel 0 負責 TX，channel 1 負責 sensing
+RX；一台裝置共用內部時脈，所以基線是 `clock_source: internal`、`time_source: internal`。此模式
+不啟動 UE、不送 uplink，也不需要 UDP payload。
 
-```bash
-cp config/BS_X310.yaml build-release/BS.yaml
-cp config/UE_X310.yaml build-release/UE.yaml
-mkdir -p build-release/data/usrp_record_run001/runtime_logs
-```
+硬體接線：
 
-B210 改複製 `BS_B210.yaml`、`UE_B210.yaml`。請修改：
+- RF0 TX/RX 端接 TX 天線；
+- RF1 TX/RX 端接 RX 天線；若做同軸回環，兩端之間必須有足夠衰減與隔離；
+- TX/RX 天線保持已知位置與極化，記錄天線間距、目標距離與場景；
+- 先關閉其他會占用 N310 的 UHD 程式。
 
-- `usrp_device.device_args`；
-- clock/time source 與實際接線；
-- TX/RX channel、antenna、gain；
-- `offline_recorder.output_dir` 與兩個不同的 Dataset ID；
-- BS/UE OFDM、frequency、uplink window 必須一致。
-
-即使 BS、UE 在兩台主機，每台的啟動資料夾都必須同時放有 `BS.yaml` 與 `UE.yaml`，因為 Recorder
-會保存兩份不可變設定快照。兩台主機各自執行 preflight：
+Terminal：repository root。
 
 ```bash
+cp config/BS_N310_Monostatic.yaml build-release/BS.yaml
+mkdir -p build-release/data/n310_monostatic_run001/runtime_logs
 python3 -B scripts/preflight_recording.py \
-  build-release/BS.yaml build-release/UE.yaml \
+  build-release/BS.yaml \
+  --mode monostatic \
   --launch-dir build-release
 ```
 
-USRP preflight 不再要求 `simulation.session`，並會檢查 UHD backend、device args、clock/time、UL
-一致性、Recorder 與快照路徑。它不能代替 `uhd_usrp_probe` 或實際 RF/時脈檢查。
+Preflight 必須通過，並確認 `profile: sensing_full`、`start_trigger: immediate`、一個 sensing RX、
+`yaml_snapshots: [BS.yaml]`。若 PC 沒有 CPU 8/9，先把 YAML 中對應 core 改成 `-1` 或有效 core。
 
-### 10.3 啟動與送流
+Terminal：`~/workarea/OpenISAC_Offline/build-release`。
 
-- BS 主機：在 `build-release` 執行 `stdbuf -oL -eL ./BS > data/usrp_record_run001/runtime_logs/bs.log 2>&1`；
-- UE 主機：在 `build-release` 執行 `stdbuf -oL -eL ./UE > data/usrp_record_run001/runtime_logs/ue.log 2>&1`；
-- 等 UE 出現 `receiver state NORMAL`；
-- 在 BS 主機送 port 50000 的 DL payload；
-- 在 UE 主機送 port 50002 的 UL payload；
-- 正常停止 UE，再停止 BS。
+```bash
+stdbuf -oL -eL ./BS \
+  > data/n310_monostatic_run001/runtime_logs/bs.log 2>&1
+```
 
-若兩端在不同主機，把 BS/UE Dataset 複製到同一個實驗父資料夾後，再執行第 6～9 節。不要改動
-Dataset 內部檔名或 metadata。packet-sequence matched 不要求兩台主機同時啟動，但 coherent
-bistatic range/phase 仍需要正確時脈、RF delay 與場景校正。
+另開 Terminal 監看：
 
-實體 Run 沒有模擬 target ground truth 時，Pd/Pfa/RMSE 必須顯示 unavailable；需另做已知距離、速度
-或空場實驗，不能把 CFAR hit 數當成 Pd。
+```bash
+tail -F build-release/data/n310_monostatic_run001/runtime_logs/bs.log
+```
 
-### 10.4 已檢查的 USRP 風險
+確認 log 沒有 `UHD overflow`、`RX timeout`、`pairing miss` 或 `[ERROR]`。收集足夠 frames 後在 BS
+Terminal 按一次 `Ctrl+C`，等待 recorder flush 完成，不要直接關閉 Terminal 或 kill -9。
 
-| 檢查 | 現在的處理 |
-| --- | --- |
-| 物理 YAML 缺少 UL master switch | X310/B210 BS、UE 都明確 `uplink.enabled: true` |
-| 物理 YAML 無 Recorder | 六份入口設定均有對應 Recorder 或模擬 Recorder |
-| preflight 強制讀取 simulation session | 只在 `radio_backend: sim` 檢查 session；UHD 改查硬體欄位 |
-| BS/UE TDD window 不一致 | preflight 直接拒絕 |
-| `first_payload` 搭配非零 `start_frame` | preflight 直接拒絕 |
-| 缺少另一端 YAML snapshot | preflight 直接拒絕 |
-| 未接外部 reference 卻填 external | 文件與 preflight 警告；實際狀態仍以 UHD probe/log 為準 |
+回 repository root 驗證與只分析單站 role：
 
-沒有 USRP 硬體時只能完成設定解析、CMake、fixture 與模擬回歸；OTA RF、增益、天線、10 MHz/PPS
-與實際 oscillator 行為必須在硬體上驗證。
+```bash
+python3 -B scripts/check_recording.py \
+  build-release/data/n310_monostatic_run001
+python3 -B scripts/analyze_sensing_recording.py \
+  build-release/data/n310_monostatic_run001 \
+  --mode monostatic \
+  --output build-release/data/n310_monostatic_run001/analysis/sensing
+```
+
+成功條件：Dataset `complete`、roles 含 `bs_monostatic_rx_ch0`、processed batches 大於 0、recorder
+drops/failures 為 0。若只有 `bs_downlink_tx` 或 profile 是 `tx_only`，該錄製沒有回波，必須修正
+設定後重錄，分析器無法從 TX IQ 猜出感測 RX。
+
+### 10.3 雙站：兩台 N310＋兩台 PC
+
+用途是 PC-A/N310-A 作 BS TX，PC-B/N310-B 作 UE RX，同時得到 BS monostatic 與 UE bistatic。
+兩台 N310 必須由同一個 clock distributor 實際提供 10 MHz 與 PPS：10 MHz 接兩台 REF IN、PPS
+接兩台 PPS/TRIG IN。只有共同 10 MHz 而沒有共同 PPS，能同頻但不能完成兩裝置時間同步。
+
+兩台 PC 各自直連本機 N310 時，兩台 N310 都可使用 `192.168.20.2`，因為它們位於不同實體
+網段；不要讓同一台 PC 同時看到兩個相同 IP。兩台 PC 都需安裝相同 Git commit、UHD 與 build。
+
+兩台 PC 的 repository root 都執行：
+
+```bash
+cp config/BS_N310_Bistatic.yaml build-release/BS.yaml
+cp config/UE_N310_Bistatic.yaml build-release/UE.yaml
+mkdir -p build-release/data/n310_bistatic_run001/runtime_logs
+python3 -B scripts/preflight_recording.py \
+  build-release/BS.yaml build-release/UE.yaml \
+  --mode pair \
+  --launch-dir build-release
+```
+
+兩份 YAML 的 OFDM、51.2 MS/s、2.4 GHz、122.88 MHz MCR 必須一致；clock/time 都必須是
+`external/external`。用 `uhd_usrp_probe` 在兩台 PC 確認 reference/PPS 已鎖定後才可啟動。
+
+PC-A（BS）在 `build-release`：
+
+```bash
+stdbuf -oL -eL ./BS \
+  > data/n310_bistatic_run001/runtime_logs/bs.log 2>&1
+```
+
+PC-B（UE）接著在 `build-release`：
+
+```bash
+stdbuf -oL -eL ./UE \
+  > data/n310_bistatic_run001/runtime_logs/ue.log 2>&1
+```
+
+PC-B 監看 `ue.log`，等到 `receiver state NORMAL`。因雙站 baseline 的 Recorder 使用
+`first_payload`，PC-A 在 repository root 送下行 payload 啟動正式錄製：
+
+```bash
+python3 -B offline/tests/send_udp_payloads.py \
+  --host 127.0.0.1 --port 50000 \
+  --duration 30 --interval 0.001 --payload-bytes 256 \
+  > build-release/data/n310_bistatic_run001/runtime_logs/downlink_sender.log 2>&1
+```
+
+本 baseline 已關閉 uplink，不需向 port 50002 送資料。傳送完成後先在 PC-B 正常停止 UE，等待
+Dataset complete；再在 PC-A 正常停止 BS。檢查兩份 log 無 `[ERROR]`、overflow、reference unlock。
+
+把 PC-B 的 `n310_bistatic_run001_ue` 整個 Dataset 複製到 PC-A 相同實驗父目錄，保留目錄內部
+結構；每個 Dataset 的 `configs/` 已自包含，搬移後仍可驗證。PC-A 最終應為：
+
+```text
+build-release/data/n310_bistatic_run001/
+├── n310_bistatic_run001_bs/
+├── n310_bistatic_run001_ue/
+├── runtime_logs/
+└── analysis/
+```
+
+PC-A 執行：
+
+```bash
+python3 -B scripts/check_recording.py \
+  build-release/data/n310_bistatic_run001
+python3 -B scripts/analyze_sensing_recording.py \
+  build-release/data/n310_bistatic_run001 \
+  --mode auto \
+  --output build-release/data/n310_bistatic_run001/analysis/sensing
+```
+
+雙站成功條件是 BS 有 `bs_monostatic_rx_ch0`、UE 有 `ue_bistatic`、兩端 processed batches 大於 0，
+且 recorder drops/failures 為 0。實體 Run 沒有 simulation truth，Pd/Pfa/RMSE 應保持 unavailable；
+已知目標距離、速度、天線座標、RF cable delay 與 calibration 要另存為實驗紀錄。
+
+### 10.4 Config snapshot 空間
+
+Recorder 啟動時讀取 runtime YAML，並在每個 Dataset 的 `configs/` 各保存一次 immutable copy。
+每個 frame 的 metadata 只保存相對路徑與 SHA-256，不再建立逐 frame hard link／實體 copy。Loader
+仍可讀舊 Dataset 的 frame-local `config/`，但新錄製不會再浪費這部分空間。
 
 ## 11. 長時間與高雜訊測試
 
@@ -552,8 +667,8 @@ python3 -B scripts/verify_communication_noise_sweep.py \
 一次正式 Run 必須符合：
 
 1. Dataset 完整性檢查 `health_ok: true`；
-2. 四條路徑都有資料，recorder loss/failure 全為 0；
-3. DL/UL 都是 `packet_sequence` ground truth，matched coverage 至少 80%；
+2. 情境必要 role 都有資料：單站為 BS monostatic；雙站為 BS monostatic＋UE bistatic；模擬為設定啟用的路徑；
+3. 只有啟用通訊的情境才要求 `packet_sequence` ground truth 與至少 80% matched coverage；
 4. 正常通道下 coded BER、payload BER、SER 不超過 10%；
 5. 通訊與感測報告 `health_ok: true`；
 6. IQ Replay `recorded_grid_allclose: true`；

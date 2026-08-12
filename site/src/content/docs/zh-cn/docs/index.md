@@ -33,7 +33,7 @@ OpenISAC 不是 Wi-Fi、LTE 或 5G NR 协议栈，也不以商用设备互通为
 
 | 目标 | 后端程序 | 常用配置 | 常用前端 |
 | :--- | :--- | :--- | :--- |
-| 运行 BS 端 | `BS` | `config/BS_X310.yaml` 或 `config/BS_B210.yaml` | `plot_sensing_fast.py` |
-| 运行 UE 端 | `UE` | `config/UE_X310.yaml` 或 `config/UE_B210.yaml` | `plot_bi_sensing_fast.py` |
+| 运行 N310 单站 BS | `BS` | `config/BS_N310_Monostatic.yaml` | `plot_sensing_fast.py` |
+| 运行 N310 双站 BS/UE | `BS`、`UE` | `config/BS_N310_Bistatic.yaml`、`config/UE_N310_Bistatic.yaml` | `plot_bi_sensing_fast.py` |
 | 不使用 USRP 运行 | `ChannelSimulator`、`BS`、`UE` | `config/BS_Sim_Record.yaml` 和 `config/UE_Sim_Record.yaml` | 见[信道仿真器](docs/CHANNEL_SIMULATOR.zh-CN.md) |
 | 用浏览器调参数 | `scripts/config_web_editor.py` | 读取 `build/BS.yaml` 和 `build/UE.yaml` | 浏览器访问 `http://<host>:8765` |

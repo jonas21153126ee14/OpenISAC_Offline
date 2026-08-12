@@ -40,18 +40,52 @@ For the internal design, see [How Offline integrates with OpenISAC](Offline/Offl
 
 ## 2. Retained configuration templates
 
-Only six entry-point YAML files remain in `config/`:
+Only five entry-point YAML files remain in `config/`, covering three supported scenarios:
 
 | Template | Purpose | ChannelSimulator |
 | --- | --- | --- |
 | `BS_Sim_Record.yaml` | Simulated BS, DL/UL, monostatic sensing, Recorder | Required |
 | `UE_Sim_Record.yaml` | Simulated UE, DL/UL, bistatic sensing, Recorder | Required |
-| `BS_X310.yaml` / `UE_X310.yaml` | Physical X310 TDD ISAC recording | Not used |
-| `BS_B210.yaml` / `UE_B210.yaml` | Physical B210 TDD ISAC recording | Not used |
+| `BS_N310_Monostatic.yaml` | One N310/one PC, BS monostatic sensing | Not used |
+| `BS_N310_Bistatic.yaml` | Two-station BS PC/N310 | Not used |
+| `UE_N310_Bistatic.yaml` | Two-station UE PC/N310 | Not used |
 
-The physical templates explicitly enable the TDD uplink and Offline Recorder. Advanced resource maps, eRTM,
-or FDD experiments should be derived from the matching retained hardware template and saved as the runtime
-`BS.yaml` and `UE.yaml` snapshots, instead of adding another nearly identical template to `config/`.
+The N310 baseline uses the verified 51.2 MS/s rate, 122.88 MHz master clock, and SFP1 address 192.168.20.2.
+The one-station template uses TX channel 0 and sensing RX channel 1. Both N310s in the two-station scenario
+must be physically connected to a shared 10 MHz and PPS source.
+
+### 2.1 Valid `offline_recorder.profile` values
+
+`profile` accepts exactly the following eight lowercase values. A spelling or case error stops startup with
+`unknown offline recorder profile`. The artifact list below shows the defaults before any `save_*` override:
+
+| `profile` | Enabled recording hooks | Default available artifacts | Intended use |
+| --- | --- | --- | --- |
+| `metadata_only` | Communication TX and RX | Metadata only; no IQ/Grid/bits/channel/LLR/RD | Timing, frame identity, event, and Recorder-load checks |
+| `communication_minimal` | Communication TX and RX | Grid, bits, channel, LLR; no raw IQ or RD | Space-efficient BER/BLER/EVM, packet, and channel analysis |
+| `communication_full` | Communication TX and RX | Raw IQ, Grid, bits, channel, LLR; no RD | Complete DL/UL analysis and IQ Replay |
+| `sensing_paired` | Monostatic and bistatic sensing | Paired raw IQ/Grid and channel; no runtime RD | Preserve inputs for offline RD recomputation while saving RD storage |
+| `sensing_full` | Monostatic and bistatic sensing | Paired raw IQ/Grid, channel, runtime RD | Complete sensing analysis; required by the one-N310 template |
+| `isac_full` | Communication TX/RX and sensing | Raw IQ, Grid, bits, channel, LLR, runtime RD | Combined communication and sensing; used by two-N310 and simulation templates |
+| `tx_only` | Communication TX only | Raw IQ, Grid, bits; no RX/channel/LLR/RD/sensing | Transmitter debugging; not usable for sensing analysis |
+| `rx_only` | Communication RX only | Raw IQ, Grid, bits, channel, LLR; no TX/RD/sensing | Receiver/demodulator debugging; not usable for sensing analysis |
+
+Frame metadata is still written. “Default artifacts” means the Recorder requests an artifact only when the
+selected runtime hook actually produces it. `save_raw_iq`, `save_grid`, `save_bits`, `save_channel`,
+`save_llr`, and `save_rd` under `offline_recorder` can override the artifact defaults, for example:
+
+```yaml
+offline_recorder:
+  profile: communication_full
+  save_raw_iq: false
+  save_llr: false
+```
+
+The `save_*` keys do not enable hooks excluded by the profile. In particular, `tx_only` plus `save_rd: true`
+still has no sensing RX data and cannot reconstruct an RD result. Use `sensing_full` for one-station sensing,
+or `isac_full` when one Run must contain both communication and sensing. Run
+`scripts/preflight_recording.py` after editing so its capacity estimate reflects the selected profile and
+overrides.
 
 ## 3. Install from zero on Ubuntu
 
@@ -335,56 +369,73 @@ OFF/ON RD products from the same capture; a new Dataset's post-MTI replay should
 correlation of at least 0.999. Replay cannot recover artifacts that were never recorded and does not replace a
 new RF experiment.
 
-## 10. Physical USRP recording
+## 10. Physical N310 tests
 
-Physical mode uses `radio_backend: uhd` and does not start ChannelSimulator.
-
-### Hardware and RF checks
+Physical mode uses `radio_backend: uhd`; do not start ChannelSimulator. Never connect TX directly to RX without
+adequate attenuation. Start with low gains and comply with local RF regulations. N310 SFP1 defaults to
+`192.168.20.2/24`; use MTU 9000 on the N310 and its host interface, then verify:
 
 ```bash
-uhd_find_devices
-uhd_usrp_probe
+ping -c 3 192.168.20.2
+uhd_find_devices --args "type=n3xx,addr=192.168.20.2"
+uhd_usrp_probe --args "type=n3xx,addr=192.168.20.2"
 ```
 
-Use adequate attenuation for cabled tests, never connect TX directly to RX without attenuation, start with low
-gains, and verify OTA frequency/power regulations. Edit device args, channel/antenna mapping, and gain for the
-actual hardware. Coherent multi-device sensing requires a physically connected 10 MHz/PPS, GPSDO, or equivalent
-reference; selecting `external` in YAML does not create a reference signal.
+### One N310/one PC monostatic test
 
-### Prepare X310 runtime YAML
-
-Terminal: `~/workarea/OpenISAC_Offline`
+Connect RF channel 0 to the TX antenna and channel 1 to the sensing RX antenna. This single-device baseline
+uses internal clock/time, disables the UE/uplink, records `sensing_full`, and starts immediately:
 
 ```bash
-cp config/BS_X310.yaml build-release/BS.yaml
-cp config/UE_X310.yaml build-release/UE.yaml
-mkdir -p build-release/data/usrp_record_run001/runtime_logs
+cp config/BS_N310_Monostatic.yaml build-release/BS.yaml
+mkdir -p build-release/data/n310_monostatic_run001/runtime_logs
+python3 -B scripts/preflight_recording.py \
+  build-release/BS.yaml --mode monostatic --launch-dir build-release
+cd build-release
+stdbuf -oL -eL ./BS > data/n310_monostatic_run001/runtime_logs/bs.log 2>&1
 ```
 
-For B210, copy the B210 pair instead. Update device args, clock/time sources, RF mapping/gains, one shared output
-parent, and distinct BS/UE Dataset IDs. Keep OFDM, frequency, and TDD windows identical.
-
-Even when BS and UE run on separate hosts, place both `BS.yaml` and `UE.yaml` in each launch directory so the
-Recorder can preserve both immutable snapshots. Run on each host:
+Stop BS once with Ctrl+C and wait for the Recorder to flush. From the repository root:
 
 ```bash
+python3 -B scripts/check_recording.py build-release/data/n310_monostatic_run001
+python3 -B scripts/analyze_sensing_recording.py \
+  build-release/data/n310_monostatic_run001 --mode monostatic \
+  --output build-release/data/n310_monostatic_run001/analysis/sensing
+```
+
+The Dataset must be complete and contain `bs_monostatic_rx_ch0`. A `tx_only` Dataset containing only
+`bs_downlink_tx` has no echo samples and cannot be repaired by Offline analysis.
+
+### Two N310s/two PCs bistatic test
+
+Feed the same physical 10 MHz and PPS to both N310s. Both runtime configs use `external/external`; a shared
+frequency reference without shared PPS is not sufficient for time synchronization. Install the same build on
+both PCs and put both runtime YAMLs in each launch directory:
+
+```bash
+cp config/BS_N310_Bistatic.yaml build-release/BS.yaml
+cp config/UE_N310_Bistatic.yaml build-release/UE.yaml
+mkdir -p build-release/data/n310_bistatic_run001/runtime_logs
 python3 -B scripts/preflight_recording.py \
   build-release/BS.yaml build-release/UE.yaml \
-  --launch-dir build-release
+  --mode pair --launch-dir build-release
 ```
 
-The UHD preflight does not require `simulation.session`; it checks backend, device args, clock/time values,
-uplink/TDD consistency, Recorder settings, snapshots, output, and capacity. It cannot replace UHD probe or
-physical RF/clock verification.
+Start `./BS` on PC-A, then `./UE` on PC-B. After UE reaches `receiver state NORMAL`, send downlink payloads to
+port 50000 on PC-A. Uplink is disabled in this baseline. Stop UE cleanly first, then BS. Copy the complete UE
+Dataset next to the BS Dataset and run `check_recording.py`, followed by `analyze_sensing_recording.py --mode
+auto`. Success requires BS `bs_monostatic_rx_ch0`, UE `ue_bistatic`, processed batches on both sides, and zero
+Recorder drops/failures.
 
-Start BS and UE from their `build-release` directories. Wait for UE `receiver state NORMAL`, send DL payloads
-to port 50000 on the BS host and UL payloads to port 50002 on the UE host, then stop UE and BS cleanly. If the
-endpoints are on separate hosts, copy both Datasets under one experiment parent without changing internal
-filenames or metadata before running Sections 6–9.
+Physical runs have no simulator truth, so Pd/Pfa/RMSE remain unavailable unless the experiment separately
+records labeled target distance/velocity, antenna geometry, RF cable delay, and calibration.
 
-Packet-sequence matching tolerates different process start times. Coherent bistatic range/phase still requires
-correct clock, RF delay, and calibration. Without externally labeled target truth, physical Pd/Pfa/RMSE must
-remain unavailable rather than being inferred from CFAR hit counts.
+### Config snapshot storage
+
+Each Dataset now stores immutable YAML snapshots once in its root `configs/` directory. Frame metadata refers
+to those files with a portable relative path and SHA-256. The loader remains compatible with legacy frame-local
+copies/hard links, but new recordings no longer duplicate YAML files in every frame.
 
 ## 11. Long-duration and noise tests
 
@@ -408,8 +459,8 @@ BER and SER to rise as channel quality worsens while matched coverage does not i
 A formal Run is successful only when:
 
 1. `check_recording.py` reports `health_ok: true`;
-2. all required DL, UL, monostatic, and bistatic roles exist with zero recorder loss/failure;
-3. both links use packet-sequence ground truth and have at least 80% matched coverage;
+2. required scenario roles exist with zero loss/failure: BS monostatic for one station, BS monostatic plus UE bistatic for two stations, and configured paths for simulation;
+3. only communication-enabled scenarios require packet-sequence ground truth and at least 80% matched coverage;
 4. normal-channel coded BER, payload BER, and SER are no greater than 10%;
 5. communication and sensing reports are healthy;
 6. IQ Replay reports `recorded_grid_allclose: true`;

@@ -585,10 +585,9 @@ if(OPENISAC_BUILD_OFFLINE_TESTS)
         COMMAND ConfigTemplateTests
             ${CMAKE_CURRENT_SOURCE_DIR}/config/BS_Sim_Record.yaml
             ${CMAKE_CURRENT_SOURCE_DIR}/config/UE_Sim_Record.yaml
-            ${CMAKE_CURRENT_SOURCE_DIR}/config/BS_X310.yaml
-            ${CMAKE_CURRENT_SOURCE_DIR}/config/UE_X310.yaml
-            ${CMAKE_CURRENT_SOURCE_DIR}/config/BS_B210.yaml
-            ${CMAKE_CURRENT_SOURCE_DIR}/config/UE_B210.yaml
+            ${CMAKE_CURRENT_SOURCE_DIR}/config/BS_N310_Monostatic.yaml
+            ${CMAKE_CURRENT_SOURCE_DIR}/config/BS_N310_Bistatic.yaml
+            ${CMAKE_CURRENT_SOURCE_DIR}/config/UE_N310_Bistatic.yaml
     )
 
     add_executable(SensingRdFixture tests/sensing_rd_fixture.cpp)

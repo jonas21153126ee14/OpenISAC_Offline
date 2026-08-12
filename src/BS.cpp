@@ -3274,7 +3274,7 @@ int UHD_SAFE_MAIN(int argc, char *[]) {
     if (!path_exists(default_config_file)) {
         LOG_G_ERROR_M(Config) << "Config file '" << default_config_file
                       << "' not found. Copy a sample file from the repository config directory, "
-                      << "such as 'BS_X310.yaml' or 'BS_B210.yaml', to '" << default_config_file
+                      << "such as 'BS_N310_Monostatic.yaml' or 'BS_N310_Bistatic.yaml', to '" << default_config_file
                       << "' and edit it before starting BS.";
         return 1;
     }

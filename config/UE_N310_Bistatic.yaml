@@ -1,10 +1,12 @@
+# Two N310 / two PC bistatic test: this is the UE-side runtime template.
+# Both N310s must receive the same physical 10 MHz and PPS references.
 # ===== Radio backend =====
 radio:
   radio_backend: uhd  # Physical USRP; do not start ChannelSimulator
 
 # ===== RF / Sampling =====
 rf_sampling:
-  sample_rate: 50000000  # Baseband sample rate (Hz)
+  sample_rate: 51200000  # Must exactly match the N310 BS
   bandwidth: 50000000  # Analog bandwidth (Hz), usually same as sample_rate
   rx_agc_enable: true  # Enable hardware RX AGC driven by delay-spectrum peak
   rx_agc_low_threshold_db: 14.0  # Increase gain when filtered delay-spectrum peak falls below this threshold (dB)
@@ -15,8 +17,9 @@ rf_sampling:
 
 # ===== USRP Device / Link =====
 usrp_device:
-  device_args: "type=b200, num_recv_frames=512, num_send_frames=512, send_frame_size=11520, recv_frame_size=11520"  # USRP args
+  device_args: "type=n3xx, addr=192.168.20.2, master_clock_rate=122.88e6, num_recv_frames=2048, num_send_frames=2048"  # Local PC's N310 SFP1
   clock_source: external  # Clock source; internal/external/gpsdo
+  time_source: external  # Shared PPS; parsed separately from the clock source
 
 # ===== OFDM Frame =====
 ofdm_frame:
@@ -58,7 +61,7 @@ downlink:
 
 # ===== Uplink =====
 uplink:
-  enabled: true  # Record and analyze UE-to-BS uplink together with downlink
+  enabled: false  # Bistatic baseline does not require UE uplink transmission
   duplex_mode: tdd  # Shared carrier with the configured uplink symbol window
   idle_waveform: random_qpsk  # UE uplink idle waveform when no UDP payload is queued
   symbol_start: 90  # TDD only; first uplink symbol in the downlink frame
@@ -67,8 +70,8 @@ uplink:
   ertm_to_enable: false  # Enable eRTM TO estimation payloads and UE-side TO logs
   ertm_timing_metric: delay_magnitude  # Differential-TO metric: delay_magnitude or maximum_likelihood
   ertm_delay_oversample_factor: 10  # eRTM delay-spectrum IFFT oversampling factor
-  ertm_dl_rf_delay_samples: 0.0  # Calibrated downlink RF-chain delay for eRTM TO estimation (samples)
-  ertm_ul_rf_delay_samples: 0.0  # Calibrated uplink RF-chain delay for eRTM TO estimation (samples)
+  ertm_dl_rf_delay_samples: 67.0  # Calibrated downlink RF-chain delay for eRTM TO estimation (samples)
+  ertm_ul_rf_delay_samples: 67.0  # Calibrated uplink RF-chain delay for eRTM TO estimation (samples)
   ertm_debug_output_enabled: false  # Enable UE-side eRTM debug ZMQ output
   ertm_report_interval_frames: 32  # BS eRTM payload/report cadence in downlink frames
   wire_format_tx: sc16  # Uplink TX wire format; sc16/sc8
@@ -76,7 +79,7 @@ uplink:
   arq_window_packets: 256  # Uplink ARQ outstanding packet window [1, 32767]
   arq_retransmit_timeout_ms: 100  # Uplink ARQ retransmit timeout in ms
   arq_max_retries: 5  # Uplink ARQ max retransmit retries; 0 = unlimited within window
-  ue_timing_advance: 63  # UE Timing Advance (samples) — also adjustable at runtime via TADV
+  ue_timing_advance: 50  # UE Timing Advance (samples) — also adjustable at runtime via TADV
 
 # ===== Sync / Tracking =====
 sync_tracking:
@@ -118,7 +121,7 @@ sensing:
   range_fft_size: 1024  # Range FFT size
   doppler_fft_size: 100  # Doppler FFT size
   output_mode: dense  # dense or compact_mask
-  backend_processing_enabled: false  # true lets backend publish RD/CFAR/MD metadata sidecars
+  backend_processing_enabled: true  # Preserve UE bistatic runtime RD for exact Offline comparison
   symbol_stride: 20  # Default STRD applied at startup before runtime commands
 
 # ===== Network =====
@@ -173,8 +176,8 @@ runtime:
 # ===== Offline Recorder =====
 offline_recorder:
   enable: true
-  output_dir: ./data/usrp_record_run001
-  dataset_id: usrp_record_run001_ue
+  output_dir: ./data/n310_bistatic_run001
+  dataset_id: n310_bistatic_run001_ue
   node_id: ue0
   profile: isac_full
   queue_capacity_frames: 256

@@ -6,7 +6,7 @@ description: Minimal launch sequence for an end-to-end over-the-air OpenISAC tes
 ## Before the First OTA Run
 
 - Prepare two backend nodes. In downlink-only mode, BS uses one TX plus one sensing RX antenna path and UE uses one RX path. If duplex/uplink is enabled, UE also needs a TX antenna/RF chain and BS needs an RX antenna/RF chain for the uplink; in FDD mode the radios must also support the configured uplink carrier.
-- Start from the sample YAML that is closest to your hardware. The repository includes X310/B210 examples, but it is not limited to those USRP models.
+- Choose the N310 YAML for the intended topology: one-station monostatic or two-station bistatic.
 - Copy runtime YAMLs into `build/`, because both binaries read `BS.yaml` or `UE.yaml` from their working directory.
 - If the frontend runs on another machine, point the Python viewer at the backend with `--host <backend-ip>` or the viewer's Backend IP field. `default_out_ip` is only for destination-style output IPs, not UDP/ZMQ listen addresses.
 - If you care about stable real-time behavior, run `scripts/set_performance.bash`, then apply CPU isolation with `sudo ../scripts/isolate_cpus.py` (asks BS/UE/BS+UE, or pass `--role`), and only then launch via `sudo ../scripts/isolate_cpus.py run ...`.
@@ -17,18 +17,10 @@ description: Minimal launch sequence for an end-to-end over-the-air OpenISAC tes
 ```bash
 sudo -s
 cd build
-# For X310:
-cp ../config/BS_X310.yaml BS.yaml
-sudo ../scripts/isolate_cpus.py
-sudo ../scripts/isolate_cpus.py run ./BS
-
-# For B210:
-cp ../config/BS_B210.yaml BS.yaml
-sudo ../scripts/isolate_cpus.py
-sudo ../scripts/isolate_cpus.py run ./BS
-
-# For B210:
-cp ../config/BS_B210.yaml BS.yaml
+# One N310, monostatic:
+cp ../config/BS_N310_Monostatic.yaml BS.yaml
+# For the BS side of a two-N310 test, use instead:
+# cp ../config/BS_N310_Bistatic.yaml BS.yaml
 sudo ../scripts/isolate_cpus.py
 sudo ../scripts/isolate_cpus.py run ./BS
 ```
@@ -38,18 +30,8 @@ sudo ../scripts/isolate_cpus.py run ./BS
 ```bash
 sudo -s
 cd build
-# For X310:
-cp ../config/UE_X310.yaml UE.yaml
-sudo ../scripts/isolate_cpus.py
-sudo ../scripts/isolate_cpus.py run ./UE
-
-# For B210:
-cp ../config/UE_B210.yaml UE.yaml
-sudo ../scripts/isolate_cpus.py
-sudo ../scripts/isolate_cpus.py run ./UE
-
-# For B210:
-cp ../config/UE_B210.yaml UE.yaml
+# UE is used only in the two-N310 bistatic test:
+cp ../config/UE_N310_Bistatic.yaml UE.yaml
 sudo ../scripts/isolate_cpus.py
 sudo ../scripts/isolate_cpus.py run ./UE
 ```

@@ -88,11 +88,11 @@ The executables load YAML from the current working directory.
 
 ```bash
 cd build
-cp ../config/BS_B210.yaml BS.yaml
-cp ../config/UE_B210.yaml UE.yaml
+cp ../config/BS_N310_Bistatic.yaml BS.yaml
+cp ../config/UE_N310_Bistatic.yaml UE.yaml
 ```
 
-Use the `X310` templates instead if needed.
+Use `BS_N310_Monostatic.yaml` when only the BS-side N310 is required.
 
 ## 5. Run on macOS
 

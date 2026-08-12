@@ -80,15 +80,15 @@ Successful builds produce the CPU binaries:
 
 ## 4. Prepare Runtime Configuration
 
-BS and UE load YAML from the current working directory. For B210 templates:
+BS and UE load YAML from the current working directory. For the retained N310 bistatic templates:
 
 ```bash
 cd build
-cp ../config/BS_B210.yaml BS.yaml
-cp ../config/UE_B210.yaml UE.yaml
+cp ../config/BS_N310_Bistatic.yaml BS.yaml
+cp ../config/UE_N310_Bistatic.yaml UE.yaml
 ```
 
-Use the corresponding `X310` templates when running an X310.
+Use `BS_N310_Monostatic.yaml` when only the BS-side N310 is required.
 
 ## 5. Run the CPU Backend
 

@@ -96,8 +96,6 @@ class DatasetContractTest(unittest.TestCase):
             "configs/UE.yaml",
             "nodes/bs0/node.json",
             "nodes/bs0/roles/bs_downlink_tx/frames/frame000000000/metadata.json",
-            "nodes/bs0/roles/bs_downlink_tx/frames/frame000000000/config/BS.yaml",
-            "nodes/bs0/roles/bs_downlink_tx/frames/frame000000000/config/UE.yaml",
             "nodes/bs0/roles/bs_downlink_tx/frames/frame000000000/tx_payload.bin",
             "nodes/bs0/roles/bs_downlink_tx/frames/frame000000000/tx_bits.bin",
             "nodes/bs0/roles/bs_downlink_tx/frames/frame000000000/tx_coded_bits.bin",
@@ -120,8 +118,6 @@ class DatasetContractTest(unittest.TestCase):
             "configs/UE.yaml",
             "nodes/ue0/node.json",
             "nodes/ue0/roles/ue_downlink_rx/frames/frame000000000/metadata.json",
-            "nodes/ue0/roles/ue_downlink_rx/frames/frame000000000/config/BS.yaml",
-            "nodes/ue0/roles/ue_downlink_rx/frames/frame000000000/config/UE.yaml",
             "nodes/ue0/roles/ue_downlink_rx/frames/frame000000000/rx_raw_iq.bin",
             "nodes/ue0/roles/ue_downlink_rx/frames/frame000000000/rx_symbol_grid.npy",
             "nodes/ue0/roles/ue_downlink_rx/frames/frame000000000/rx_equalized_grid.npy",
@@ -231,8 +227,9 @@ class DatasetContractTest(unittest.TestCase):
             with (frame / "metadata.json").open("r", encoding=schema.JSON_ENCODING) as f:
                 meta = json.load(f)
             for cfg in ["BS.yaml", "UE.yaml"]:
-                path = frame / "config" / cfg
+                path = (frame / meta["configs"][cfg]["path"]).resolve()
                 self.assertTrue(path.exists())
+                self.assertEqual(path, (root / "configs" / cfg).resolve())
                 digest = hashlib.sha256(path.read_bytes()).hexdigest()
                 self.assertEqual(digest, meta["configs"][cfg]["sha256"])
 

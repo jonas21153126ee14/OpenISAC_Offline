@@ -77,18 +77,18 @@ def parse_targets(text):
 def default_config_path():
     repo_root = Path(__file__).resolve().parents[1]
     candidates = [
-        repo_root / "config" / "UE_X310.yaml",
-        repo_root / "config" / "BS_X310.yaml",
-        repo_root / "config" / "UE_B210.yaml",
-        repo_root / "config" / "BS_B210.yaml",
-        Path("config") / "UE_X310.yaml",
-        Path("config") / "BS_X310.yaml",
-        Path("config") / "UE_B210.yaml",
-        Path("config") / "BS_B210.yaml",
-        Path("UE_X310.yaml"),
-        Path("BS_X310.yaml"),
-        Path("UE_B210.yaml"),
-        Path("BS_B210.yaml"),
+        repo_root / "config" / "UE_Sim_Record.yaml",
+        repo_root / "config" / "BS_Sim_Record.yaml",
+        repo_root / "config" / "UE_N310_Bistatic.yaml",
+        repo_root / "config" / "BS_N310_Monostatic.yaml",
+        Path("config") / "UE_Sim_Record.yaml",
+        Path("config") / "BS_Sim_Record.yaml",
+        Path("config") / "UE_N310_Bistatic.yaml",
+        Path("config") / "BS_N310_Monostatic.yaml",
+        Path("UE_Sim_Record.yaml"),
+        Path("BS_Sim_Record.yaml"),
+        Path("UE_N310_Bistatic.yaml"),
+        Path("BS_N310_Monostatic.yaml"),
     ]
     for c in candidates:
         if c.exists():

@@ -3982,6 +3982,7 @@ inline bool load_ue_config_from_yaml(Config& cfg, const std::string& filepath) {
 
         config_detail::load_value(usrp, "device_args", cfg.usrp_device.device_args);
         config_detail::load_value(usrp, "clock_source", cfg.clock_time.clock_source);
+        config_detail::load_value(usrp, "time_source", cfg.clock_time.time_source);
 
         config_detail::load_value(downlink, "center_freq", cfg.downlink.center_freq);
         config_detail::load_value(downlink, "rx_wire_format", cfg.downlink.rx_wire_format);

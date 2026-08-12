@@ -46,9 +46,9 @@ git clone https://github.com/zhouzhiwen2000/OpenISAC.git
 系统使用 YAML 文件管理参数。
 
 *   **配置文件名**: `BS` 读取 `BS.yaml`，`UE` 读取 `UE.yaml`。
-*   **首次运行**: 模板 YAML 统一放在 `config/` 目录。请将 `config/BS_X310.yaml` / `config/BS_B210.yaml` 或
-    `config/UE_X310.yaml` / `config/UE_B210.yaml` 复制为 `BS.yaml` / `UE.yaml`，再按需修改。
-    保留的 X310 与 B210 模板已经启用 TDD 上行和 Offline Recorder。
+*   **首次运行**: 模板 YAML 统一放在 `config/` 目录。单台 N310 使用 `BS_N310_Monostatic.yaml`；
+    两台 N310／两台 PC 使用 `BS_N310_Bistatic.yaml` 与 `UE_N310_Bistatic.yaml`。
+    N310 模板已启用 Offline Recorder；随附的实体测试基线为仅下行模式。
 
 ## 前端 (Python)
 

@@ -30,8 +30,8 @@ cmake --build build -j$(nproc)
 `BS` 和 `UE` 只从当前工作目录读取固定文件名，不会自动读取 `config/` 中的模板。例如：
 
 ```bash
-cp config/BS_X310.yaml build/BS.yaml
-cp config/UE_X310.yaml build/UE.yaml
+cp config/BS_N310_Bistatic.yaml build/BS.yaml
+cp config/UE_N310_Bistatic.yaml build/UE.yaml
 cd build
 ./BS
 ```
@@ -42,13 +42,12 @@ cd build
 
 1. 运行 `uhd_find_devices` 确认 UHD 能发现设备。
 2. 检查 `usrp_device.device_args` 以及 TX/RX 专用 `device_args` 是否指向正确设备。
-3. X310 检查网卡 IP、路由和 MTU；B210 检查 USB 3 连接、线缆和供电。
+3. N310 检查主机网卡 IP、路由、MTU 与 10 GbE/SFP+ 链路。
 4. 使用外部时钟或 PPS 时，确认实际已接入对应源；否则先用 `internal` 验证设备基本连接。
 
 ## UHD overflow、underflow 或 late packet
 
-- X310：检查网卡链路速率、MTU、包丢失和是否与其他高流量任务共用网卡。
-- B210：确认使用 USB 3，避免通过集线器或与高带宽设备共用控制器。
+- N310：检查网卡链路速率、MTU、包丢失和是否与其他高流量任务共用网卡。
 - 两者都应检查 CPU 是否持续过载、关键线程是否按 YAML 绑定，并先降低 `rf_sampling.sample_rate` 验证问题是否与吞吐有关。
 
 ## UE 无法完成下行解码

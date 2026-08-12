@@ -14,10 +14,9 @@ START_GUIDES = (
 RETAINED_CONFIGS = {
     "BS_Sim_Record.yaml",
     "UE_Sim_Record.yaml",
-    "BS_X310.yaml",
-    "UE_X310.yaml",
-    "BS_B210.yaml",
-    "UE_B210.yaml",
+    "BS_N310_Monostatic.yaml",
+    "BS_N310_Bistatic.yaml",
+    "UE_N310_Bistatic.yaml",
 }
 RETIRED_CONFIG_REFERENCES = (
     "BS_Sim.yaml",
@@ -30,6 +29,16 @@ RETIRED_CONFIG_REFERENCES = (
     "UE_B210_Duplex.yaml",
     "BS_X310_Duplex.yaml",
     "UE_X310_Duplex.yaml",
+)
+RECORDER_PROFILES = (
+    "metadata_only",
+    "communication_minimal",
+    "communication_full",
+    "sensing_paired",
+    "sensing_full",
+    "isac_full",
+    "tx_only",
+    "rx_only",
 )
 
 
@@ -53,6 +62,11 @@ class DocumentationContractTests(unittest.TestCase):
             self.assertIn("packet_sequence", text)
             self.assertIn("0p1x.mp4", text)
             self.assertIn("0p01x.mp4", text)
+            self.assertIn("BS_N310_Monostatic.yaml", text)
+            self.assertIn("BS_N310_Bistatic.yaml", text)
+            self.assertIn("UE_N310_Bistatic.yaml", text)
+            for profile in RECORDER_PROFILES:
+                self.assertIn(f"`{profile}`", text)
 
     def test_published_and_source_docs_do_not_reference_retired_configs(self):
         candidates = list(DOCS.rglob("*.md")) + list(DOCS.rglob("*.html"))

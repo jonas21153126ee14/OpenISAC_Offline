@@ -80,15 +80,15 @@ cmake --build build -j4
 
 ## 4. 准备运行配置
 
-BS 和 UE 会从当前工作目录读取 YAML。以 B210 模板为例：
+BS 和 UE 会从当前工作目录读取 YAML。双站测试使用保留的 N310 模板：
 
 ```bash
 cd build
-cp ../config/BS_B210.yaml BS.yaml
-cp ../config/UE_B210.yaml UE.yaml
+cp ../config/BS_N310_Bistatic.yaml BS.yaml
+cp ../config/UE_N310_Bistatic.yaml UE.yaml
 ```
 
-使用 X310 时，请改用对应的 `X310` 模板。
+只有 BS 端 N310 时，请改用 `BS_N310_Monostatic.yaml`。
 
 ## 5. 运行 CPU 后端
 

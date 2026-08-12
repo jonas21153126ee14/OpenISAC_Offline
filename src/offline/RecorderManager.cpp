@@ -1304,8 +1304,6 @@ void RecorderManager::write_record(CaptureRecord& record) {
         add_artifact("rd_complex", json.str());
     }
 
-    const std::filesystem::path frame_config_dir = partial_dir / "config";
-    std::filesystem::create_directory(frame_config_dir);
     auto snapshot_entry = [&](const char* name) {
         const auto it = std::find_if(
             snapshots_.begin(), snapshots_.end(), [&](const Snapshot& snapshot) {
@@ -1314,26 +1312,16 @@ void RecorderManager::write_record(CaptureRecord& record) {
         if (it == snapshots_.end()) {
             return std::string("{\"path\": null, \"sha256\": null}");
         }
-        const std::filesystem::path destination = frame_config_dir / it->name;
-        std::error_code error;
-        std::filesystem::create_hard_link(
-            session_root_ / "configs" / it->name,
-            destination,
-            error);
-        if (error) {
-            error.clear();
-            std::filesystem::copy_file(
-                session_root_ / "configs" / it->name,
-                destination,
-                std::filesystem::copy_options::none,
-                error);
-            if (error) {
-                throw std::runtime_error(
-                    "failed to copy config snapshot into frame: " + error.message());
-            }
+        // The immutable bytes already live below DatasetRoot/configs. Point
+        // every frame at that portable session-level copy instead of creating
+        // one hard link (or a full fallback copy on hgfs) per frame.
+        const std::filesystem::path source = session_root_ / "configs" / it->name;
+        const std::filesystem::path relative = source.lexically_relative(partial_dir);
+        if (relative.empty()) {
+            throw std::runtime_error("failed to make config snapshot path relative to frame");
         }
         return std::string("{\"path\": ") +
-               json_quote(std::string("config/") + it->name) +
+               json_quote(relative.generic_string()) +
                ", \"sha256\": " + json_quote(it->sha256) + "}";
     };
     const std::string bs_snapshot = snapshot_entry("BS.yaml");

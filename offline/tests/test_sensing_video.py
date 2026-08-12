@@ -20,6 +20,77 @@ _SPEC.loader.exec_module(sensing)
 
 
 class SensingVideoTests(unittest.TestCase):
+    def test_tx_only_dataset_reports_that_sensing_cannot_be_reconstructed(self):
+        loader = mock.MagicMock()
+        loader.manifest = {
+            "dataset_id": "usrp_record_run001_bs",
+            "profile": "tx_only",
+        }
+        loader.list_roles.return_value = ["bs_downlink_tx"]
+        with (
+            mock.patch.object(sensing, "discover_dataset_roots", return_value=[Path("dataset")]),
+            mock.patch.object(sensing, "DatasetLoader", return_value=loader),
+            self.assertRaisesRegex(RuntimeError, "tx_only.*無法事後重建.*isac_full"),
+        ):
+            sensing._load(Path("experiment"), "monostatic")
+
+    def test_monostatic_mode_filters_out_bistatic_roles(self):
+        loader = mock.MagicMock()
+        loader.manifest = {"dataset_id": "mixed", "profile": "isac_full"}
+        loader.list_roles.return_value = ["bs_monostatic_rx_ch0", "ue_bistatic"]
+        loader.list_nodes.return_value = ["bs0"]
+        loader.list_gaps.return_value = []
+        loader.validate.return_value = mock.MagicMock(issues=[])
+        monostatic = mock.MagicMock()
+        monostatic.metadata = {"record_kind": "sensing_batch"}
+        loader.list_frames.side_effect = lambda role=None: (
+            [monostatic] if role == "bs_monostatic_rx_ch0" else []
+        )
+        with (
+            mock.patch.object(sensing, "discover_dataset_roots", return_value=[Path("dataset")]),
+            mock.patch.object(sensing, "DatasetLoader", return_value=loader),
+            mock.patch.object(sensing, "artifact_coverage", return_value={}),
+        ):
+            datasets = sensing._load(Path("experiment"), "monostatic")
+
+        self.assertEqual(datasets[0]["roles"], {"bs_monostatic_rx_ch0": 1})
+
+    def test_bistatic_only_data_is_rejected_in_monostatic_mode(self):
+        loader = mock.MagicMock()
+        loader.manifest = {"dataset_id": "ue_only", "profile": "sensing_full"}
+        loader.list_roles.return_value = ["ue_bistatic"]
+        with (
+            mock.patch.object(sensing, "discover_dataset_roots", return_value=[Path("dataset")]),
+            mock.patch.object(sensing, "DatasetLoader", return_value=loader),
+            self.assertRaisesRegex(RuntimeError, "bs_monostatic_rx_ch"),
+        ):
+            sensing._load(Path("experiment"), "monostatic")
+
+    def test_single_bs_dataset_does_not_require_ue_sensing(self):
+        datasets = [
+            {
+                "dataset_id": "usrp_record_run001_bs",
+                "status": "complete",
+                "validation_issues": [],
+                "recorder_stats": {},
+            }
+        ]
+        frames = [
+            {
+                "role": "bs_monostatic_rx_ch0",
+                "local_capture_index": 0,
+                "runtime_rd_available": True,
+                "exact_replay_input": True,
+                "runtime_offline_correlation": 1.0,
+            }
+        ]
+
+        anomalies = sensing._sensing_anomalies(datasets, frames, [])
+
+        self.assertFalse(
+            any(item["code"] == "missing_side_sensing" for item in anomalies)
+        )
+
     def test_rd_evaluation_ignores_peaks_outside_physical_window(self):
         rd = np.ones((32, 128), dtype=np.complex64)
         rd[2, 50] = 100.0 + 0.0j

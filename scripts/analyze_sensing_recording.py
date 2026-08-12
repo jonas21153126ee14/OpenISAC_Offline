@@ -45,6 +45,13 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument("recording", nargs="?", type=Path)
     parser.add_argument("--output", type=Path, help="分析輸出資料夾")
+    parser.add_argument(
+        "--mode", choices=("auto", "monostatic", "bistatic"), default="auto",
+        help=(
+            "auto=分析選取範圍所有 sensing role；monostatic=只分析 BS 單站；"
+            "bistatic=只分析 UE 雙站"
+        ),
+    )
     parser.add_argument("--no-plots", action="store_true", help="略過 RD PNG")
     parser.add_argument(
         "--no-open-plots",
@@ -84,11 +91,29 @@ def _is_sensing_role(role: str) -> bool:
     return role == schema.ROLE_UE_BISTATIC or schema.is_monostatic_role(role)
 
 
-def _load(selected: Path) -> list[dict[str, Any]]:
+def _role_selected(role: str, mode: str) -> bool:
+    if mode == "monostatic":
+        return schema.is_monostatic_role(role)
+    if mode == "bistatic":
+        return role == schema.ROLE_UE_BISTATIC
+    return _is_sensing_role(role)
+
+
+def _load(selected: Path, mode: str = "auto") -> list[dict[str, Any]]:
     datasets: list[dict[str, Any]] = []
+    inspected: list[dict[str, Any]] = []
     for root in discover_dataset_roots(selected):
         loader = DatasetLoader(root, validate=False)
-        roles = [role for role in loader.list_roles() if _is_sensing_role(role)]
+        all_roles = loader.list_roles()
+        profile = loader.manifest.get("profile")
+        inspected.append(
+            {
+                "dataset_id": loader.manifest.get("dataset_id", root.name),
+                "profile": profile,
+                "roles": all_roles,
+            }
+        )
+        roles = [role for role in all_roles if _role_selected(role, mode)]
         frames = [frame for role in roles for frame in loader.list_frames(role=role)]
         if not frames:
             continue
@@ -97,7 +122,7 @@ def _load(selected: Path) -> list[dict[str, Any]]:
                 "root": str(root),
                 "dataset_id": loader.manifest.get("dataset_id"),
                 "status": loader.manifest.get("status"),
-                "profile": loader.manifest.get("profile"),
+                "profile": profile,
                 "start_trigger": loader.manifest.get("start_trigger"),
                 "nodes": loader.list_nodes(),
                 "roles": {role: len(loader.list_frames(role=role)) for role in roles},
@@ -110,7 +135,28 @@ def _load(selected: Path) -> list[dict[str, Any]]:
             }
         )
     if not datasets:
-        raise RuntimeError("選取範圍內沒有 sensing role 的 committed frame")
+        summaries = "; ".join(
+            f"{item['dataset_id']} (profile={item['profile']!r}, "
+            f"roles={item['roles'] or ['none']})"
+            for item in inspected
+        )
+        tx_only = any(item["profile"] == "tx_only" for item in inspected)
+        hint = (
+            "偵測到 offline_recorder.profile='tx_only'；此 profile 只保存發射資料，"
+            "不會保存回波，因此既有錄製無法事後重建感測結果。請將 BS 設為 "
+            "profile: sensing_full 或 profile: isac_full 後重新錄製"
+            if tx_only
+            else "請確認錄製時已啟用 BS/UE sensing，並使用 sensing_full 或 isac_full profile"
+        )
+        if mode == "monostatic":
+            hint = (
+                f"{hint}。單站分析需要 bs_monostatic_rx_ch<N> role；"
+                "請使用 BS_N310_Monostatic.yaml 並確認 sensing RX channel 1 已啟動"
+            )
+        raise RuntimeError(
+            "選取範圍內沒有 sensing role 的 committed frame。"
+            f"{hint}。已檢查：{summaries}"
+        )
     return datasets
 
 
@@ -704,13 +750,15 @@ def _sensing_anomalies(
                     add("recorder_drop_or_failure", f"{dataset_id} {field}={value}")
 
     successful = [row for row in frame_rows if "error" not in row]
+    # The CLI explicitly accepts a single Dataset. Analyze whichever sensing
+    # endpoint(s) were selected instead of treating an intentionally absent BS
+    # or UE as a corrupt recording (for example, one-N310 monostatic capture).
     for side, predicate in (
         ("BS", lambda role: schema.is_monostatic_role(role)),
         ("UE", lambda role: role == schema.ROLE_UE_BISTATIC),
     ):
         rows = [row for row in successful if predicate(str(row["role"]))]
         if not rows:
-            add("missing_side_sensing", f"{side} 端沒有可分析的 sensing batch")
             continue
         unavailable = sum(not bool(row.get("runtime_rd_available")) for row in rows)
         if unavailable:
@@ -859,7 +907,7 @@ def analyze(selected: Path, output: Path, args: argparse.Namespace) -> dict[str,
         if not math.isfinite(value) or value <= 0.0:
             raise ValueError(f"{name} must be finite and greater than zero")
     live_message(f"載入感測 Dataset：{selected}", level="PROGRESS")
-    datasets = _load(selected)
+    datasets = _load(selected, args.mode)
     output.mkdir(parents=True, exist_ok=True)
     frame_rows: list[dict[str, Any]] = []
     target_rows: list[dict[str, Any]] = []
@@ -872,7 +920,9 @@ def analyze(selected: Path, output: Path, args: argparse.Namespace) -> dict[str,
 
     for dataset in datasets:
         loader = dataset["loader"]
-        for role in [role for role in loader.list_roles() if _is_sensing_role(role)]:
+        for role in [
+            role for role in loader.list_roles() if _role_selected(role, args.mode)
+        ]:
             live_message(
                 f"開始處理 {dataset['dataset_id']} / {role}", level="PROGRESS"
             )
@@ -1206,14 +1256,15 @@ def analyze(selected: Path, output: Path, args: argparse.Namespace) -> dict[str,
             level="INFO",
         )
     anomalies = _sensing_anomalies(datasets, frame_rows, tracks)
-    node_reports = {
-        "bs": _node_sensing_report(
+    node_reports: dict[str, dict[str, Any]] = {}
+    if args.mode != "bistatic":
+        node_reports["bs"] = _node_sensing_report(
             "bs", frame_rows, target_rows, tracks, plots, videos, mti_comparison_rows
-        ),
-        "ue": _node_sensing_report(
+        )
+    if args.mode != "monostatic":
+        node_reports["ue"] = _node_sensing_report(
             "ue", frame_rows, target_rows, tracks, plots, videos, mti_comparison_rows
-        ),
-    }
+        )
     public_datasets = [{key: value for key, value in item.items() if key != "loader"} for item in datasets]
     report = {
         "analysis": "OpenISAC sensing recording",
@@ -1221,6 +1272,7 @@ def analyze(selected: Path, output: Path, args: argparse.Namespace) -> dict[str,
             "monostatic": "Monostatic: BS → Target → BS",
             "bistatic": "Bistatic: BS → Target → UE",
         },
+        "analysis_mode": args.mode,
         "selected_path": str(selected),
         "output_dir": str(output),
         "datasets": public_datasets,
@@ -1247,8 +1299,8 @@ def analyze(selected: Path, output: Path, args: argparse.Namespace) -> dict[str,
         "videos": videos,
         "video_warnings": video_warnings,
         "node_reports": {
-            "bs": str(output / "bs_sensing_report.json"),
-            "ue": str(output / "ue_sensing_report.json"),
+            side: str(output / f"{side}_sensing_report.json")
+            for side in node_reports
         },
         "anomalies": anomalies,
         "health_ok": not any(item["severity"] == "error" for item in anomalies),
@@ -1264,14 +1316,17 @@ def analyze(selected: Path, output: Path, args: argparse.Namespace) -> dict[str,
         },
     }
     write_json(output / "sensing_report.json", report)
-    write_json(output / "bs_sensing_report.json", node_reports["bs"])
-    write_json(output / "ue_sensing_report.json", node_reports["ue"])
+    for side, node_report in node_reports.items():
+        write_json(output / f"{side}_sensing_report.json", node_report)
     _write_csv(output / "sensing_frame_metrics.csv", frame_rows)
     _write_csv(output / "sensing_targets.csv", target_rows)
     _write_csv(output / "sensing_tracks.csv", tracks)
     _write_csv(output / "sensing_mti_comparison.csv", mti_comparison_rows)
-    live_message(f"BS 感測報告：{output / 'bs_sensing_report.json'}", level="OK")
-    live_message(f"UE 感測報告：{output / 'ue_sensing_report.json'}", level="OK")
+    for side in node_reports:
+        live_message(
+            f"{side.upper()} 感測報告：{output / f'{side}_sensing_report.json'}",
+            level="OK",
+        )
     return report
 
 
@@ -1294,8 +1349,10 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     live_message(f"感測分析完成：{output}", level="OK")
     print("Sensing", flush=True)
-    print("├── Monostatic: BS → Target → BS", flush=True)
-    print("└── Bistatic: BS → Target → UE", flush=True)
+    if args.mode != "bistatic":
+        print("├── Monostatic: BS → Target → BS", flush=True)
+    if args.mode != "monostatic":
+        print("└── Bistatic: BS → Target → UE", flush=True)
     bs_report = read_json_if_present(output / "bs_sensing_report.json") or {}
     ue_report = read_json_if_present(output / "ue_sensing_report.json") or {}
     print(
@@ -1304,12 +1361,13 @@ def main(argv: list[str] | None = None) -> int:
         f"truth={bs_report.get('truth_metrics')}",
         flush=True,
     )
-    print(
-        "UE 端感測效能："
-        f"batches={ue_report.get('processed_batches')} tracks={ue_report.get('detected_tracks')} "
-        f"truth={ue_report.get('truth_metrics')}",
-        flush=True,
-    )
+    if args.mode != "monostatic":
+        print(
+            "UE 端感測效能："
+            f"batches={ue_report.get('processed_batches')} tracks={ue_report.get('detected_tracks')} "
+            f"truth={ue_report.get('truth_metrics')}",
+            flush=True,
+        )
     print(
         f"  batches={report['processed_batches']} failed={report['failed_batches']} "
         f"detection_observations={report['detection_observations']} "

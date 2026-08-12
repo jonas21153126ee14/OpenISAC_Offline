@@ -306,12 +306,13 @@ Channel artifact 必須記錄：
 
 ### FR-008：Config snapshot
 
-每個完整 frame 必須能單獨找到當次 BS/UE YAML snapshot。可接受：
+每個完整 frame 必須透過相對路徑與 SHA-256 找到當次 BS/UE YAML snapshot。新格式為：
 
-- frame directory 內的實體 copy。
-- 由 writer 建立的 hard link。
+- Dataset 根目錄 `configs/` 各保存一次 immutable copy；
+- frame `metadata.json` 引用該 session-level copy。
 
-為確保搬移後仍可用，不接受只保存原始絕對路徑或 symlink 到 repository 外部。
+為確保搬移後仍可用，不接受絕對路徑或 symlink 到 repository 外部。Loader 為相容舊 Dataset，
+仍接受 frame directory 內的實體 copy 或 hard link。
 
 每個 snapshot 必須在 metadata 保存 SHA-256。
 
@@ -499,7 +500,7 @@ stateDiagram-v2
 1. 建立唯一的 `frameNNNNNNNNN.partial.<writer-seq>`。
 2. 寫入 arrays。
 3. flush／close。
-4. 寫入 config snapshots。
+4. 寫入指向 session-level config snapshots 的相對路徑與 SHA-256。
 5. 寫入 `metadata.json`，狀態為 `complete`。
 6. 驗證檔案 size 與必要檔案。
 7. rename 成最終 frame directory。
@@ -606,7 +607,7 @@ BS 與 UE 可能位於不同主機，且使用不同 local clock。合併規則�
 | UE reconstructed TX 被誤當 ground truth | provenance 欄位與 metric guard |
 | random padding 不可重現 | 新增明確 seed 並保存 |
 | writer 跟不上 | bounded queue、drop policy、統計與告警 |
-| YAML copy 過多 | frame 內 hard link；仍保留可攜式 copy export |
+| YAML copy 過多 | Dataset `configs/` 只保存一次；frame metadata 使用可攜式相對路徑 |
 | channel／grid stage 混淆 | 固定檔名語意與 metadata stage |
 | BS/UE 跨主機無共同時間 | 顯式 alignment report，不自動猜測 |
 

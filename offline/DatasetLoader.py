@@ -828,8 +828,16 @@ class DatasetLoader:
                 dataset_root=self.root,
                 label=f"config path {cfg_name}",
             )
-            if not _is_within(cfg_path, frame_dir.resolve()):
-                raise ArtifactValidationError(f"Config '{cfg_name}' path must stay inside frame directory: {path_value}")
+            session_configs = (self.root / "configs").resolve()
+            legacy_frame_configs = (frame_dir / "config").resolve()
+            if not (
+                _is_within(cfg_path, session_configs)
+                or _is_within(cfg_path, legacy_frame_configs)
+            ):
+                raise ArtifactValidationError(
+                    f"Config '{cfg_name}' path must stay in Dataset configs/ "
+                    f"or the legacy frame config/ directory: {path_value}"
+                )
             if not cfg_path.exists():
                 raise MissingArtifactError(f"Config snapshot missing: {cfg_path}")
             if not isinstance(sha_expected, str) or not sha_expected:

@@ -146,9 +146,6 @@ capture/
 ```text
 frame000000123/
 ├── metadata.json
-├── config/
-│   ├── BS.yaml
-│   └── UE.yaml
 ├── rx_raw_iq.bin
 ├── rx_symbol_grid.npy
 ├── rx_equalized_grid.npy
@@ -163,9 +160,6 @@ frame000000123/
 ```text
 frame000000123/
 ├── metadata.json
-├── config/
-│   ├── BS.yaml
-│   └── UE.yaml
 ├── tx_payload.bin
 ├── tx_bits.bin
 ├── tx_coded_bits.bin
@@ -180,9 +174,6 @@ frame000000123/
 ```text
 frame000000123/
 ├── metadata.json
-├── config/
-│   ├── BS.yaml
-│   └── UE.yaml
 ├── tx_symbol_grid.npy
 ├── rx_raw_iq.bin
 ├── rx_symbol_grid.npy
@@ -435,11 +426,11 @@ Metadata 必須包含：
   },
   "configs": {
     "BS.yaml": {
-      "path": "config/BS.yaml",
+      "path": "../../../../../../configs/BS.yaml",
       "sha256": "<hex>"
     },
     "UE.yaml": {
-      "path": "config/UE.yaml",
+      "path": "../../../../../../configs/UE.yaml",
       "sha256": "<hex>"
     }
   },
@@ -509,13 +500,14 @@ truth 或原始 receiver artifact。
 
 ## 9. Config snapshots
 
-每個 frame 的 `config/BS.yaml` 與 `config/UE.yaml`：
+每次 Dataset 的 `configs/BS.yaml` 與 `configs/UE.yaml`：
 
 - 必須是啟動時讀取內容的 snapshot。
 - 不得在 capture 過程隨 repository 檔案改變。
 - 必須有 SHA-256。
-- 可以由 session-level immutable copy 建立 hard link。
-- export／打包 Dataset 時必須轉為可攜式實體檔。
+- Dataset 內只保存一份；每個 frame 的 `metadata.json.configs` 使用相對路徑引用。
+- 相對路徑不得離開 Dataset 根目錄的 `configs/`。
+- Loader 仍相容舊版 frame-local `config/` copy／hard link，但新 Recorder 不再產生。
 
 若某 node 無法取得另一端 YAML：
 

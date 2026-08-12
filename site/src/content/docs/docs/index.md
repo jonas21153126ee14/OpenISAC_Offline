@@ -33,7 +33,7 @@ Start with [hardware setup](/docs/getting-started/hardware/) and [installation](
 
 | Goal | Backend program | Typical config | Typical frontend |
 | :--- | :--- | :--- | :--- |
-| Run the BS side | `BS` | `config/BS_X310.yaml` or `config/BS_B210.yaml` | `plot_sensing_fast.py` |
-| Run the UE side | `UE` | `config/UE_X310.yaml` or `config/UE_B210.yaml` | `plot_bi_sensing_fast.py` |
+| Run one-station BS | `BS` | `config/BS_N310_Monostatic.yaml` | `plot_sensing_fast.py` |
+| Run two-station BS/UE | `BS`, `UE` | `config/BS_N310_Bistatic.yaml`, `config/UE_N310_Bistatic.yaml` | `plot_bi_sensing_fast.py` |
 | Run without USRPs | `ChannelSimulator`, `BS`, `UE` | `config/BS_Sim_Record.yaml` and `config/UE_Sim_Record.yaml` | See [Channel Simulator](docs/CHANNEL_SIMULATOR.md) |
 | Tune parameters from a browser | `scripts/config_web_editor.py` | Reads `build/BS.yaml` and `build/UE.yaml` | Browser at `http://<host>:8765` |

@@ -86,7 +86,7 @@ BS、UE 與 sensing code 不是直接把所有邏輯綁死在 UHD API，而是�
 
 ### 3.3 USRP N310 適用性
 
-Repository 目前提供 X310／B210 YAML 範例，但 README 明確說明可延伸至其他 UHD-supported USRP。原始碼中沒有 N310 專用的 Offline hook 或獨立 DSP path；N310 會走共用 UHD backend。
+Repository 目前直接提供 N310 單站、N310 雙站與模擬 YAML。N310 仍走共用 UHD backend；硬體差異由 device args、clock/time、channel、gain 與 antenna 設定表達，不另建專用 DSP path。
 
 因此 Offline Framework 應：
 

@@ -52,11 +52,30 @@ class DatasetLoaderTest(unittest.TestCase):
             with (frame / "metadata.json").open("r", encoding=schema.JSON_ENCODING) as f:
                 metadata = json.load(f)
             for cfg in [schema.ARTIFACT_CONFIG_BS_YAML, schema.ARTIFACT_CONFIG_UE_YAML]:
-                cfg_path = frame / "config" / cfg
+                cfg_path = (frame / metadata["configs"][cfg]["path"]).resolve()
                 raw = cfg_path.read_bytes()
                 self.assertNotIn(b"\r\n", raw)
                 digest = hashlib.sha256(raw).hexdigest()
                 self.assertEqual(digest, metadata["configs"][cfg]["sha256"])
+
+    def test_legacy_frame_local_config_snapshot_is_still_supported(self):
+        dataset_root = self._build_bs()
+        frame = dataset_root / "nodes/bs0/roles/bs_downlink_tx/frames/frame000000000"
+        metadata_path = frame / "metadata.json"
+        metadata = json.loads(metadata_path.read_text(encoding=schema.JSON_ENCODING))
+        legacy = frame / "config"
+        legacy.mkdir()
+        for cfg in [schema.ARTIFACT_CONFIG_BS_YAML, schema.ARTIFACT_CONFIG_UE_YAML]:
+            shutil.copyfile(dataset_root / "configs" / cfg, legacy / cfg)
+            metadata["configs"][cfg]["path"] = f"config/{cfg}"
+        metadata_path.write_text(
+            json.dumps(metadata, ensure_ascii=False, indent=2) + "\n",
+            encoding=schema.JSON_ENCODING,
+        )
+
+        loader = DatasetLoader(dataset_root)
+
+        self.assertEqual(len(loader.list_frames()), 1)
 
     def test_load_synthetic_bs_dataset(self):
         loader = DatasetLoader(self._build_bs())

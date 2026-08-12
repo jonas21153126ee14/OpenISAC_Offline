@@ -2254,8 +2254,9 @@ class ConfigEditorApp:
                     {"label": "CUDA BS", "command": "./CUDABS"},
                 ),
                 sample_candidates=(
-                    repo_root / "config" / "BS_X310.yaml",
-                    repo_root / "config" / "BS_B210.yaml",
+                    repo_root / "config" / "BS_N310_Monostatic.yaml",
+                    repo_root / "config" / "BS_N310_Bistatic.yaml",
+                    repo_root / "config" / "BS_Sim_Record.yaml",
                 ),
             ),
             "ue": TabConfig(
@@ -2269,8 +2270,8 @@ class ConfigEditorApp:
                     {"label": "CUDA UE", "command": "./CUDAUE"},
                 ),
                 sample_candidates=(
-                    repo_root / "config" / "UE_X310.yaml",
-                    repo_root / "config" / "UE_B210.yaml",
+                    repo_root / "config" / "UE_N310_Bistatic.yaml",
+                    repo_root / "config" / "UE_Sim_Record.yaml",
                 ),
             ),
         }
@@ -2683,12 +2684,13 @@ def standardize_config_templates(repo_root: Path) -> list[Path]:
     rewritten: list[Path] = []
     sample_candidates_by_tab = {
         "bs": (
-            config_dir / "BS_X310.yaml",
-            config_dir / "BS_B210.yaml",
+            config_dir / "BS_N310_Monostatic.yaml",
+            config_dir / "BS_N310_Bistatic.yaml",
+            config_dir / "BS_Sim_Record.yaml",
         ),
         "ue": (
-            config_dir / "UE_X310.yaml",
-            config_dir / "UE_B210.yaml",
+            config_dir / "UE_N310_Bistatic.yaml",
+            config_dir / "UE_Sim_Record.yaml",
         ),
     }
     for path in sorted(config_dir.glob("*.yaml")):

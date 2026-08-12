@@ -133,9 +133,7 @@ def build_synthetic_bs_dataset(root: Path, seed: int = SEED, include_partial: bo
     role = schema.ROLE_BS_DOWNLINK_TX
     frame_name = "frame000000000"
     frame_dir = dataset_root / "nodes" / info["node_id"] / "roles" / role / "frames" / frame_name
-    (frame_dir / "config").mkdir(parents=True, exist_ok=True)
-    _write_yaml_snapshot(frame_dir / "config" / schema.ARTIFACT_CONFIG_BS_YAML, _BS_CONFIG_TEXT)
-    _write_yaml_snapshot(frame_dir / "config" / schema.ARTIFACT_CONFIG_UE_YAML, _UE_CONFIG_TEXT)
+    frame_dir.mkdir(parents=True, exist_ok=True)
 
     rng = np.random.default_rng(seed)
     grid = _grid_pattern(N_SUBCARRIERS, M_SYMBOLS)
@@ -216,11 +214,11 @@ def build_synthetic_bs_dataset(root: Path, seed: int = SEED, include_partial: bo
         },
         "configs": {
             schema.ARTIFACT_CONFIG_BS_YAML: {
-                "path": "config/BS.yaml",
+                "path": "../../../../../../configs/BS.yaml",
                 "sha256": info["bs_sha256"],
             },
             schema.ARTIFACT_CONFIG_UE_YAML: {
-                "path": "config/UE.yaml",
+                "path": "../../../../../../configs/UE.yaml",
                 "sha256": info["ue_sha256"],
             },
         },
@@ -324,9 +322,7 @@ def build_synthetic_ue_dataset(root: Path, seed: int = SEED, include_partial: bo
     role = schema.ROLE_UE_DOWNLINK_RX
     frame_name = "frame000000000"
     frame_dir = dataset_root / "nodes" / info["node_id"] / "roles" / role / "frames" / frame_name
-    (frame_dir / "config").mkdir(parents=True, exist_ok=True)
-    _write_yaml_snapshot(frame_dir / "config" / schema.ARTIFACT_CONFIG_BS_YAML, _BS_CONFIG_TEXT)
-    _write_yaml_snapshot(frame_dir / "config" / schema.ARTIFACT_CONFIG_UE_YAML, _UE_CONFIG_TEXT)
+    frame_dir.mkdir(parents=True, exist_ok=True)
 
     rng = np.random.default_rng(seed)
     rx_grid = _grid_pattern(N_SUBCARRIERS, M_SYMBOLS)
@@ -406,11 +402,11 @@ def build_synthetic_ue_dataset(root: Path, seed: int = SEED, include_partial: bo
         },
         "configs": {
             schema.ARTIFACT_CONFIG_BS_YAML: {
-                "path": "config/BS.yaml",
+                "path": "../../../../../../configs/BS.yaml",
                 "sha256": info["bs_sha256"],
             },
             schema.ARTIFACT_CONFIG_UE_YAML: {
-                "path": "config/UE.yaml",
+                "path": "../../../../../../configs/UE.yaml",
                 "sha256": info["ue_sha256"],
             },
         },

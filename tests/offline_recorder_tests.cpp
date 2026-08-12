@@ -272,6 +272,19 @@ void test_manager_lifecycle(TestContext& test, const std::filesystem::path& root
             session /
             "nodes/bs0/roles/bs_downlink_tx/frames/frame000000000/metadata.json"),
         "frame transaction committed");
+    const auto frame_path = session /
+        "nodes/bs0/roles/bs_downlink_tx/frames/frame000000000";
+    test.check(
+        std::filesystem::is_regular_file(session / "configs/BS.yaml") &&
+            std::filesystem::is_regular_file(session / "configs/UE.yaml"),
+        "session stores each config snapshot once");
+    test.check(
+        !std::filesystem::exists(frame_path / "config"),
+        "frame does not duplicate config snapshots");
+    test.check(
+        read_text(frame_path / "metadata.json").find(
+            "../../../../../../configs/BS.yaml") != std::string::npos,
+        "frame metadata references the session-level config snapshot");
     test.check(
         read_text(session / "dataset.json").find("\"status\": \"complete\"") !=
             std::string::npos,

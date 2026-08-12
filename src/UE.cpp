@@ -6564,7 +6564,7 @@ int UHD_SAFE_MAIN(int argc, char*[]) {
     if (!path_exists(default_config_file)) {
         LOG_G_ERROR_M(Config) << "Config file '" << default_config_file
                       << "' not found. Copy a sample file from the repository config directory, "
-                      << "such as 'UE_X310.yaml' or 'UE_B210.yaml', to '" << default_config_file
+                      << "such as 'UE_N310_Bistatic.yaml' or 'UE_Sim_Record.yaml', to '" << default_config_file
                       << "' and edit it before starting UE.";
         return 1;
     }

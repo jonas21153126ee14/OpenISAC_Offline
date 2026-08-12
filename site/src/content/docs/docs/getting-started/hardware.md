@@ -7,7 +7,7 @@ description: Hardware roles and basic preparation for OpenISAC experiments.
 
 To set up the complete system, you will need the following hardware:
 
-*   **USRP Devices**: 2 units (e.g., USRP X310, B210, etc.)
+*   **USRP Devices**: 1 N310 for monostatic testing, or 2 N310s for bistatic testing
 *   **Computers**: 2 units (High performance recommended for signal processing)
 *   **Antennas**: 3 for downlink-only operation; 5 if duplex/uplink is enabled. The BS uplink RX path currently cannot share the same RF channel as the sensing RX path.
 *   **OCXO/GPSDO**: 2 units (Required for both USRPs)

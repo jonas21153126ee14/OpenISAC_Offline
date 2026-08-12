@@ -30,8 +30,8 @@ cmake --build build -j$(nproc)
 `BS` and `UE` read fixed filenames from the current working directory; they do not automatically load presets from `config/`.
 
 ```bash
-cp config/BS_X310.yaml build/BS.yaml
-cp config/UE_X310.yaml build/UE.yaml
+cp config/BS_N310_Bistatic.yaml build/BS.yaml
+cp config/UE_N310_Bistatic.yaml build/UE.yaml
 cd build
 ./BS
 ```
@@ -42,13 +42,12 @@ The same working-directory rule applies through `sudo` and launch helpers. Resta
 
 1. Run `uhd_find_devices` and confirm that UHD discovers the device.
 2. Check `usrp_device.device_args` and any TX/RX-specific device arguments.
-3. For X310, check host NIC addressing, routing, and MTU. For B210, check USB 3, cable quality, and power.
+3. For N310, check host NIC addressing, routing, MTU, and the 10 GbE/SFP+ link.
 4. If an external clock or PPS is configured, verify that the source is physically present; otherwise validate basic connectivity with `internal` first.
 
 ## UHD overflow, underflow, or late packets
 
-- X310: inspect link speed, MTU, packet loss, and competing traffic on the NIC.
-- B210: use USB 3 directly and avoid hubs or a shared high-throughput controller.
+- N310: inspect link speed, MTU, packet loss, and competing traffic on the NIC.
 - For either device, check sustained CPU load and YAML CPU assignments. Lower `rf_sampling.sample_rate` temporarily to test whether the failure is throughput-related.
 
 ## UE cannot decode the downlink

@@ -48,9 +48,9 @@ The system uses YAML files for runtime configuration.
 *   **Config filenames**:
     `BS` reads `BS.yaml`, and `UE` reads `UE.yaml` from the working directory.
 *   **First run**:
-    Template YAML files live in `config/`. Copy `config/BS_X310.yaml` / `config/BS_B210.yaml` or
-    `config/UE_X310.yaml` / `config/UE_B210.yaml` to `BS.yaml` / `UE.yaml`, then edit them in place.
-    The retained X310 and B210 templates already enable the TDD uplink and Offline Recorder.
+    Template YAML files live in `config/`. Use `BS_N310_Monostatic.yaml` for one N310, or copy the
+    `BS_N310_Bistatic.yaml` / `UE_N310_Bistatic.yaml` pair for two N310s and two PCs.
+    The N310 templates enable the Offline Recorder; the supplied physical-test baseline is downlink-only.
 
 ## Frontend (Python)
 

@@ -118,8 +118,9 @@ def _find_base_config() -> dict:
     candidates = [
         Path("scripts/bench_bs_latency_template.yaml"),
         Path("build/BS.yaml"),
-        Path("config/BS_X310.yaml"),
-        Path("config/BS_B210.yaml"),
+        Path("config/BS_N310_Monostatic.yaml"),
+        Path("config/BS_N310_Bistatic.yaml"),
+        Path("config/BS_Sim_Record.yaml"),
     ]
     for p in candidates:
         if p.exists():

@@ -87,11 +87,11 @@ cmake --build build -j4
 
 ```bash
 cd build
-cp ../config/BS_B210.yaml BS.yaml
-cp ../config/UE_B210.yaml UE.yaml
+cp ../config/BS_N310_Bistatic.yaml BS.yaml
+cp ../config/UE_N310_Bistatic.yaml UE.yaml
 ```
 
-如果你使用的是 X310，请改用对应的 `X310` 模板。
+只有 BS 端 N310 时，请改用 `BS_N310_Monostatic.yaml`。
 
 ## 5. 在 macOS 上运行
 

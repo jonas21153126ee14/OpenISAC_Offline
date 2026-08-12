@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate a BS/UE recording pair and estimate required disk capacity."""
+"""Validate a monostatic BS or BS/UE recording pair and estimate disk capacity."""
 
 from __future__ import annotations
 
@@ -114,26 +114,34 @@ def _recorder_features(recorder: dict[str, Any]) -> dict[str, bool]:
 
 
 def estimate_capacity(
-    bs: dict[str, Any], ue: dict[str, Any], *, assume_max_frames: int | None = None
+    bs: dict[str, Any],
+    ue: dict[str, Any] | None = None,
+    *,
+    assume_max_frames: int | None = None,
 ) -> CapacityEstimate:
     """Return a conservative profile-aware disk estimate."""
 
     bs_ofdm = _mapping(bs.get("ofdm_frame"), "BS.ofdm_frame")
-    ue_ofdm = _mapping(ue.get("ofdm_frame"), "UE.ofdm_frame")
     fft_size = _positive_int(bs_ofdm, "fft_size")
     cp_length = _positive_int(bs_ofdm, "cp_length", allow_zero=True)
     symbols = _positive_int(bs_ofdm, "num_symbols")
-    if (
-        _positive_int(ue_ofdm, "fft_size") != fft_size
-        or _positive_int(ue_ofdm, "cp_length", allow_zero=True) != cp_length
-        or _positive_int(ue_ofdm, "num_symbols") != symbols
-    ):
-        raise ValueError("BS 與 UE 的 fft_size/cp_length/num_symbols 必須一致")
+    if ue is not None:
+        ue_ofdm = _mapping(ue.get("ofdm_frame"), "UE.ofdm_frame")
+        if (
+            _positive_int(ue_ofdm, "fft_size") != fft_size
+            or _positive_int(ue_ofdm, "cp_length", allow_zero=True) != cp_length
+            or _positive_int(ue_ofdm, "num_symbols") != symbols
+        ):
+            raise ValueError("BS 與 UE 的 fft_size/cp_length/num_symbols 必須一致")
 
     bs_rec = _mapping(bs.get("offline_recorder"), "BS.offline_recorder")
-    ue_rec = _mapping(ue.get("offline_recorder"), "UE.offline_recorder")
     limits: list[int] = []
-    for label, recorder in (("BS", bs_rec), ("UE", ue_rec)):
+    recorder_items = [("BS", bs_rec)]
+    if ue is not None:
+        recorder_items.append(
+            ("UE", _mapping(ue.get("offline_recorder"), "UE.offline_recorder"))
+        )
+    for label, recorder in recorder_items:
         maximum = _positive_int(recorder, "max_frames", allow_zero=True)
         if maximum == 0:
             if assume_max_frames is None or assume_max_frames <= 0:
@@ -144,11 +152,14 @@ def estimate_capacity(
             maximum = assume_max_frames
         limits.append(maximum)
 
-    bs_max, ue_max = limits
+    bs_max = limits[0]
+    ue_max = limits[1] if ue is not None else 0
     grid_re = fft_size * symbols
     frame_samples = (fft_size + cp_length) * symbols
     bs_features = _recorder_features(bs_rec)
-    ue_features = _recorder_features(ue_rec)
+    ue_features = (
+        _recorder_features(recorder_items[1][1]) if ue is not None else None
+    )
 
     def communication_bytes(features: dict[str, bool], maximum: int) -> tuple[int, int]:
         # Conservative upper bounds per RE. Bits includes information/coded bits,
@@ -170,31 +181,45 @@ def estimate_capacity(
         return tx_total + rx_total, int(bool(tx_total)) + int(bool(rx_total))
 
     bs_communication_bytes, bs_comm_streams = communication_bytes(bs_features, bs_max)
-    ue_communication_bytes, ue_comm_streams = communication_bytes(ue_features, ue_max)
+    ue_communication_bytes, ue_comm_streams = (
+        communication_bytes(ue_features, ue_max)
+        if ue_features is not None
+        else (0, 0)
+    )
 
     bs_sensing = _mapping(bs.get("sensing"), "BS.sensing")
-    ue_sensing = _mapping(ue.get("sensing"), "UE.sensing")
     range_fft = _positive_int(bs_sensing, "range_fft_size")
     doppler_fft = _positive_int(bs_sensing, "doppler_fft_size")
-    if (
-        _positive_int(ue_sensing, "range_fft_size") != range_fft
-        or _positive_int(ue_sensing, "doppler_fft_size") != doppler_fft
-    ):
-        raise ValueError("BS 與 UE 的 range_fft_size/doppler_fft_size 必須一致")
+    ue_sensing = None
+    if ue is not None:
+        ue_sensing = _mapping(ue.get("sensing"), "UE.sensing")
+        if (
+            _positive_int(ue_sensing, "range_fft_size") != range_fft
+            or _positive_int(ue_sensing, "doppler_fft_size") != doppler_fft
+        ):
+            raise ValueError("BS 與 UE 的 range_fft_size/doppler_fft_size 必須一致")
     sensing_batch_elements = 2 * symbols * range_fft + doppler_fft * range_fft
     bs_sensing_pair_bytes = (
         (frame_samples * 8 if bs_features["raw_iq"] else 0)
         + (grid_re * 8 if bs_features["grid"] else 0)
     )
     ue_sensing_pair_bytes = (
-        grid_re * 16 if ue_features["grid"] else 0
+        grid_re * 16 if ue_features is not None and ue_features["grid"] else 0
     )
     bs_sensing_batch_bytes = sensing_batch_elements * 8 if bs_features["rd"] else 0
-    ue_sensing_batch_bytes = sensing_batch_elements * 8 if ue_features["rd"] else 0
+    ue_sensing_batch_bytes = (
+        sensing_batch_elements * 8
+        if ue_features is not None and ue_features["rd"]
+        else 0
+    )
     bs_channels = _positive_int(bs_sensing, "rx_channel_count", allow_zero=True)
-    ue_bistatic_enabled = bool(ue_sensing.get("bi_enabled", False))
+    ue_bistatic_enabled = bool(
+        ue_sensing is not None and ue_sensing.get("bi_enabled", False)
+    )
     bs_sensing_streams = bs_channels if bs_features["sensing"] else 0
-    ue_sensing_streams = int(ue_bistatic_enabled and ue_features["sensing"])
+    ue_sensing_streams = int(
+        ue_bistatic_enabled and ue_features is not None and ue_features["sensing"]
+    )
     committed_frames = (
         bs_max * (bs_comm_streams + bs_sensing_streams)
         + ue_max * (ue_comm_streams + ue_sensing_streams)
@@ -285,6 +310,34 @@ def _recording_pair_issues(
                 errors.append(
                     f"{label} time_source={time_source!r}，必須是 internal/external/gpsdo"
                 )
+            if isinstance(device_args, str) and "type=n3xx" in device_args:
+                if "master_clock_rate=122.88e6" not in device_args:
+                    errors.append(
+                        f"{label} N310 基線必須使用 master_clock_rate=122.88e6"
+                    )
+                rf = _mapping(config.get("rf_sampling"), f"{label}.rf_sampling")
+                if float(rf.get("sample_rate", 0.0) or 0.0) != 51_200_000.0:
+                    errors.append(f"{label} N310 基線 sample_rate 必須是 51200000")
+                if clock_source != "external" or time_source != "external":
+                    errors.append(
+                        f"{label} 雙 N310 必須使用 external clock 與 external PPS"
+                    )
+                if label == "BS":
+                    downlink = _mapping(config.get("downlink"), "BS.downlink")
+                    sensing = _mapping(config.get("sensing"), "BS.sensing")
+                    if downlink.get("tx_channel") not in range(4):
+                        errors.append("BS N310 tx_channel 必須在 0..3")
+                    channels = sensing.get("rx_channels", [])
+                    if not isinstance(channels, list) or any(
+                        not isinstance(channel, dict)
+                        or channel.get("usrp_channel") not in range(4)
+                        for channel in channels
+                    ):
+                        errors.append("BS N310 sensing usrp_channel 必須在 0..3")
+                else:
+                    downlink = _mapping(config.get("downlink"), "UE.downlink")
+                    if downlink.get("rx_channel") not in range(4):
+                        errors.append("UE N310 rx_channel 必須在 0..3")
         warnings.append(
             "USRP preflight 只能檢查 YAML；仍須執行 uhd_find_devices/uhd_usrp_probe，"
             "並實際確認 10 MHz、PPS、RF 衰減與天線接線"
@@ -332,6 +385,66 @@ def _recording_pair_issues(
     return errors, warnings
 
 
+def _recording_monostatic_issues(
+    bs: dict[str, Any], launch_dir: Path
+) -> tuple[list[str], list[str]]:
+    """Validate the one-PC/one-N310 sensing-only baseline."""
+
+    errors: list[str] = []
+    warnings: list[str] = []
+    if _radio_backend(bs) != "uhd":
+        errors.append("N310 單站模式必須使用 radio_backend: uhd")
+
+    usrp = _mapping(bs.get("usrp_device"), "BS.usrp_device")
+    device_args = usrp.get("device_args")
+    if not isinstance(device_args, str) or not device_args.strip():
+        errors.append("BS.usrp_device.device_args 必須明確指定 N310")
+    elif "type=n3xx" not in device_args:
+        errors.append("N310 單站 device_args 必須包含 type=n3xx")
+
+    clock = _mapping(bs.get("clock_time"), "BS.clock_time")
+    if clock.get("clock_source") != "internal" or clock.get("time_source") != "internal":
+        errors.append("單台 N310 基線必須使用 internal/internal；外部參考請依實際接線另行修改")
+
+    uplink = _mapping(bs.get("uplink"), "BS.uplink")
+    if bool(uplink.get("enabled", False)):
+        errors.append("N310 單站模式不得啟用 UE uplink")
+
+    sensing = _mapping(bs.get("sensing"), "BS.sensing")
+    if _positive_int(sensing, "rx_channel_count", allow_zero=True) != 1:
+        errors.append("N310 單站模式必須設定一個 sensing RX channel")
+    channels = sensing.get("rx_channels")
+    if not isinstance(channels, list) or len(channels) != 1:
+        errors.append("N310 單站 sensing.rx_channels 必須只有一筆")
+    elif channels[0].get("usrp_channel") != 1:
+        errors.append("N310 單站基線使用 TX channel 0、sensing RX channel 1")
+
+    recorder = _mapping(bs.get("offline_recorder"), "BS.offline_recorder")
+    if recorder.get("enable") is not True:
+        errors.append("BS.offline_recorder.enable 必須是 true")
+    if recorder.get("profile") != "sensing_full":
+        errors.append("N310 單站必須使用 profile: sensing_full；tx_only 無法分析回波")
+    if recorder.get("start_trigger") != "immediate":
+        errors.append("N310 單站 sensing-only 錄製必須使用 start_trigger: immediate")
+    if int(recorder.get("queue_capacity_frames", 0) or 0) < 1:
+        errors.append("BS.offline_recorder.queue_capacity_frames 必須 >= 1")
+    if int(recorder.get("frame_stride", 0) or 0) != 1:
+        errors.append("BS.offline_recorder.frame_stride 必須是 1")
+    snapshots = recorder.get("yaml_snapshots")
+    if snapshots != ["BS.yaml"]:
+        errors.append("N310 單站 yaml_snapshots 必須只包含 BS.yaml")
+    else:
+        snapshot = (launch_dir / "BS.yaml").resolve()
+        if not snapshot.is_file():
+            errors.append(f"BS 設定快照不存在：{snapshot}")
+
+    warnings.append(
+        "單站 preflight 只能檢查 YAML；仍須執行 uhd_usrp_probe，確認 RF0 TX、RF1 RX、"
+        "衰減器／天線、MTU 9000 與實際 RX 無 overflow"
+    )
+    return errors, warnings
+
+
 def _existing_parent(path: Path) -> Path:
     current = path
     while not current.exists() and current.parent != current:
@@ -345,6 +458,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="錄製前設定與磁碟容量檢查")
     parser.add_argument("bs_config", nargs="?", type=Path, default=Path("BS.yaml"))
     parser.add_argument("ue_config", nargs="?", type=Path, default=Path("UE.yaml"))
+    parser.add_argument(
+        "--mode", choices=("pair", "monostatic"), default="pair",
+        help="pair=BS/UE 雙站或模擬；monostatic=單一 BS/N310",
+    )
     parser.add_argument(
         "--launch-dir", type=Path, default=Path.cwd(),
         help="BS/UE 實際啟動資料夾；相對 output_dir 會以此為基準",
@@ -361,24 +478,29 @@ def main(argv: list[str] | None = None) -> int:
         if args.safety_factor < 1.0 or args.reserve_gib < 0.0:
             raise ValueError("safety-factor 必須 >= 1，reserve-gib 必須 >= 0")
         bs = load_yaml(args.bs_config.resolve())
-        ue = load_yaml(args.ue_config.resolve())
+        ue = None if args.mode == "monostatic" else load_yaml(args.ue_config.resolve())
         estimate = estimate_capacity(
             bs, ue, assume_max_frames=args.assume_max_frames
         )
         launch_dir = args.launch_dir.resolve()
         bs_output, bs_dataset = _resolve_output(bs, launch_dir)
-        ue_output, ue_dataset = _resolve_output(ue, launch_dir)
-
-        errors, warnings = _recording_pair_issues(bs, ue, launch_dir)
+        ue_output = None
+        ue_dataset = None
+        if ue is None:
+            errors, warnings = _recording_monostatic_issues(bs, launch_dir)
+        else:
+            ue_output, ue_dataset = _resolve_output(ue, launch_dir)
+            errors, warnings = _recording_pair_issues(bs, ue, launch_dir)
         backend = _radio_backend(bs)
-        if bs_dataset == ue_dataset:
+        if ue_dataset is not None and bs_dataset == ue_dataset:
             errors.append("BS 與 UE 的 dataset_id 不可相同")
-        for dataset in (bs_dataset, ue_dataset):
+        datasets = [bs_dataset] + ([] if ue_dataset is None else [ue_dataset])
+        for dataset in datasets:
             if dataset.exists():
                 errors.append(f"資料集路徑已存在，錄製器不會覆寫：{dataset}")
 
         # Both ready-to-run profiles should land under one experiment parent.
-        if bs_output != ue_output:
+        if ue_output is not None and bs_output != ue_output:
             errors.append(
                 f"BS/UE output_dir 不一致：{bs_output} != {ue_output}"
             )
@@ -407,8 +529,11 @@ def main(argv: list[str] | None = None) -> int:
             print("錄製前檢查失敗；請先修正以上問題。", file=sys.stderr, flush=True)
             return 2
         print(f"  BS Dataset：{bs_dataset}", flush=True)
-        print(f"  UE Dataset：{ue_dataset}", flush=True)
-        if backend == "sim":
+        if ue_dataset is not None:
+            print(f"  UE Dataset：{ue_dataset}", flush=True)
+        if args.mode == "monostatic":
+            print("錄製前檢查成功，可以在完成 N310 單站 RF 檢查後只啟動 BS。", flush=True)
+        elif backend == "sim":
             print("錄製前檢查成功，可以啟動 ChannelSimulator、BS、UE。", flush=True)
         else:
             print("錄製前檢查成功，可以在完成硬體檢查後啟動 BS、UE。", flush=True)
