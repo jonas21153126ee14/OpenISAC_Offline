@@ -87,6 +87,79 @@ or `isac_full` when one Run must contain both communication and sensing. Run
 `scripts/preflight_recording.py` after editing so its capacity estimate reflects the selected profile and
 overrides.
 
+### 2.2 Power Control and APSK architecture
+
+Power Control applies only to communication payload REs. Synchronization, headers, comb pilots, sensing
+pilots, and guard REs retain their fixed formats. The closed loop is:
+
+```text
+UE uplink pilot -> BS per-subcarrier CSI -> EWMA/floor/normalization
+                -> Phase2 MF/RF optimizer
+                -> constellation[k] + power_linear[k]
+                -> Phase4 announcement/ACK/activation
+                -> BS mapper / UE plan-aware max-log demapper
+                -> Offline metadata, events, BER/EVM, and safety analysis
+```
+
+The current catalog contains QPSK, 16QAM, 64QAM, 256QAM, 8APSK, 16APSK, and 32APSK. Every
+constellation is zero-mean and normalized to unit average symbol energy. The fixed APSK layouts are:
+
+| Constellation | bits/symbol | Points per ring | Radii before normalization |
+| --- | ---: | --- | --- |
+| 8APSK | 3 | `[4, 4]` | `[1, 2.85]` |
+| 16APSK | 4 | `[4, 12]` | `[1, 1.90]` |
+| 32APSK | 5 | `[8, 8, 16]` | `[1, 1.50, 2.00]` |
+
+The separate novel-APSK paper proposes a tunable `2^m`-APSK family. The ring count `K_m`, points per
+ring `N_k`, radii `r_k`, and phase offsets `phi_k` control the communication-sensing tradeoff. A larger
+minimum Euclidean distance favors communication, while a lower symbol-energy variance `Var(|X|^2)`
+favors sensing; single-ring PSK is the constant-modulus sensing endpoint. Points A-C in its Fig. 2 are
+64APSK examples and D-F in Fig. 3 are 16APSK examples.
+
+**Current boundary: the paper's parametric family and A-F constellations are not implemented.** The
+current 8/16/32APSK entries are fixed candidates from the first paper's Case 2 reproduction and must not
+be described as A-F novel APSK. There is no `novel_apsk_enabled` setting. Adding A-F later requires
+coordinated updates to the C++ constellation ID/catalog, wire plan, Python schema, BS/UE mapper and
+demapper, BER thresholds, and tests.
+
+#### 2.2.1 Enable/disable matrix
+
+| Mode | BS `power_control` | UE `power_control` | Uplink | Behavior |
+| --- | --- | --- | --- | --- |
+| Disabled/legacy | `enabled: false`, optimizer/dynamic false | `enabled: false`, dynamic false | Optional | No per-subcarrier plan |
+| Static plan | `enabled: true`, optimizer/dynamic false | `enabled: true`, dynamic false | Not required | BS and UE must contain the identical plan |
+| Phase3 candidate only | `enabled: false`, `optimizer_enabled: true`, dynamic false | optimizer/dynamic false | Enabled on both | Generate and record a candidate without applying it |
+| Phase4 dynamic loop | `enabled: false`, optimizer/dynamic true | `enabled: false`, `dynamic_enabled: true` | Enabled on both | Announce, ACK, and activate one plan on the same frame |
+
+For a static APSK test, place the same section in both BS.yaml and UE.yaml:
+
+```yaml
+power_control:
+  enabled: true
+  optimizer_enabled: false   # must remain false on UE
+  dynamic_enabled: false
+  plan_id: 1101
+  activation_frame: 0
+  default_constellation: 16APSK
+  default_power_linear: 1.0
+  minimum_average_rate: 0.0
+  ber_threshold: 1.0e-4
+  coherent_symbols: 16
+  allocations:
+    - {first_subcarrier: 0, last_subcarrier: 1023, constellation: 16APSK, power_linear: 1.0}
+```
+
+Use [`Power_Control_Phase1_Mixed7.yaml`](Power_Control/config/Power_Control_Phase1_Mixed7.yaml) for
+all seven current constellations, or
+[`Power_Control_Phase1_256QAM.yaml`](Power_Control/config/Power_Control_Phase1_256QAM.yaml) for full-band
+256QAM. The dynamic BS fields are shown in
+[`Power_Control_Phase4_BS_Dynamic.yaml`](Power_Control/config/Power_Control_Phase4_BS_Dynamic.yaml).
+Phase3/4 require reciprocal uplink CSI, so `uplink.enabled` must be true on BS and UE. APSK has no
+independent Boolean switch: a static plan selects it by name, while the dynamic optimizer currently
+searches the fixed seven-entry catalog and cannot exclude APSK through YAML alone.
+
+See the [Power Control index](Power_Control/README.md) for the Phase0-4 contracts and tests.
+
 ## 3. Install from zero on Ubuntu
 
 Ubuntu 24.04 is recommended. The Terminal may start in any directory:
@@ -314,6 +387,45 @@ BER, SER, and matched coverage.
 
 The `*_all_re.png` constellation includes synchronization, pilots, guards, and zero REs. Use
 `*_payload_only.png` to inspect the four QPSK payload clusters.
+
+### 7.1 Expected Power Control/APSK analysis
+
+Run the general validation and communication analysis before the Power Control safety audit:
+
+```bash
+python3 -B scripts/check_recording.py build-release/data/sim_record_run001
+python3 -B scripts/analyze_communication_recording.py \
+  build-release/data/sim_record_run001 --no-open-plots
+python3 -B scripts/analyze_power_control_safety.py \
+  build-release/data/sim_record_run001 \
+  --output build-release/data/sim_record_run001/analysis/power_control
+```
+
+A valid result has all of the following:
+
+- `recording_check.json` reports `health_ok: true`, complete Datasets, and no queue, writer, or event drops.
+- Frames using a plan contain `power_control` metadata. The `constellation_names[]`, `bits_per_symbol[]`,
+  and `power_linear[]` arrays have exactly `fft_size` entries.
+- Phase3-only runs contain `power_control_candidate` and a `power_control_candidate_generated` event, but
+  do not apply that candidate to transmitted frames.
+- Phase4 runs show staged, announced, acknowledged, and BS/UE activated events. The active BS and UE plan
+  IDs/tags agree after activation.
+- `communication_report.json` uses `packet_sequence` ground truth and provides matched coverage, coded and
+  information BER, BLER, PER, SER, and EVM for the available links.
+- `power_control_safety.json` reports `compliant: true` and an empty error list. Plan average/peak power and
+  normalized RMS/peak/PAPR remain within the command-line limits. This is a digital-output audit, not N310
+  connector-power certification.
+- An APSK-only payload plot shows its two- or three-ring geometry. A mixed per-subcarrier plan overlays
+  several constellations and power levels, so one clean cluster set is not expected. Do not use all-RE plots
+  to judge APSK geometry.
+- The current valid names are QPSK, 16/64/256QAM, and 8/16/32APSK. Novel A-F IDs are not currently valid.
+
+For a full SNR/channel sweep, `scripts/summarize_power_control_isac_sweep.py` also writes
+`fig4_allocation_<profile>.csv/png`, four-direction CSV/JSON, performance plots, and
+`four_direction_health.json`. Every allocation CSV row contains the native subcarrier, normalized channel
+gain, selected constellation, and `power_linear`. An all-64QAM allocation can be a valid optimizer result.
+The red channel-gain curve in the generated Fig. 4-style plot is reconstructed later from BS uplink captures;
+it is not the complete Phase3 EWMA/floor snapshot that produced the plan.
 
 ## 8. Sensing analysis and slow-motion RD videos
 

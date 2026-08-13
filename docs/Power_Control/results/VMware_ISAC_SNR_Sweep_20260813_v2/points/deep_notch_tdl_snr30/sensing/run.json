@@ -1,0 +1,37 @@
+{
+  "experiment": "Power Control full-ISAC channel/SNR validation",
+  "capture_mode": "sensing",
+  "channel_profile": "deep_notch_tdl",
+  "target_snr_db": 30.0,
+  "noise_power_dbfs": -70.0,
+  "communication_taps": [
+    {
+      "delay_samples": 0,
+      "gain_db": -29.824740806875862,
+      "phase_deg": 0.0
+    },
+    {
+      "delay_samples": 5,
+      "gain_db": -31.324740806875862,
+      "phase_deg": 180.0
+    }
+  ],
+  "directions": [
+    "BS monostatic sensing",
+    "UE bistatic sensing",
+    "BS-to-UE downlink communication",
+    "UE-to-BS uplink communication"
+  ],
+  "power_control": {
+    "mode": "Power_Control_Phase4 dynamic",
+    "average_power_limit": 6.0,
+    "peak_power_limit": 10.0,
+    "minimum_average_rate": 6.0
+  },
+  "recording_window": {
+    "bs_frame_stride": 1,
+    "bs_max_frames_per_role": 160,
+    "ue_frame_stride": 1,
+    "ue_max_frames_per_role": 80
+  }
+}

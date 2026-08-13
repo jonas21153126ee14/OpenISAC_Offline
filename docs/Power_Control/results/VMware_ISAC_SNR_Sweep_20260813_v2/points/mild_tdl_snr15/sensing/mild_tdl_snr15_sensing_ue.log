@@ -1,0 +1,107 @@
+[INFO] [UHD] linux; GNU C++ version 13.3.0; Boost_108300; UHD_4.9.0.HEAD-0-g9ec1f582
+[WARNING] [UHD] Failed to set desired affinity for thread
+# * Codec -----------------------------------------
+#    ** Type                      = LDPC
+#    ** Info. bits (K)            = 504
+#    ** Codeword size (N_cw)      = 1008
+#    ** Frame size (N)            = 1008
+#    ** Code rate                 = 0.5 (1/2)
+# * Encoder ---------------------------------------
+#    ** Type                      = LDPC_H
+#    ** Info. bits (K)            = 504
+#    ** Codeword size (N)         = 1008
+#    ** Code rate (R)             = 0.500000
+#    ** Systematic                = yes
+#    ** H matrix path             = /mnt/hgfs/SDR/OpenISAC_Different_Ver/OpenISAC_Offline_Power_Control/LDPC_504_1008.alist
+#    ** H matrix reordering       = NONE
+#    ** G build method            = IDENTITY
+# * Decoder ---------------------------------------
+#    ** Type (D)                  = BP_HORIZONTAL_LAYERED
+#    ** Implementation            = NMS
+#    ** Info. bits (K)            = 504
+#    ** Codeword size (N_cw)      = 1008
+#    ** Code rate (R)             = 0.500000
+#    ** Systematic                = yes
+#    ** Seed                      = 0
+#    ** H matrix path             = /mnt/hgfs/SDR/OpenISAC_Different_Ver/OpenISAC_Offline_Power_Control/LDPC_504_1008.alist
+#    ** H matrix reordering       = NONE
+#    ** SIMD strategy             = INTER
+#    ** Num. of iterations (i)    = 6
+#    ** Normalize factor          = 1.000000
+#    ** Stop criterion (syndrome) = on
+#    ** Stop criterion depth      = 1
+(WW) Info bits positions not provided, trying to extract them from the generator matrix...
+# * Codec -----------------------------------------
+#    ** Type                      = LDPC
+#    ** Info. bits (K)            = 504
+#    ** Codeword size (N_cw)      = 1008
+#    ** Frame size (N)            = 1008
+#    ** Code rate                 = 0.5 (1/2)
+# * Encoder ---------------------------------------
+#    ** Type                      = LDPC_H
+#    ** Info. bits (K)            = 504
+#    ** Codeword size (N)         = 1008
+#    ** Code rate (R)             = 0.500000
+#    ** Systematic                = yes
+#    ** H matrix path             = /mnt/hgfs/SDR/OpenISAC_Different_Ver/OpenISAC_Offline_Power_Control/LDPC_504_1008.alist
+#    ** H matrix reordering       = NONE
+#    ** G build method            = IDENTITY
+# * Decoder ---------------------------------------
+#    ** Type (D)                  = BP_HORIZONTAL_LAYERED
+#    ** Implementation            = NMS
+#    ** Info. bits (K)            = 504
+#    ** Codeword size (N_cw)      = 1008
+#    ** Code rate (R)             = 0.500000
+#    ** Systematic                = yes
+#    ** Seed                      = 0
+#    ** H matrix path             = /mnt/hgfs/SDR/OpenISAC_Different_Ver/OpenISAC_Offline_Power_Control/LDPC_504_1008.alist
+#    ** H matrix reordering       = NONE
+#    ** SIMD strategy             = INTER
+#    ** Num. of iterations (i)    = 6
+#    ** Normalize factor          = 1.000000
+#    ** Stop criterion (syndrome) = on
+#    ** Stop criterion depth      = 1
+(WW) Info bits positions not provided, trying to extract them from the generator matrix...
+[WARNING] [UHD] Failed to set desired affinity for thread
+[WARN ] [demod] [UE CPU demod] cpu_cores.demod_worker_cpu_cores is empty; running 1 unbound demod worker. Configure dedicated cores for stable real-time performance.
+[INFO ] [sync] Sync found at pos: 1152 with peak/avg: 27.1242 dB (peak=33.1154 dB, avg=5.99119 dB) Threshold: 20 dB
+[INFO ] [sync] CP CFO ZC refine alias candidates:
+   k=-17 peak=7.67dB
+   k=-16 peak=7.99dB
+   k=-15 peak=8.37dB
+   k=-14 peak=9.27dB
+   k=-13 peak=8.40dB
+   k=-12 peak=9.70dB
+   k=-11 peak=10.15dB
+   k=-10 peak=11.94dB
+   k=-9 peak=27.07dB
+   k=-8 peak=31.03dB
+   k=-7 peak=31.31dB
+   k=-6 peak=31.58dB
+   k=-5 peak=31.86dB
+   k=-4 peak=32.17dB
+   k=-3 peak=32.38dB
+   k=-2 peak=32.67dB
+   k=-1 peak=32.91dB
+  *k=0 peak=33.12dB
+   k=1 peak=32.89dB
+   k=2 peak=32.65dB
+   k=3 peak=32.40dB
+   k=4 peak=32.13dB
+   k=5 peak=31.86dB
+   k=6 peak=31.59dB
+   k=7 peak=31.31dB
+   k=8 peak=31.07dB
+   k=9 peak=12.94dB
+   k=10 peak=12.65dB
+   k=11 peak=11.14dB
+   k=12 peak=9.29dB
+   k=13 peak=6.71dB
+   k=14 peak=7.35dB
+   k=15 peak=8.03dB
+   k=16 peak=8.34dB
+   k=17 peak=8.80dB
+[INFO ] [sync] CP CFO alias refine: modulo CFO=9.04998 Hz, alias index=0, refined CFO=9.04998 Hz
+[INFO ] [sync] CFO estimate: 9.04998 Hz (using 200 symbols)
+[INFO ] [sync] [UE] receiver state NORMAL; downlink and uplink payload traffic may start.
+[INFO ] [sync] Adjusting RX frequency by: -2.01846 Hz

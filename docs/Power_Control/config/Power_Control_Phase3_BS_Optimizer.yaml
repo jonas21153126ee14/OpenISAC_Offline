@@ -1,0 +1,31 @@
+# Copy this section into BS.yaml only. Phase 3 generates and records a
+# candidate AllocationPlan from reciprocal uplink CSI; it does not apply it.
+power_control:
+  enabled: false
+  optimizer_enabled: true
+  optimizer_sensing_mode: MF  # MF or RF
+
+  optimizer_average_power: 6.0
+  optimizer_peak_power: 10.0
+  optimizer_minimum_average_rate: 6.0
+  optimizer_ber_threshold: 0.0001
+  optimizer_communication_noise: 0.0094
+  optimizer_coherent_symbols: 16
+  optimizer_clutter_power_other: 1.0
+
+  optimizer_bilevel_max_iterations: 5000
+  optimizer_bilevel_step_power: 0.02
+  optimizer_bilevel_step_rate: 8.0
+  optimizer_dual_search_rate_samples: 201
+  optimizer_dual_search_power_samples: 301
+  optimizer_dual_search_mf_rate_max: 100.0
+  optimizer_dual_search_rf_rate_max: 1.5
+
+  csi_ewma_alpha: 0.25
+  csi_min_observations: 8
+  optimizer_update_interval_frames: 128
+  csi_normalize_mean_gain: true
+  csi_target_mean_gain: 1.0
+  csi_channel_gain_floor: 0.000001
+  optimizer_activation_lead_frames: 32
+  optimizer_plan_id_base: 3000

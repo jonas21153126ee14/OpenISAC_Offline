@@ -1,0 +1,25 @@
+{
+  "MF": {
+    "constellation_counts": {
+      "256QAM": 20,
+      "64QAM": 27,
+      "32APSK": 2,
+      "16APSK": 10,
+      "16QAM": 1,
+      "QPSK": 4
+    },
+    "average_power": 6.00000125,
+    "peak_power": 9.92459
+  },
+  "RF": {
+    "constellation_counts": {
+      "256QAM": 25,
+      "32APSK": 22,
+      "64QAM": 6,
+      "16APSK": 8,
+      "QPSK": 3
+    },
+    "average_power": 6.0000001562500005,
+    "peak_power": 9.98439
+  }
+}

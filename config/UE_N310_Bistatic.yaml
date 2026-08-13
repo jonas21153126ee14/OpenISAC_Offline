@@ -37,6 +37,11 @@ ofdm_frame:
   midframe_pilot_symbols: []  # Mid-frame BPSK pilot symbol indices; comb-pilot RE keep comb-pilot sequence
   midframe_pilot_seed: 1296453708  # Deterministic mid-frame BPSK pilot seed; must match TX/RX
 
+# ===== Static constellation / power allocation =====
+power_control:
+  enabled: false  # Set the identical static plan on BS and UE.
+  dynamic_enabled: false  # Phase 4 receives and acknowledges BS-generated plans.
+
 # ===== CUDA =====
 cuda:
   cuda_demod_pipeline_slots: 3  # Number of CUDA demodulation pipeline slots

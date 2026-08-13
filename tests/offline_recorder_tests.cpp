@@ -26,6 +26,9 @@ using openisac::offline::RecorderConfig;
 using openisac::offline::RecorderManager;
 using openisac::offline::RecorderSessionInfo;
 using openisac::offline::StartTrigger;
+using openisac::power_control::AllocationPlan;
+using openisac::power_control::ConstellationId;
+using openisac::power_control::SensingFilterMode;
 
 class TemporaryDirectory final {
 public:
@@ -220,6 +223,26 @@ CaptureRecord make_metadata_record(std::uint64_t local_capture_index) {
     return record;
 }
 
+AllocationPlan make_power_control_plan() {
+    AllocationPlan plan;
+    plan.plan_id = 7;
+    plan.activation_frame = 7;
+    plan.sensing_mode = SensingFilterMode::MatchedFilter;
+    plan.constellation_ids = {
+        ConstellationId::Qam256,
+        ConstellationId::Qam64,
+        ConstellationId::Apsk32,
+        ConstellationId::Qam256,
+    };
+    plan.power_linear = {4.0, 6.0, 8.0, 6.0};
+    plan.average_power = 6.0;
+    plan.peak_power = 10.0;
+    plan.minimum_average_rate = 6.0;
+    plan.ber_threshold = 1.0e-4;
+    plan.coherent_symbols = 16;
+    return plan;
+}
+
 void test_manager_lifecycle(TestContext& test, const std::filesystem::path& root) {
     const auto bs_yaml = root / "BS.yaml";
     const auto ue_yaml = root / "UE.yaml";
@@ -250,7 +273,20 @@ void test_manager_lifecycle(TestContext& test, const std::filesystem::path& root
     const auto local = manager.reserve(2);
     test.check(local.has_value() && *local == 0, "first selected frame gets local index zero");
     test.check(!manager.reserve(4).has_value(), "max_frames filters later eligible frame");
-    test.check(manager.submit(make_metadata_record(*local)), "selected frame submits");
+    auto recorded = make_metadata_record(*local);
+    recorded.power_control_plan = make_power_control_plan();
+    openisac::offline::PowerControlCandidateMetadata candidate;
+    candidate.plan = make_power_control_plan();
+    candidate.plan.plan_id = 3001;
+    candidate.plan.activation_frame = 39;
+    candidate.source_air_frame = 7;
+    candidate.csi_observations = 8;
+    candidate.csi_raw_mean_gain = 0.5;
+    candidate.csi_normalized_mean_gain = 1.0;
+    candidate.matched_filter_metric = 10.0;
+    candidate.reciprocal_filter_metric = 20.0;
+    recorded.power_control_candidate = std::move(candidate);
+    test.check(manager.submit(std::move(recorded)), "selected frame submits");
     manager.stop();
     manager.stop();
 
@@ -285,6 +321,23 @@ void test_manager_lifecycle(TestContext& test, const std::filesystem::path& root
         read_text(frame_path / "metadata.json").find(
             "../../../../../../configs/BS.yaml") != std::string::npos,
         "frame metadata references the session-level config snapshot");
+    const auto metadata_text = read_text(frame_path / "metadata.json");
+    test.check(
+        metadata_text.find("\"contract\": \"Power_Control_Phase0\"") !=
+            std::string::npos,
+        "frame metadata records the Power_Control_Phase0 contract");
+    test.check(
+        metadata_text.find("\"constellation_names\": [\"256QAM\"") !=
+            std::string::npos,
+        "frame metadata records 256QAM allocation");
+    test.check(
+        metadata_text.find("\"phase_contract\": \"Power_Control_Phase3\"") !=
+            std::string::npos,
+        "frame metadata records the Phase3 candidate contract");
+    test.check(
+        metadata_text.find("\"status\": \"candidate_not_applied\"") !=
+            std::string::npos,
+        "frame metadata keeps the Phase3 candidate diagnostic-only");
     test.check(
         read_text(session / "dataset.json").find("\"status\": \"complete\"") !=
             std::string::npos,

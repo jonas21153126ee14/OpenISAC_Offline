@@ -239,12 +239,28 @@ public:
         return true;
     }
 
+    bool inject_control_payload(
+        std::vector<std::uint8_t> payload,
+        std::uint8_t flags)
+    {
+        if (!LdpcPacketFraming::flags_are_known(flags) ||
+            flags == LdpcPacketFraming::kFlags ||
+            payload.empty()) {
+            return false;
+        }
+        std::lock_guard<std::mutex> lock(_control_payload_mutex);
+        _pending_control_payloads.push_back(
+            PendingControlPayload{std::move(payload), flags});
+        return true;
+    }
+
     void start() {
         if (!_tx_stream) {
             throw std::runtime_error("UplinkTxEngine::start without a TX stream.");
         }
         _waveform_enabled.store(false, std::memory_order_release);
         _running.store(true);
+        _tx_running.store(true);
         // Prefill the entire period queue before TX starts so the first timed
         // bursts are not starved while modulation warms up.
         const size_t prefilled = _prefill_period_queue();
@@ -270,13 +286,26 @@ public:
         if (_udp_recv_thread.joinable()) _udp_recv_thread.join();
         if (_ldpc_encode_thread.joinable()) _ldpc_encode_thread.join();
         if (_mod_thread.joinable()) _mod_thread.join();
+        const auto drain_deadline =
+            std::chrono::steady_clock::now() + std::chrono::seconds(2);
+        while (_tx_thread.joinable() && _period_queue.size() != 0U &&
+               std::chrono::steady_clock::now() < drain_deadline) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        _tx_running.store(false, std::memory_order_release);
         if (_tx_thread.joinable()) _tx_thread.join();
+        _waveform_enabled.store(false, std::memory_order_release);
 
         {
             std::lock_guard<std::mutex> lock(_arq_feedback_mutex);
             _arq_pending_feedback.clear();
         }
+        {
+            std::lock_guard<std::mutex> lock(_control_payload_mutex);
+            _pending_control_payloads.clear();
+        }
         _raw_udp_buffer.clear();
+        _control_packet_buffer.clear();
         _packet_buffer.clear();
         _period_queue.clear();
     }
@@ -392,6 +421,19 @@ private:
         std::vector<uint16_t> retransmit_seqs;
         std::deque<std::vector<uint8_t>> pending_fb;
         while (_running.load(std::memory_order_relaxed)) {
+            std::deque<PendingControlPayload> pending_control;
+            {
+                std::lock_guard<std::mutex> lock(_control_payload_mutex);
+                pending_control.swap(_pending_control_payloads);
+            }
+            for (auto& control : pending_control) {
+                (void)_encode_and_enqueue_payload(
+                    control.bytes.data(),
+                    control.bytes.size(),
+                    false,
+                    false,
+                    control.flags);
+            }
             // ARQ: drain pending feedback (queued by the DL decode thread) and
             // encode it here on the single producer thread. Highest priority.
             if (_arq_feedback_enabled) {
@@ -589,7 +631,9 @@ private:
     }
 
     bool _encode_and_enqueue_payload(const uint8_t* data, size_t len, bool track_arq = true,
-                                     bool is_feedback = false) {
+                                     bool is_feedback = false,
+                                     std::uint8_t packet_flags =
+                                         LdpcPacketFraming::kFlags) {
         const size_t bytes_per_block = (_ldpc.get_K() + 7) / 8;
         if (bytes_per_block != LdpcPacketFraming::kLdpcInfoBytesPerBlock ||
             _ldpc.get_N() != LdpcPacketFraming::kLdpcCodeBitsPerBlock) {
@@ -621,7 +665,7 @@ private:
         const LdpcMiniHeader hdr{
             LdpcPacketFraming::kVersion,
             static_cast<uint8_t>(is_feedback ? LdpcPacketFraming::kFlagArqFeedback
-                                             : LdpcPacketFraming::kFlags),
+                                             : packet_flags),
             static_cast<uint16_t>(len),
             LdpcPacketFraming::payload_blocks_field_for_len(len),
             frame_seq,
@@ -665,8 +709,12 @@ private:
         queued_packet.qpsk_indices = std::move(packet);
         bool enqueued = false;
         SPSCBackoff backoff;
+        auto& destination =
+            (is_feedback || packet_flags != LdpcPacketFraming::kFlags)
+                ? _control_packet_buffer
+                : _packet_buffer;
         while (_running.load(std::memory_order_relaxed)) {
-            if (_packet_buffer.try_push(std::move(queued_packet))) {
+            if (destination.try_push(std::move(queued_packet))) {
                 enqueued = true;
                 break;
             }
@@ -757,29 +805,39 @@ private:
         data_pool.clear();
         data_pool.reserve(_layout.payload_re_count);
         std::vector<EncodedPacketGroundTruth> packet_truth;
-        while (data_pool.size() < _layout.payload_re_count) {
-            QueuedUplinkPacket* slot = _packet_buffer.consumer_slot();
-            if (slot == nullptr) break;
-            const size_t room = _layout.payload_re_count - data_pool.size();
-            if (slot->qpsk_indices.size() > room) {
-                if (slot->qpsk_indices.size() > _layout.payload_re_count) {
-                    LOG_RT_WARN_M(UlTx) << "[UL-TX] encoded packet exceeds frame capacity; "
-                                  << "dropping queue head: qpsk_syms="
-                                  << slot->qpsk_indices.size()
-                                  << ", capacity=" << _layout.payload_re_count;
-                    _packet_buffer.consumer_pop();  // oversized: drop to avoid stall
+        const auto drain_packet_queue =
+            [&](SPSCRingBuffer<QueuedUplinkPacket>& packet_buffer) {
+                while (data_pool.size() < _layout.payload_re_count) {
+                    QueuedUplinkPacket* slot = packet_buffer.consumer_slot();
+                    if (slot == nullptr) break;
+                    const size_t room =
+                        _layout.payload_re_count - data_pool.size();
+                    if (slot->qpsk_indices.size() > room) {
+                        if (slot->qpsk_indices.size() >
+                            _layout.payload_re_count) {
+                            LOG_RT_WARN_M(UlTx)
+                                << "[UL-TX] encoded packet exceeds frame capacity; "
+                                << "dropping queue head: qpsk_syms="
+                                << slot->qpsk_indices.size()
+                                << ", capacity="
+                                << _layout.payload_re_count;
+                            packet_buffer.consumer_pop();
+                        }
+                        break;
+                    }
+                    data_pool.insert(
+                        data_pool.end(),
+                        slot->qpsk_indices.begin(),
+                        slot->qpsk_indices.end());
+                    if (capture_tx_enabled && slot->ground_truth) {
+                        packet_truth.push_back(
+                            std::move(*slot->ground_truth));
+                    }
+                    packet_buffer.consumer_pop();
                 }
-                break;
-            }
-            data_pool.insert(
-                data_pool.end(),
-                slot->qpsk_indices.begin(),
-                slot->qpsk_indices.end());
-            if (capture_tx_enabled && slot->ground_truth) {
-                packet_truth.push_back(std::move(*slot->ground_truth));
-            }
-            _packet_buffer.consumer_pop();
-        }
+            };
+        drain_packet_queue(_control_packet_buffer);
+        drain_packet_queue(_packet_buffer);
         const bool has_payload = !data_pool.empty();
         if (capture_tx_enabled && has_payload) {
             _offline_recorder->notify_payload_activity(
@@ -978,7 +1036,7 @@ private:
             next_ticks = _start_time.to_ticks(_tick_rate);
         }
 
-        while (_running.load(std::memory_order_relaxed)) {
+        while (_tx_running.load(std::memory_order_relaxed)) {
             if (_use_timed_tx && _restart_requested.exchange(false, std::memory_order_acq_rel)) {
                 radio::TxMetadata eob_md;
                 eob_md.start_of_burst = false;
@@ -1213,7 +1271,8 @@ private:
         // send() up to the timeout while waiting for device buffer space; when it
         // returns 0 we stay on-core and retry with a CPU relax only.
         SPSCBusySpin spin;
-        while (sent_total < sample_count && _running.load(std::memory_order_relaxed)) {
+        while (sent_total < sample_count &&
+               _tx_running.load(std::memory_order_relaxed)) {
             const size_t sent = _tx_stream->send(
                 data + sent_total,
                 sample_count - sent_total,
@@ -1241,7 +1300,8 @@ private:
     size_t _send_zeros(size_t sample_count, const radio::TxMetadata& first_md) {
         size_t sent_total = 0;
         radio::TxMetadata md = first_md;
-        while (sent_total < sample_count && _running.load(std::memory_order_relaxed)) {
+        while (sent_total < sample_count &&
+               _tx_running.load(std::memory_order_relaxed)) {
             const size_t chunk = std::min(_timing_pad_buffer.size(), sample_count - sent_total);
             const size_t sent = _send_samples(_timing_pad_buffer.data(), chunk, md);
             sent_total += sent;
@@ -1379,6 +1439,7 @@ private:
     Scrambler _scrambler{201600, 0x5A};
     std::atomic<uint32_t> _packet_seq{0};
     std::atomic<uint32_t> _idle_seq{0};
+    SPSCRingBuffer<QueuedUplinkPacket> _control_packet_buffer{8};
     SPSCRingBuffer<QueuedUplinkPacket> _packet_buffer{256};
     openisac::offline::RecorderManager* _offline_recorder = nullptr;
     std::uint64_t _offline_source_index = 0;
@@ -1396,6 +1457,12 @@ private:
     // preserve the single-producer contract of _packet_buffer.
     mutable std::mutex _arq_feedback_mutex;
     std::deque<std::vector<uint8_t>> _arq_pending_feedback;
+    struct PendingControlPayload {
+        std::vector<std::uint8_t> bytes;
+        std::uint8_t flags = 0;
+    };
+    mutable std::mutex _control_payload_mutex;
+    std::deque<PendingControlPayload> _pending_control_payloads;
 
     struct RawUdpPacket {
         std::vector<uint8_t> bytes;
@@ -1416,6 +1483,7 @@ private:
     std::atomic<uint64_t> _scheduled_restart_epoch{0};
     std::atomic<uint64_t> _submitted_restart_epoch{0};
     std::atomic<bool> _waveform_enabled{false};
+    std::atomic<bool> _tx_running{false};
     std::atomic<bool> _restart_requested{false};
     std::atomic<uint64_t> _tx_error_count{0};
 

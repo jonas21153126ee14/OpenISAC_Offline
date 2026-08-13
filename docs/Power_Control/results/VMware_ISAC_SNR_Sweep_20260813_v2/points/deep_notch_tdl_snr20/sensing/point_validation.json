@@ -1,0 +1,36 @@
+{
+  "validation": "Power Control full-ISAC sensing capture",
+  "mode": "sensing",
+  "valid": true,
+  "errors": [],
+  "requirements": {
+    "BS monostatic sensing": true,
+    "UE bistatic sensing": true
+  },
+  "role_frame_counts": {
+    "bs_monostatic_rx_ch0": 188,
+    "ue_bistatic": 108
+  },
+  "dynamic_plan_frames": 0,
+  "dynamic_plan_frames_by_role": {},
+  "dynamic_constellation_counts_by_role": {},
+  "candidate_summaries": [],
+  "packet_sequence_summary": {
+    "bs_monostatic_rx_ch0": {
+      "count": 0,
+      "minimum": null,
+      "maximum": null,
+      "unique": 0
+    },
+    "ue_bistatic": {
+      "count": 0,
+      "minimum": null,
+      "maximum": null,
+      "unique": 0
+    }
+  },
+  "packet_sequence_overlap": {
+    "downlink": 0,
+    "uplink": 0
+  }
+}

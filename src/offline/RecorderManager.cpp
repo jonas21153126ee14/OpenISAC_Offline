@@ -2,6 +2,7 @@
 
 #include "offline/BinaryWriter.hpp"
 #include "offline/NpyWriter.hpp"
+#include "power_control/Phase3BsController.hpp"
 
 #include <algorithm>
 #include <array>
@@ -80,6 +81,57 @@ std::string finite_number(double value) {
     std::ostringstream out;
     out << std::setprecision(17) << value;
     return out.str();
+}
+
+std::string allocation_plan_json(
+    const char* field_name,
+    const power_control::AllocationPlan& plan,
+    const std::string& extra_fields = {})
+{
+    std::ostringstream json;
+    json << "  \"" << field_name << "\": {\n"
+         << extra_fields
+         << "    \"contract\": "
+         << json_quote(power_control::kPowerControlPhase0Contract) << ",\n"
+         << "    \"wire_version\": "
+         << power_control::kAllocationPlanWireVersion << ",\n"
+         << "    \"plan_id\": " << plan.plan_id << ",\n"
+         << "    \"activation_frame\": " << plan.activation_frame << ",\n"
+         << "    \"sensing_mode\": "
+         << json_quote(power_control::to_string(plan.sensing_mode)) << ",\n"
+         << "    \"coherent_symbols\": " << plan.coherent_symbols << ",\n"
+         << "    \"allocation_axis\": \"native_subcarrier_index\",\n"
+         << "    \"constraints\": {"
+         << "\"average_power\": " << finite_number(plan.average_power)
+         << ", \"peak_power\": " << finite_number(plan.peak_power)
+         << ", \"minimum_average_rate\": "
+         << finite_number(plan.minimum_average_rate)
+         << ", \"ber_threshold\": " << finite_number(plan.ber_threshold)
+         << "},\n"
+         << "    \"constellation_ids\": [";
+    for (std::size_t i = 0; i < plan.constellation_ids.size(); ++i) {
+        if (i != 0) json << ", ";
+        json << static_cast<std::uint16_t>(plan.constellation_ids[i]);
+    }
+    json << "],\n    \"constellation_names\": [";
+    for (std::size_t i = 0; i < plan.constellation_ids.size(); ++i) {
+        if (i != 0) json << ", ";
+        json << json_quote(power_control::to_string(plan.constellation_ids[i]));
+    }
+    json << "],\n    \"bits_per_symbol\": [";
+    for (std::size_t i = 0; i < plan.constellation_ids.size(); ++i) {
+        if (i != 0) json << ", ";
+        json << static_cast<unsigned int>(
+            power_control::constellation_definition(
+                plan.constellation_ids[i]).bits_per_symbol);
+    }
+    json << "],\n    \"power_linear\": [";
+    for (std::size_t i = 0; i < plan.power_linear.size(); ++i) {
+        if (i != 0) json << ", ";
+        json << finite_number(plan.power_linear[i]);
+    }
+    json << "]\n  },\n";
+    return json.str();
 }
 
 std::string utc_now() {
@@ -989,6 +1041,16 @@ void RecorderManager::write_record(CaptureRecord& record) {
     if (record.ofdm.fft_size == 0 || record.ofdm.num_symbols == 0) {
         throw std::invalid_argument("capture record has invalid OFDM dimensions");
     }
+    if (record.power_control_plan.has_value()) {
+        power_control::require_valid_allocation_plan(
+            *record.power_control_plan,
+            record.ofdm.fft_size);
+    }
+    if (record.power_control_candidate.has_value()) {
+        power_control::require_valid_allocation_plan(
+            record.power_control_candidate->plan,
+            record.ofdm.fft_size);
+    }
     const std::uint64_t writer_sequence =
         writer_sequence_.fetch_add(1, std::memory_order_relaxed);
     const std::string role_name = capture_role_name(record);
@@ -1327,6 +1389,35 @@ void RecorderManager::write_record(CaptureRecord& record) {
     const std::string bs_snapshot = snapshot_entry("BS.yaml");
     const std::string ue_snapshot = snapshot_entry("UE.yaml");
 
+    std::string power_control_json;
+    if (record.power_control_plan.has_value()) {
+        power_control_json = allocation_plan_json(
+            "power_control", *record.power_control_plan);
+    }
+    if (record.power_control_candidate.has_value()) {
+        const auto& candidate = *record.power_control_candidate;
+        std::ostringstream extra;
+        extra << "    \"phase_contract\": "
+              << json_quote(power_control::kPowerControlPhase3Contract)
+              << ",\n"
+              << "    \"status\": " << json_quote(candidate.status) << ",\n"
+              << "    \"source\": \"bs_uplink_reciprocal_csi\",\n"
+              << "    \"source_air_frame\": "
+              << candidate.source_air_frame << ",\n"
+              << "    \"csi_observations\": "
+              << candidate.csi_observations << ",\n"
+              << "    \"csi_raw_mean_gain\": "
+              << finite_number(candidate.csi_raw_mean_gain) << ",\n"
+              << "    \"csi_normalized_mean_gain\": "
+              << finite_number(candidate.csi_normalized_mean_gain) << ",\n"
+              << "    \"matched_filter_metric\": "
+              << finite_number(candidate.matched_filter_metric) << ",\n"
+              << "    \"reciprocal_filter_metric\": "
+              << finite_number(candidate.reciprocal_filter_metric) << ",\n";
+        power_control_json += allocation_plan_json(
+            "power_control_candidate", candidate.plan, extra.str());
+    }
+
     std::ostringstream metadata;
     metadata << "{\n"
              << "  \"schema\": " << json_quote(kFrameSchema) << ",\n"
@@ -1367,8 +1458,12 @@ void RecorderManager::write_record(CaptureRecord& record) {
              << "    \"clock_source\": " << json_quote(record.rf.clock_source) << ",\n"
              << "    \"time_source\": " << json_quote(record.rf.time_source) << "\n"
              << "  },\n"
-             << "  \"waveform\": {\"modulation\": \"QPSK\", \"channel_code\": \"LDPC\", "
+             << "  \"waveform\": {\"modulation\": "
+             << (record.power_control_plan.has_value()
+                     ? "\"per_subcarrier\"" : "\"QPSK\"")
+             << ", \"channel_code\": \"LDPC\", "
              << "\"duplex_mode\": " << json_quote(record.rf.duplex_mode) << "},\n"
+             << power_control_json
              << "  \"provenance\": {\n"
              << "    \"tx_grid_source\": "
              << (!record.artifacts.tx_symbol_grid.empty()

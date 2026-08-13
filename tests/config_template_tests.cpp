@@ -1,5 +1,7 @@
 #include "Common.hpp"
+#include "OFDMCore.hpp"
 
+#include <algorithm>
 #include <filesystem>
 #include <iostream>
 #include <stdexcept>
@@ -63,6 +65,159 @@ void check_pair(
             bs.ofdm.cp_length == ue.ofdm.cp_length &&
             bs.ofdm.num_symbols == ue.ofdm.num_symbols,
         "BS/UE OFDM dimensions mismatch");
+    require(
+        bs.power_control.enabled == ue.power_control.enabled,
+        "BS/UE power-control mode mismatch");
+    require(
+        !bs.power_control.enabled,
+        "retained entrypoint templates must default to legacy QPSK");
+    require(
+        !bs.power_control.phase3.enabled &&
+            !ue.power_control.phase3.enabled,
+        "retained entrypoint templates must default Phase3 optimizer off");
+    require(
+        !bs.power_control.phase4.enabled &&
+            !ue.power_control.phase4.enabled,
+        "retained entrypoint templates must default Phase4 dynamic mode off");
+}
+
+void check_power_control_fragment(
+    const std::filesystem::path& path,
+    bool expect_all_256qam)
+{
+    const YAML::Node root = YAML::LoadFile(path.string());
+    PowerControlConfig config;
+    require(
+        config_detail::load_power_control_config(
+            root["power_control"], 1024, config),
+        "failed to parse " + path.string());
+    require(config.enabled, "Phase1 fragment must enable power control");
+    require(
+        config.static_plan.constellation_ids.size() == 1024,
+        "Phase1 fragment allocation length mismatch");
+    require(
+        config.static_plan.power_linear.size() == 1024,
+        "Phase1 fragment power length mismatch");
+    require(
+        config.plan_tag ==
+            openisac::power_control::allocation_plan_tag(
+                config.static_plan),
+        "Phase1 fragment cached plan tag mismatch");
+    if (expect_all_256qam) {
+        require(
+            std::all_of(
+                config.static_plan.constellation_ids.begin(),
+                config.static_plan.constellation_ids.end(),
+                [](openisac::power_control::ConstellationId id) {
+                    return id ==
+                        openisac::power_control::ConstellationId::Qam256;
+                }),
+            "256QAM fragment did not select 256QAM on every subcarrier");
+    } else {
+        for (const auto& definition :
+             openisac::power_control::constellation_catalog()) {
+            require(
+                std::find(
+                    config.static_plan.constellation_ids.begin(),
+                    config.static_plan.constellation_ids.end(),
+                    definition.id) !=
+                    config.static_plan.constellation_ids.end(),
+                std::string("mixed fragment is missing ") +
+                    definition.name);
+        }
+    }
+}
+
+void check_power_control_header_contract() {
+    const std::uint16_t payload_len = 1024;
+    const LdpcMiniHeader header{
+        LdpcPacketFraming::kPowerControlVersion,
+        LdpcPacketFraming::kFlagPowerControl,
+        payload_len,
+        0,
+        77,
+        0xA5,
+    };
+    const std::uint64_t word =
+        LdpcPacketFraming::pack_header(header);
+    LdpcMiniHeader decoded;
+    require(
+        LdpcPacketFraming::unpack_header(word, decoded),
+        "Phase1 mini-header failed round trip");
+    require(
+        LdpcPacketFraming::is_power_control(decoded),
+        "Phase1 mini-header lost its mode");
+    require(
+        decoded.plan_tag == header.plan_tag,
+        "Phase1 mini-header lost its plan tag");
+    require(
+        decoded.payload_blocks ==
+            LdpcPacketFraming::payload_blocks_field_for_len(
+                payload_len),
+        "Phase1 mini-header did not derive payload blocks");
+
+    bool rejected = false;
+    try {
+        auto invalid = header;
+        invalid.flags = LdpcPacketFraming::kFlags;
+        (void)LdpcPacketFraming::pack_header(invalid);
+    } catch (const std::runtime_error&) {
+        rejected = true;
+    }
+    require(
+        rejected,
+        "Phase1 header without power-control flag was accepted");
+}
+
+void check_phase3_fragment(const std::filesystem::path& path) {
+    const YAML::Node root = YAML::LoadFile(path.string());
+    PowerControlConfig config;
+    require(
+        config_detail::load_power_control_config(
+            root["power_control"], 1024, config),
+        "failed to parse " + path.string());
+    require(
+        !config.enabled,
+        "Phase3 fragment must leave static Phase1 modem disabled");
+    require(
+        config.phase3.enabled,
+        "Phase3 fragment must enable the BS optimizer");
+    require(
+        config.phase3.sensing_mode ==
+            openisac::power_control::SensingFilterMode::MatchedFilter,
+        "Phase3 fragment must parse MF mode");
+    require(
+        config.phase3.optimizer.minimum_average_rate == 6.0 &&
+            config.phase3.optimizer.average_power == 6.0 &&
+            config.phase3.optimizer.peak_power == 10.0,
+        "Phase3 fragment optimizer constraints mismatch");
+    require(
+        config.phase3.csi_min_observations == 8 &&
+            config.phase3.update_interval_frames == 128,
+        "Phase3 fragment CSI cadence mismatch");
+    openisac::power_control::Phase3CsiAccumulator accumulator(
+        config.phase3, 1024);
+    require(
+        accumulator.observation_count() == 0,
+        "Phase3 fragment failed to construct CSI accumulator");
+}
+
+void check_phase4_fragment(const std::filesystem::path& path) {
+    const YAML::Node root = YAML::LoadFile(path.string());
+    PowerControlConfig config;
+    require(
+        config_detail::load_power_control_config(
+            root["power_control"], 1024, config),
+        "failed to parse " + path.string());
+    require(!config.enabled, "Phase4 fragment must leave static mode disabled");
+    require(config.phase3.enabled, "Phase4 BS fragment must enable optimizer");
+    require(config.phase4.enabled, "Phase4 fragment must enable dynamic mode");
+    require(
+        config.phase4.announcement_interval_frames == 16 &&
+            config.phase4.maximum_announcement_retries == 0,
+        "Phase4 announcement policy mismatch");
+    openisac::power_control::require_valid_phase4_runtime_config(
+        config.phase4);
 }
 
 void check_n310_common(const Config& config, const std::string& label) {
@@ -121,8 +276,10 @@ void check_n310_bistatic(
 }  // namespace
 
 int main(int argc, char** argv) {
-    if (argc != 6) {
-        std::cerr << "usage: ConfigTemplateTests BS_SIM UE_SIM BS_N310_MONO BS_N310_BI UE_N310_BI\n";
+    if (argc != 10) {
+        std::cerr
+            << "usage: ConfigTemplateTests BS_SIM UE_SIM BS_N310_MONO "
+               "BS_N310_BI UE_N310_BI PC_256QAM PC_MIXED7 PC_PHASE3 PC_PHASE4\n";
         return 2;
     }
     try {
@@ -130,6 +287,11 @@ int main(int argc, char** argv) {
         check_n310_monostatic(argv[3]);
         check_pair(argv[4], argv[5], "uhd", false);
         check_n310_bistatic(argv[4], argv[5]);
+        check_power_control_fragment(argv[6], true);
+        check_power_control_fragment(argv[7], false);
+        check_power_control_header_contract();
+        check_phase3_fragment(argv[8]);
+        check_phase4_fragment(argv[9]);
         std::cout << "all retained config templates parsed and passed pair invariants\n";
         return 0;
     } catch (const std::exception& error) {

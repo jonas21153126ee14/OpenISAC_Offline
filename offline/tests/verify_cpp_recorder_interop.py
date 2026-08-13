@@ -41,6 +41,19 @@ def main() -> int:
         ul_tx = loader.get_frame("node0", "ue_uplink_tx", 0)
         ul_rx = loader.get_frame("node0", "bs_uplink_rx", 1)
 
+        power_control = tx.metadata.get("power_control", {})
+        if power_control.get("contract") != "Power_Control_Phase0":
+            raise AssertionError("C++ recorder omitted Power_Control_Phase0 metadata")
+        if power_control.get("constellation_names", [None])[0] != "256QAM":
+            raise AssertionError("C++ recorder did not preserve the 256QAM allocation")
+        candidate = tx.metadata.get("power_control_candidate", {})
+        if candidate.get("phase_contract") != "Power_Control_Phase3":
+            raise AssertionError("C++ recorder omitted Power_Control_Phase3 candidate")
+        if candidate.get("status") != "candidate_not_applied":
+            raise AssertionError("Phase3 candidate was not marked diagnostic-only")
+        if candidate.get("plan_id") != 3007 or candidate.get("source_air_frame") != 42:
+            raise AssertionError("Phase3 candidate identity was not preserved")
+
         tx_grid = tx.load_npy("tx_symbol_grid")
         if tx_grid is None or tx_grid.shape != (3, 2):
             raise AssertionError("TX grid shape is not canonical")

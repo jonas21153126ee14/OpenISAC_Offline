@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import re
 import warnings
 from dataclasses import dataclass, field
@@ -583,6 +584,8 @@ class DatasetLoader:
             if value is not None and not isinstance(value, int):
                 raise DatasetFormatError(f"{metadata_path} identity key '{key}' must be int or null")
 
+        self._validate_power_control_metadata(metadata, metadata_path)
+
         provenance = metadata.get("provenance")
         if isinstance(provenance, dict):
             rx_grid_stage = provenance.get("rx_grid_stage")
@@ -634,6 +637,198 @@ class DatasetLoader:
                     raise DatasetFormatError(
                         f"{metadata_path} rx_packets[{packet_index}] payload range is invalid"
                     )
+
+    def _validate_power_control_metadata(
+        self,
+        metadata: Dict[str, Any],
+        metadata_path: Path,
+    ) -> None:
+        candidate = metadata.get("power_control_candidate")
+        if candidate is not None:
+            if not isinstance(candidate, dict):
+                raise DatasetFormatError(
+                    f"{metadata_path} power_control_candidate must be an object"
+                )
+            if candidate.get("phase_contract") != schema.POWER_CONTROL_CONTRACT_PHASE3:
+                raise DatasetFormatError(
+                    f"{metadata_path} has unsupported power_control_candidate phase_contract"
+                )
+            if candidate.get("status") != schema.POWER_CONTROL_PHASE3_CANDIDATE_STATUS:
+                raise DatasetFormatError(
+                    f"{metadata_path} power_control_candidate status is invalid"
+                )
+            if candidate.get("source") != schema.POWER_CONTROL_PHASE3_CSI_SOURCE:
+                raise DatasetFormatError(
+                    f"{metadata_path} power_control_candidate source is invalid"
+                )
+            for key in ("source_air_frame", "csi_observations"):
+                value = candidate.get(key)
+                if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+                    raise DatasetFormatError(
+                        f"{metadata_path} power_control_candidate.{key} must be a non-negative integer"
+                    )
+            for key in (
+                "csi_raw_mean_gain",
+                "csi_normalized_mean_gain",
+                "matched_filter_metric",
+                "reciprocal_filter_metric",
+            ):
+                value = candidate.get(key)
+                if (
+                    not isinstance(value, (int, float))
+                    or isinstance(value, bool)
+                    or not math.isfinite(float(value))
+                    or float(value) < 0.0
+                ):
+                    raise DatasetFormatError(
+                        f"{metadata_path} power_control_candidate.{key} must be finite and non-negative"
+                    )
+            if candidate.get("csi_observations", 0) <= 0:
+                raise DatasetFormatError(
+                    f"{metadata_path} power_control_candidate.csi_observations must be positive"
+                )
+
+            # Reuse the Phase 0 AllocationPlan validation for the common plan
+            # fields while preventing recursive candidate validation.
+            candidate_metadata = dict(metadata)
+            candidate_metadata.pop("power_control_candidate", None)
+            candidate_metadata["power_control"] = candidate
+            self._validate_power_control_metadata(candidate_metadata, metadata_path)
+
+        plan = metadata.get("power_control")
+        if plan is None:
+            return
+        if not isinstance(plan, dict):
+            raise DatasetFormatError(f"{metadata_path} power_control must be an object")
+        if plan.get("contract") != schema.POWER_CONTROL_CONTRACT_PHASE0:
+            raise DatasetFormatError(f"{metadata_path} has unsupported power_control contract")
+        if plan.get("wire_version") != schema.POWER_CONTROL_WIRE_VERSION:
+            raise DatasetFormatError(f"{metadata_path} has unsupported power_control wire_version")
+
+        for key in ("plan_id", "activation_frame"):
+            value = plan.get(key)
+            if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+                raise DatasetFormatError(
+                    f"{metadata_path} power_control.{key} must be a non-negative integer"
+                )
+        if plan.get("sensing_mode") not in schema.POWER_CONTROL_SENSING_MODES:
+            raise DatasetFormatError(
+                f"{metadata_path} power_control.sensing_mode must be MF or RF"
+            )
+        coherent_symbols = plan.get("coherent_symbols")
+        if (
+            not isinstance(coherent_symbols, int)
+            or isinstance(coherent_symbols, bool)
+            or coherent_symbols <= 0
+        ):
+            raise DatasetFormatError(
+                f"{metadata_path} power_control.coherent_symbols must be positive"
+            )
+        if plan.get("allocation_axis") != schema.POWER_CONTROL_ALLOCATION_AXIS:
+            raise DatasetFormatError(
+                f"{metadata_path} power_control.allocation_axis is invalid"
+            )
+
+        constraints = plan.get("constraints")
+        if not isinstance(constraints, dict):
+            raise DatasetFormatError(
+                f"{metadata_path} power_control.constraints must be an object"
+            )
+
+        def finite_number(key: str) -> float:
+            value = constraints.get(key)
+            if (
+                not isinstance(value, (int, float))
+                or isinstance(value, bool)
+                or not math.isfinite(float(value))
+            ):
+                raise DatasetFormatError(
+                    f"{metadata_path} power_control.constraints.{key} must be finite"
+                )
+            return float(value)
+
+        average_power = finite_number("average_power")
+        peak_power = finite_number("peak_power")
+        minimum_rate = finite_number("minimum_average_rate")
+        ber_threshold = finite_number("ber_threshold")
+        if average_power <= 0.0 or peak_power <= 0.0 or peak_power < average_power:
+            raise DatasetFormatError(
+                f"{metadata_path} power_control power constraints are invalid"
+            )
+        if minimum_rate < 0.0:
+            raise DatasetFormatError(
+                f"{metadata_path} power_control minimum_average_rate is invalid"
+            )
+        if not 0.0 < ber_threshold < 0.5:
+            raise DatasetFormatError(
+                f"{metadata_path} power_control ber_threshold is invalid"
+            )
+
+        ofdm = metadata.get("ofdm")
+        fft_size = ofdm.get("fft_size") if isinstance(ofdm, dict) else None
+        if not isinstance(fft_size, int) or isinstance(fft_size, bool) or fft_size <= 0:
+            raise DatasetFormatError(
+                f"{metadata_path} power_control requires a positive OFDM fft_size"
+            )
+        arrays = {
+            "constellation_ids": plan.get("constellation_ids"),
+            "constellation_names": plan.get("constellation_names"),
+            "bits_per_symbol": plan.get("bits_per_symbol"),
+            "power_linear": plan.get("power_linear"),
+        }
+        for key, values in arrays.items():
+            if not isinstance(values, list) or len(values) != fft_size:
+                raise DatasetFormatError(
+                    f"{metadata_path} power_control.{key} length must equal OFDM fft_size"
+                )
+
+        constellation_ids = arrays["constellation_ids"]
+        constellation_names = arrays["constellation_names"]
+        bits_per_symbol = arrays["bits_per_symbol"]
+        power_linear = arrays["power_linear"]
+        total_rate = 0.0
+        total_power = 0.0
+        for index, constellation_id in enumerate(constellation_ids):
+            if (
+                not isinstance(constellation_id, int)
+                or isinstance(constellation_id, bool)
+                or constellation_id not in schema.CONSTELLATION_IDS
+            ):
+                raise DatasetFormatError(
+                    f"{metadata_path} power_control.constellation_ids[{index}] is unknown"
+                )
+            if constellation_names[index] != schema.CONSTELLATION_NAMES[constellation_id]:
+                raise DatasetFormatError(
+                    f"{metadata_path} power_control constellation name mismatch at {index}"
+                )
+            expected_bits = schema.CONSTELLATION_BITS_PER_SYMBOL[constellation_id]
+            if bits_per_symbol[index] != expected_bits:
+                raise DatasetFormatError(
+                    f"{metadata_path} power_control bit width mismatch at {index}"
+                )
+            power = power_linear[index]
+            if (
+                not isinstance(power, (int, float))
+                or isinstance(power, bool)
+                or not math.isfinite(float(power))
+                or float(power) <= 0.0
+                or float(power) > peak_power + 1.0e-9
+            ):
+                raise DatasetFormatError(
+                    f"{metadata_path} power_control.power_linear[{index}] is invalid"
+                )
+            total_rate += expected_bits
+            total_power += float(power)
+
+        measured_power = total_power / fft_size
+        if not math.isclose(measured_power, average_power, rel_tol=1.0e-9, abs_tol=1.0e-9):
+            raise DatasetFormatError(
+                f"{metadata_path} power_control average_power does not match allocation"
+            )
+        if total_rate / fft_size + 1.0e-9 < minimum_rate:
+            raise DatasetFormatError(
+                f"{metadata_path} power_control allocation violates minimum_average_rate"
+            )
 
     def _validate_artifacts(self, frame_dir: Path, metadata: Dict[str, Any]) -> None:
         artifacts = metadata.get("artifacts")

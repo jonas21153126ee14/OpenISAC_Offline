@@ -39,6 +39,7 @@ sed -i \
     -e 's/bi_sensing_output_enabled: true/bi_sensing_output_enabled: false/' \
     -e "/^offline_recorder:/,\$ s#output_dir: ./data/sim_record_run001#output_dir: $OUTPUT_DIR#" \
     -e '/^offline_recorder:/,$ s/profile: isac_full/profile: communication_full/' \
+    -e '/^offline_recorder:/,$ s/start_trigger: first_payload/start_trigger: immediate/' \
     -e '/^offline_recorder:/,$ s/queue_capacity_frames: 256/queue_capacity_frames: 64/' \
     -e '/^offline_recorder:/,$ s/max_frames: 100/max_frames: 12/' \
     "$BUILD_DIR/BS.yaml" "$BUILD_DIR/UE.yaml"
@@ -48,6 +49,47 @@ sed -i \
 sed -i \
     -e "s/dataset_id: sim_record_run001_ue/dataset_id: phase3_ue_${MODE}/" \
     "$BUILD_DIR/UE.yaml"
+
+if [[ "${POWER_CONTROL_PHASE3_OPTIMIZER:-false}" == "true" ]]; then
+    sed -i \
+        -e '/^power_control:/,/^# ===== Downlink =====/ s/^  optimizer_enabled: false.*$/  optimizer_enabled: true/' \
+        -e '/^  optimizer_enabled: true/a\
+  optimizer_sensing_mode: MF\
+  optimizer_average_power: 1.0\
+  optimizer_peak_power: 4.0\
+  optimizer_minimum_average_rate: 2.0\
+  optimizer_ber_threshold: 0.0001\
+  optimizer_communication_noise: 0.000001\
+  optimizer_coherent_symbols: 16\
+  optimizer_bilevel_max_iterations: 100\
+  optimizer_dual_search_rate_samples: 31\
+  optimizer_dual_search_power_samples: 41\
+  csi_ewma_alpha: 0.5\
+  csi_min_observations: 2\
+  optimizer_update_interval_frames: 4\
+  csi_normalize_mean_gain: true\
+  csi_target_mean_gain: 1.0\
+  csi_channel_gain_floor: 0.001\
+  optimizer_activation_lead_frames: 8\
+  optimizer_plan_id_base: 3000' \
+        -e 's/max_frames: 12/max_frames: 40/' \
+        "$BUILD_DIR/BS.yaml"
+fi
+
+if [[ "${POWER_CONTROL_PHASE4_DYNAMIC:-false}" == "true" ]]; then
+    sed -i \
+        -e '/^power_control:/,/^# ===== Downlink =====/ s/^  dynamic_enabled: false.*$/  dynamic_enabled: true/' \
+        -e '/^power_control:/,/^# ===== Downlink =====/ s/^  optimizer_minimum_average_rate: 2.0$/  optimizer_minimum_average_rate: 8.0/' \
+        -e '/^power_control:/,/^# ===== Downlink =====/ s/^  optimizer_update_interval_frames: 4$/  optimizer_update_interval_frames: 128/' \
+        -e '/^power_control:/,/^# ===== Downlink =====/ s/^  optimizer_activation_lead_frames: 8$/  optimizer_activation_lead_frames: 64/' \
+        -e '/^  dynamic_enabled: true/a\
+  dynamic_announcement_interval_frames: 16\
+  dynamic_maximum_announcement_retries: 0' \
+        -e '/^offline_recorder:/,$ s/max_frames: 40/max_frames: 80/' \
+        -e '/^offline_recorder:/,$ s/max_frames: 12/max_frames: 80/' \
+        -e '/^offline_recorder:/,$ s/frame_stride: 1/frame_stride: 16/' \
+        "$BUILD_DIR/BS.yaml" "$BUILD_DIR/UE.yaml"
+fi
 
 cd "$BUILD_DIR"
 ./ChannelSimulator BS.yaml >"phase3_${MODE}_sim.log" 2>&1 &
@@ -63,6 +105,15 @@ python3 -B "$ROOT_DIR/offline/tests/send_udp_payloads.py" \
     --duration "$((RUN_SECONDS + 2))" \
     >"phase3_${MODE}_udp.log" 2>&1 &
 udp_pid=$!
+dl_udp_pid=""
+if [[ "${POWER_CONTROL_PHASE4_DYNAMIC:-false}" == "true" ]]; then
+    python3 -B "$ROOT_DIR/offline/tests/send_udp_payloads.py" \
+        --port 50000 \
+        --duration "$((RUN_SECONDS + 2))" \
+        --interval 0.02 \
+        >"phase4_${MODE}_downlink_udp.log" 2>&1 &
+    dl_udp_pid=$!
+fi
 
 stop_processes() {
     kill -INT "$bs_pid" "$ue_pid" 2>/dev/null || true
@@ -82,6 +133,9 @@ stop_processes() {
     sleep 2
     kill -KILL "$bs_pid" "$ue_pid" 2>/dev/null || true
     kill -TERM "$udp_pid" 2>/dev/null || true
+    if [[ -n "$dl_udp_pid" ]]; then
+        kill -TERM "$dl_udp_pid" 2>/dev/null || true
+    fi
 
     kill -INT "$sim_pid" 2>/dev/null || true
     for _ in $(seq 1 10); do
@@ -101,6 +155,9 @@ stop_processes
 wait "$bs_pid" 2>/dev/null || true
 wait "$ue_pid" 2>/dev/null || true
 wait "$udp_pid" 2>/dev/null || true
+if [[ -n "$dl_udp_pid" ]]; then
+    wait "$dl_udp_pid" 2>/dev/null || true
+fi
 wait "$sim_pid" 2>/dev/null || true
 trap - EXIT INT TERM
 

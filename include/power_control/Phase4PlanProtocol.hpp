@@ -1,0 +1,103 @@
+#pragma once
+
+#include "power_control/AllocationPlan.hpp"
+
+#include <cstddef>
+#include <cstdint>
+#include <mutex>
+#include <optional>
+#include <vector>
+
+namespace openisac::power_control {
+
+inline constexpr const char* kPowerControlPhase4Contract =
+    "Power_Control_Phase4";
+
+struct Phase4RuntimeConfig {
+    bool enabled = false;
+    std::uint64_t announcement_interval_frames = 32;
+    std::size_t maximum_announcement_retries = 0;  // 0 = unlimited
+};
+
+void require_valid_phase4_runtime_config(
+    const Phase4RuntimeConfig& config);
+
+enum class Phase4MessageType : std::uint8_t {
+    PlanAnnouncement = 1,
+    PlanAcknowledgement = 2,
+};
+
+struct Phase4Message {
+    Phase4MessageType type = Phase4MessageType::PlanAnnouncement;
+    std::uint8_t plan_tag = 0;
+    std::uint64_t plan_id = 0;
+    std::uint64_t activation_frame = 0;
+    std::optional<AllocationPlan> plan;
+};
+
+std::vector<std::uint8_t> make_phase4_plan_announcement(
+    const AllocationPlan& plan,
+    std::uint8_t plan_tag);
+
+std::vector<std::uint8_t> make_phase4_plan_acknowledgement(
+    std::uint64_t plan_id,
+    std::uint64_t activation_frame,
+    std::uint8_t plan_tag);
+
+bool looks_like_phase4_message(
+    const std::uint8_t* data,
+    std::size_t size) noexcept;
+
+Phase4Message parse_phase4_message(
+    const std::uint8_t* data,
+    std::size_t size,
+    std::size_t expected_subcarriers);
+
+class Phase4BsPlanController {
+public:
+    explicit Phase4BsPlanController(Phase4RuntimeConfig config);
+
+    bool stage_candidate(const AllocationPlan& plan);
+    std::optional<std::vector<std::uint8_t>> announcement_if_due(
+        std::uint64_t current_air_frame);
+    bool accept_acknowledgement(
+        const Phase4Message& acknowledgement);
+    std::optional<AllocationPlan> tx_plan(
+        std::uint64_t current_air_frame);
+
+    std::optional<AllocationPlan> pending_plan() const;
+    std::optional<AllocationPlan> active_plan() const;
+    std::size_t announcement_count() const;
+
+private:
+    Phase4RuntimeConfig config_;
+    mutable std::mutex mutex_;
+    std::optional<AllocationPlan> pending_plan_;
+    std::optional<AllocationPlan> active_plan_;
+    bool pending_acknowledged_ = false;
+    std::optional<std::uint64_t> last_announcement_frame_;
+    std::size_t announcement_count_ = 0;
+};
+
+class Phase4UePlanController {
+public:
+    explicit Phase4UePlanController(std::size_t expected_subcarriers);
+
+    std::vector<std::uint8_t> accept_announcement(
+        const Phase4Message& announcement);
+    std::optional<AllocationPlan> select_plan(
+        std::uint8_t plan_tag,
+        bool activate);
+    std::optional<AllocationPlan> pending_plan() const;
+    std::optional<AllocationPlan> active_plan() const;
+
+private:
+    std::size_t expected_subcarriers_ = 0;
+    mutable std::mutex mutex_;
+    std::optional<AllocationPlan> pending_plan_;
+    std::optional<AllocationPlan> active_plan_;
+    std::uint8_t pending_tag_ = 0;
+    std::uint8_t active_tag_ = 0;
+};
+
+}  // namespace openisac::power_control

@@ -34,6 +34,31 @@
 
 namespace {
 
+double power_control_digital_backoff(
+    const std::optional<openisac::power_control::AllocationPlan>& plan)
+{
+    if (!plan.has_value()) {
+        return 1.0;
+    }
+    double maximum_weighted_energy = 1.0;
+    for (std::size_t subcarrier = 0;
+         subcarrier < plan->constellation_ids.size();
+         ++subcarrier) {
+        const auto& constellation =
+            openisac::power_control::constellation_definition(
+                plan->constellation_ids[subcarrier]);
+        double peak_energy = 0.0;
+        for (const auto& point : constellation.points) {
+            peak_energy = std::max(
+                peak_energy, std::norm(point.symbol));
+        }
+        maximum_weighted_energy = std::max(
+            maximum_weighted_energy,
+            plan->power_linear[subcarrier] * peak_energy);
+    }
+    return std::sqrt(maximum_weighted_energy);
+}
+
 const char* tx_async_event_code_to_string(radio::AsyncEvent event_code)
 {
     switch (event_code) {
@@ -147,6 +172,9 @@ struct EncodedPacketGroundTruth {
 
 struct EncodedPacket {
     AlignedIntVector qpsk_indices;
+    bool mixed_payload = false;
+    std::shared_ptr<const openisac::power_control::AllocationPlan>
+        power_control_plan;
     std::unique_ptr<EncodedPacketGroundTruth> ground_truth;
 };
 
@@ -229,6 +257,27 @@ public:
         _measurement_tx_gain_x10.store(
             static_cast<int32_t>(std::llround(cfg.downlink.tx_gain * 10.0)),
             std::memory_order_relaxed);
+        if (_cfg.power_control.phase3.enabled) {
+            _phase3_csi_accumulator = std::make_unique<
+                openisac::power_control::Phase3CsiAccumulator>(
+                    _cfg.power_control.phase3,
+                    _cfg.ofdm.fft_size);
+            LOG_G_INFO_M(Sensing)
+                << "[Power_Control_Phase3] BS CSI optimizer enabled: mode="
+                << openisac::power_control::to_string(
+                    _cfg.power_control.phase3.sensing_mode)
+                << ", warmup="
+                << _cfg.power_control.phase3.csi_min_observations
+                << ", interval_frames="
+                << _cfg.power_control.phase3.update_interval_frames;
+        }
+        if (_cfg.power_control.phase4.enabled) {
+            _phase4_plan_controller = std::make_unique<
+                openisac::power_control::Phase4BsPlanController>(
+                    _cfg.power_control.phase4);
+            LOG_G_INFO_M(Sensing)
+                << "[Power_Control_Phase4] dynamic BS/UE plan handshake enabled";
+        }
         _bit_interleaver = std::make_unique<BitBlockInterleaver>(_ldpc.get_N(), 21);
         if (_measurement_enabled && !_cfg.measurement.measurement_output_dir.empty()) {
             _measurement_summary_path =
@@ -289,6 +338,7 @@ public:
         _running.store(true);
         _next_frame_start_symbol.store(0, std::memory_order_relaxed);
         _next_tx_frame_seq.store(0, std::memory_order_relaxed);
+        _start_phase3_worker();
 
         // Downlink ARQ: BS owns the DL TX window. The uplink path only carries
         // UE ACK feedback until a separate uplink ARQ namespace is added.
@@ -309,7 +359,8 @@ public:
                          << "ms";
         }
         // Wire ARQ intercept on uplink RX if available
-        if ((_arq_enabled || _cfg.uplink_arq.arq_enabled) && _uplink_rx) {
+        if ((_arq_enabled || _cfg.uplink_arq.arq_enabled ||
+             _cfg.power_control.phase4.enabled) && _uplink_rx) {
             _uplink_rx->set_arq_payload_intercept(
                 [this](const uint8_t* data, size_t len, uint16_t seq, uint8_t flags) -> bool {
                     return _handle_arq_uplink_payload(data, len, seq, flags);
@@ -410,6 +461,7 @@ public:
             _uplink_self_channel_sender.stop();
             _uplink_self_pdf_sender.stop();
         }
+        _stop_phase3_worker();
 
         for (auto& ch : _sensing_channels) {
             ch->stop();
@@ -576,6 +628,19 @@ private:
     SeqlockedChannelEstimate _ertm_latest_ul_channel;
     uint64_t _ertm_last_injected_frame = std::numeric_limits<uint64_t>::max();
     std::atomic<uint32_t> _ertm_payload_seq{0};
+    std::unique_ptr<openisac::power_control::Phase3CsiAccumulator>
+        _phase3_csi_accumulator;
+    std::atomic<bool> _phase3_worker_running{false};
+    std::thread _phase3_worker_thread;
+    std::mutex _phase3_input_mutex;
+    std::condition_variable _phase3_input_cv;
+    std::optional<openisac::power_control::Phase3CsiSnapshot>
+        _phase3_pending_csi;
+    mutable std::mutex _phase3_candidate_mutex;
+    std::optional<openisac::power_control::Phase3PlanCandidate>
+        _phase3_latest_candidate;
+    std::unique_ptr<openisac::power_control::Phase4BsPlanController>
+        _phase4_plan_controller;
 
     // ARQ link-layer retransmission state
     bool _arq_enabled{false};
@@ -625,19 +690,56 @@ private:
     };
 
     int64_t _estimate_arq_queue_delay_ms(size_t queued_packets_ahead,
-                                         size_t packet_qpsk_symbols) const {
+                                         size_t packet_resource_elements) const {
         if (_data_resource_layout.payload_re_count == 0 ||
             _cfg.rf_sampling.sample_rate <= 0.0) {
             return 0;
         }
         const size_t packet_symbols = std::max<size_t>(
-            packet_qpsk_symbols, LdpcPacketFraming::kControlSymbols);
+            packet_resource_elements, LdpcPacketFraming::kControlSymbols);
         const size_t packets_per_frame = std::max<size_t>(
             1, _data_resource_layout.payload_re_count / packet_symbols);
         const size_t frames_until_tx = (queued_packets_ahead / packets_per_frame) + 1;
         const double frame_ms =
             _cfg.samples_per_frame() / _cfg.rf_sampling.sample_rate * 1000.0;
         return static_cast<int64_t>(std::ceil(frame_ms * frames_until_tx));
+    }
+
+    size_t _packet_resource_elements(
+        const EncodedPacket& packet,
+        size_t first_resource) const
+    {
+        if (!packet.mixed_payload) {
+            return packet.qpsk_indices.size();
+        }
+        if (packet.qpsk_indices.size() <
+            LdpcPacketFraming::kControlSymbols) {
+            throw std::runtime_error(
+                "Power_Control_Phase1 packet is shorter than its control region");
+        }
+        const size_t payload_bits =
+            packet.qpsk_indices.size() -
+            LdpcPacketFraming::kControlSymbols;
+        const size_t resource_count =
+            _payload_subcarrier_indices_flat.size();
+        if (first_resource > resource_count ||
+            LdpcPacketFraming::kControlSymbols >
+                resource_count - first_resource) {
+            throw std::length_error(
+                "Power_Control_Phase1 control region does not fit available resource elements");
+        }
+        const size_t payload_first =
+            first_resource + LdpcPacketFraming::kControlSymbols;
+        if (!packet.power_control_plan) {
+            throw std::logic_error(
+                "mixed packet has no Power_Control allocation plan");
+        }
+        return LdpcPacketFraming::kControlSymbols +
+            openisac::power_control::payload_resource_elements_for_bits(
+                *packet.power_control_plan,
+                _payload_subcarrier_indices_flat,
+                payload_first,
+                payload_bits);
     }
 
     void _log_arq_profile_if_due(const char* reason, int64_t now_ms) {
@@ -933,6 +1035,124 @@ private:
             return;
         }
         _ertm_latest_ul_channel.store(channel_freq);
+    }
+
+    void _handle_latest_uplink_channel_freq(
+        const AlignedVector& channel_freq)
+    {
+        _store_ertm_uplink_channel_freq(channel_freq);
+        if (!_phase3_csi_accumulator) return;
+        try {
+            auto snapshot =
+                _phase3_csi_accumulator->ingest_channel_estimate(
+                    channel_freq.data(),
+                    channel_freq.size(),
+                    _next_tx_frame_seq.load(std::memory_order_relaxed));
+            if (!snapshot.has_value()) return;
+            {
+                std::lock_guard<std::mutex> lock(_phase3_input_mutex);
+                _phase3_pending_csi = std::move(*snapshot);
+            }
+            _phase3_input_cv.notify_one();
+        } catch (const std::exception& error) {
+            LOG_G_WARN_M(Sensing)
+                << "[Power_Control_Phase3] CSI update rejected: "
+                << error.what();
+        }
+    }
+
+    void _start_phase3_worker() {
+        if (!_phase3_csi_accumulator ||
+            _phase3_worker_running.exchange(true)) {
+            return;
+        }
+        _phase3_worker_thread = std::thread(
+            &BSEngine::_phase3_worker_proc, this);
+    }
+
+    void _stop_phase3_worker() {
+        if (!_phase3_worker_running.exchange(false)) return;
+        _phase3_input_cv.notify_all();
+        if (_phase3_worker_thread.joinable()) {
+            _phase3_worker_thread.join();
+        }
+        std::lock_guard<std::mutex> lock(_phase3_input_mutex);
+        _phase3_pending_csi.reset();
+    }
+
+    void _phase3_worker_proc() {
+        while (true) {
+            openisac::power_control::Phase3CsiSnapshot snapshot;
+            {
+                std::unique_lock<std::mutex> lock(_phase3_input_mutex);
+                _phase3_input_cv.wait(lock, [this]() {
+                    return !_phase3_worker_running.load(
+                               std::memory_order_relaxed) ||
+                        _phase3_pending_csi.has_value();
+                });
+                if (!_phase3_worker_running.load(
+                        std::memory_order_relaxed)) {
+                    break;
+                }
+                snapshot = std::move(*_phase3_pending_csi);
+                _phase3_pending_csi.reset();
+            }
+            try {
+                auto candidate =
+                    openisac::power_control::generate_phase3_plan_candidate(
+                        snapshot, _cfg.power_control.phase3);
+                const auto& result = candidate.optimization;
+                const auto plan_id = result.plan.plan_id;
+                const auto activation_frame = result.plan.activation_frame;
+                const auto source_frame = candidate.csi.source_air_frame;
+                const auto rate = result.achieved_average_rate;
+                const auto maximum_power = result.maximum_power;
+                if (_phase4_plan_controller &&
+                    _phase4_plan_controller->stage_candidate(
+                        result.plan)) {
+                    openisac::offline::RecorderEvent staged_event;
+                    staged_event.event = "power_control_plan_staged";
+                    staged_event.detail =
+                        "plan_id=" + std::to_string(plan_id) +
+                        ", activation_frame=" +
+                        std::to_string(activation_frame);
+                    staged_event.air_frame_seq = source_frame;
+                    _offline_recorder.emit_event(std::move(staged_event));
+                    LOG_G_INFO_M(Sensing)
+                        << "[Power_Control_Phase4] staged plan_id="
+                        << plan_id;
+                }
+                {
+                    std::lock_guard<std::mutex> lock(
+                        _phase3_candidate_mutex);
+                    _phase3_latest_candidate = std::move(candidate);
+                }
+
+                std::ostringstream detail;
+                detail << "plan_id=" << plan_id
+                       << ", status=candidate_not_applied"
+                       << ", source_air_frame=" << source_frame
+                       << ", activation_frame=" << activation_frame
+                       << ", average_rate=" << rate
+                       << ", maximum_power=" << maximum_power;
+                openisac::offline::RecorderEvent event;
+                event.event = "power_control_candidate_generated";
+                event.detail = detail.str();
+                event.air_frame_seq = source_frame;
+                _offline_recorder.emit_event(std::move(event));
+                LOG_G_INFO_M(Sensing)
+                    << "[Power_Control_Phase3] " << detail.str();
+            } catch (const std::exception& error) {
+                openisac::offline::RecorderEvent event;
+                event.event = "power_control_candidate_failed";
+                event.detail = error.what();
+                event.air_frame_seq = snapshot.source_air_frame;
+                _offline_recorder.emit_event(std::move(event));
+                LOG_G_WARN_M(Sensing)
+                    << "[Power_Control_Phase3] optimizer failed: "
+                    << error.what();
+            }
+        }
     }
 
     bool _try_inject_ertm_payload() {
@@ -1558,10 +1778,13 @@ private:
             return _cfg.ofdm.num_symbols ? (s / _cfg.ofdm.num_symbols) : s;
         });
         _attach_uplink_debug_sinks();
-        if (_cfg.uplink.ertm_to_enable) {
-            _ertm_latest_ul_channel.resize(_cfg.ofdm.fft_size);
+        if (_cfg.uplink.ertm_to_enable ||
+            _cfg.power_control.phase3.enabled) {
+            if (_cfg.uplink.ertm_to_enable) {
+                _ertm_latest_ul_channel.resize(_cfg.ofdm.fft_size);
+            }
             _uplink_rx->set_latest_channel_estimate_sink([this](AlignedVector&& data) {
-                _store_ertm_uplink_channel_freq(data);
+                _handle_latest_uplink_channel_freq(data);
             });
         }
         if (ul_rx_dev->supports(radio::Capability::HardwareGain)) {
@@ -1783,6 +2006,32 @@ private:
                 const int payload_rank = _data_resource_layout.payload_rank[non_pilot_base + di];
                 if (payload_rank >= 0) {
                     _payload_subcarrier_indices_flat.push_back(static_cast<int>(k));
+                    if (_cfg.power_control.enabled) {
+                        const auto& plan = _cfg.power_control.static_plan;
+                        const auto& constellation =
+                            openisac::power_control::constellation_definition(
+                                plan.constellation_ids[k]);
+                        // Preserve the deterministic low-correlation idle
+                        // pattern. Repeating label 0 across the full band can
+                        // create a large time-domain impulse for square QAM.
+                        const auto qpsk_reference =
+                            _pregen_symbols[pregen_offset + di];
+                        const auto idle_label =
+                            openisac::power_control::nearest_bit_label(
+                                constellation,
+                                {static_cast<double>(qpsk_reference.real()),
+                                 static_cast<double>(qpsk_reference.imag())});
+                        const auto& idle_point =
+                            openisac::power_control::point_for_label(
+                                constellation, idle_label);
+                        const double scale =
+                            std::sqrt(plan.power_linear[k]);
+                        template_symbol[k] = {
+                            static_cast<float>(
+                                idle_point.symbol.real() * scale),
+                            static_cast<float>(
+                                idle_point.symbol.imag() * scale)};
+                    }
                 }
             }
             // Pilots are written after sensing-pilot RE so pilots keep highest priority
@@ -1862,7 +2111,8 @@ private:
         const AlignedIntVector& qpsk_indices,
         std::uint16_t packet_sequence,
         std::uint8_t flags,
-        const LDPCCodec::AlignedIntVector* exact_coded_bits = nullptr) const
+        const LDPCCodec::AlignedIntVector* exact_coded_bits = nullptr,
+        bool mixed_payload = false) const
     {
         if (!_offline_recorder.enabled() ||
             !_offline_recorder.config().captures_tx() ||
@@ -1895,7 +2145,20 @@ private:
             for (const int bit : *exact_coded_bits) {
                 truth->coded_bits.push_back(static_cast<std::uint8_t>(bit & 1));
             }
-        } else if (qpsk_indices.size() >= LdpcPacketFraming::kControlSymbols) {
+        } else if (mixed_payload &&
+                   qpsk_indices.size() >=
+                       LdpcPacketFraming::kControlSymbols) {
+            truth->coded_bits.reserve(
+                qpsk_indices.size() -
+                LdpcPacketFraming::kControlSymbols);
+            for (size_t i = LdpcPacketFraming::kControlSymbols;
+                 i < qpsk_indices.size();
+                 ++i) {
+                truth->coded_bits.push_back(
+                    static_cast<std::uint8_t>(qpsk_indices[i] & 1));
+            }
+        } else if (
+            qpsk_indices.size() >= LdpcPacketFraming::kControlSymbols) {
             const size_t payload_qpsk =
                 qpsk_indices.size() - LdpcPacketFraming::kControlSymbols;
             truth->coded_bits.reserve(payload_qpsk * 2U);
@@ -1916,7 +2179,9 @@ private:
         const AlignedVector& samples,
         const SymbolVector& symbols,
         const AlignedIntVector& qpsk_indices,
-        const std::vector<EncodedPacketGroundTruth>& packet_truth) const
+        const std::vector<EncodedPacketGroundTruth>& packet_truth,
+        const std::optional<openisac::power_control::AllocationPlan>&
+            frame_power_control_plan) const
     {
         if (!_offline_recorder.enabled() ||
             !_offline_recorder.config().captures_tx()) {
@@ -1940,8 +2205,31 @@ private:
             : _cfg.downlink.tx_time_source;
         capture->rf.duplex_mode =
             duplex_mode_to_string(_cfg.uplink.duplex.mode);
-        capture->digital_scale =
-            1.0F / std::sqrt(static_cast<float>(_cfg.ofdm.fft_size)) / 4.0F;
+        capture->digital_scale = static_cast<float>(
+            1.0 / std::sqrt(static_cast<double>(_cfg.ofdm.fft_size)) /
+            4.0 / power_control_digital_backoff(frame_power_control_plan));
+        if (frame_power_control_plan.has_value()) {
+            capture->power_control_plan = *frame_power_control_plan;
+        }
+        if (_cfg.power_control.phase3.enabled) {
+            std::lock_guard<std::mutex> lock(_phase3_candidate_mutex);
+            if (_phase3_latest_candidate.has_value()) {
+                const auto& candidate = *_phase3_latest_candidate;
+                openisac::offline::PowerControlCandidateMetadata metadata;
+                metadata.plan = candidate.optimization.plan;
+                metadata.source_air_frame = candidate.csi.source_air_frame;
+                metadata.csi_observations = candidate.csi.observation_count;
+                metadata.csi_raw_mean_gain = candidate.csi.raw_mean_gain;
+                metadata.csi_normalized_mean_gain =
+                    candidate.csi.normalized_mean_gain;
+                metadata.matched_filter_metric =
+                    candidate.matched_filter_metric;
+                metadata.reciprocal_filter_metric =
+                    candidate.reciprocal_filter_metric;
+                metadata.status = candidate.status;
+                capture->power_control_candidate = std::move(metadata);
+            }
+        }
 
         const auto& recorder_config = _offline_recorder.config();
         if (recorder_config.wants_raw_iq()) {
@@ -1979,9 +2267,10 @@ private:
                 for (const auto& previous : capture->artifacts.tx_packets) {
                     packet.qpsk_offset += previous.qpsk_count;
                 }
-                packet.qpsk_count =
-                    LdpcPacketFraming::kControlSymbols +
-                    truth.coded_bits.size() / 2U;
+                packet.qpsk_count = frame_power_control_plan.has_value()
+                    ? 0
+                    : LdpcPacketFraming::kControlSymbols +
+                        truth.coded_bits.size() / 2U;
                 capture->artifacts.tx_payload.insert(
                     capture->artifacts.tx_payload.end(),
                     truth.payload.begin(),
@@ -2070,15 +2359,74 @@ private:
 
         const size_t payload_blocks = LdpcPacketFraming::payload_blocks_for_len(payload_len);
         const size_t padded_len = payload_blocks * bytes_per_ldpc_block;
-        const size_t packet_qpsk_symbols =
+        std::optional<openisac::power_control::AllocationPlan>
+            selected_plan;
+        const bool is_phase4_control =
+            LdpcPacketFraming::is_power_control_update_flags(
+                packet_flags);
+        if (!is_phase4_control) {
+            if (_cfg.power_control.enabled) {
+                selected_plan = _cfg.power_control.static_plan;
+            } else if (_phase4_plan_controller) {
+                const auto before =
+                    _phase4_plan_controller->active_plan();
+                selected_plan = _phase4_plan_controller->tx_plan(
+                    _next_tx_frame_seq.load(
+                        std::memory_order_relaxed));
+                if (selected_plan.has_value() &&
+                    (!before.has_value() ||
+                     before->plan_id != selected_plan->plan_id)) {
+                    openisac::offline::RecorderEvent event;
+                    event.event = "power_control_plan_activated_bs";
+                    event.detail =
+                        "plan_id=" +
+                        std::to_string(selected_plan->plan_id) +
+                        ", plan_tag=" + std::to_string(
+                            openisac::power_control::allocation_plan_tag(
+                                *selected_plan));
+                    event.air_frame_seq =
+                        _next_tx_frame_seq.load(
+                            std::memory_order_relaxed);
+                    _offline_recorder.emit_event(std::move(event));
+                }
+            }
+        }
+        const bool mixed_payload = selected_plan.has_value();
+        size_t packet_resource_elements =
             LdpcPacketFraming::packet_qpsk_symbols(payload_blocks);
-        if (packet_qpsk_symbols > _data_resource_layout.payload_re_count) {
+        if (mixed_payload) {
+            const size_t required_bits =
+                payload_blocks *
+                LdpcPacketFraming::kLdpcCodeBitsPerBlock;
+            const size_t available_bits =
+                _data_resource_layout.payload_re_count >=
+                    LdpcPacketFraming::kControlSymbols
+                ? openisac::power_control::payload_capacity_bits(
+                    *selected_plan,
+                    _payload_subcarrier_indices_flat,
+                    LdpcPacketFraming::kControlSymbols)
+                : 0;
+            packet_resource_elements =
+                _data_resource_layout.payload_re_count + 1U;
+            if (required_bits <= available_bits) {
+                packet_resource_elements =
+                    LdpcPacketFraming::kControlSymbols +
+                    openisac::power_control::
+                        payload_resource_elements_for_bits(
+                            *selected_plan,
+                            _payload_subcarrier_indices_flat,
+                            LdpcPacketFraming::kControlSymbols,
+                            required_bits);
+            }
+        }
+        if (packet_resource_elements >
+            _data_resource_layout.payload_re_count) {
             static std::atomic<uint64_t> dropped_capacity_count{0};
             const uint64_t dropped = dropped_capacity_count.fetch_add(1, std::memory_order_relaxed) + 1;
             if (dropped <= 20 || (dropped % 100) == 0) {
                 LOG_G_WARN_M(Mod) << "Dropping UDP payload because one unified LDPC packet exceeds payload RE capacity: "
                              << "payload_bytes=" << payload_len
-                             << ", qpsk_syms=" << packet_qpsk_symbols
+                             << ", payload_re=" << packet_resource_elements
                              << ", frame_capacity=" << _data_resource_layout.payload_re_count
                              << ", dropped_packets=" << dropped;
             }
@@ -2091,14 +2439,25 @@ private:
         const uint16_t frame_seq = is_feedback
             ? static_cast<uint16_t>(_arq_feedback_seq.fetch_add(1, std::memory_order_relaxed) & 0xFFFFu)
             : static_cast<uint16_t>(_ldpc_packet_seq.fetch_add(1, std::memory_order_relaxed) & 0xFFFFu);
-        const uint8_t header_flags = static_cast<uint8_t>(
+        uint8_t header_flags = static_cast<uint8_t>(
             is_feedback ? LdpcPacketFraming::kFlagArqFeedback : packet_flags);
+        if (mixed_payload) {
+            header_flags = static_cast<uint8_t>(
+                header_flags |
+                LdpcPacketFraming::kFlagPowerControl);
+        }
         const LdpcMiniHeader mini_header{
-            LdpcPacketFraming::kVersion,
+            mixed_payload
+                ? LdpcPacketFraming::kPowerControlVersion
+                : LdpcPacketFraming::kVersion,
             header_flags,
             static_cast<uint16_t>(payload_len),
             LdpcPacketFraming::payload_blocks_field_for_len(payload_len),
             frame_seq,
+            mixed_payload
+                ? openisac::power_control::allocation_plan_tag(
+                    *selected_plan)
+                : static_cast<std::uint8_t>(0),
         };
         LdpcPacketFraming::write_control_qpsk(mini_header, packet.data());
         prof_step_end = ProfileClock::now();
@@ -2122,15 +2481,34 @@ private:
             _bit_interleaver->interleave_inplace(
                 _ldpc_encoded_bits_scratch,
                 _interleaver_bits_scratch);
-            LDPCCodec::pack_bits_qpsk(_ldpc_encoded_bits_scratch, _ldpc_qpsk_scratch);
+            if (!mixed_payload) {
+                LDPCCodec::pack_bits_qpsk(
+                    _ldpc_encoded_bits_scratch,
+                    _ldpc_qpsk_scratch);
+            }
         }
         prof_step_end = ProfileClock::now();
         profile.payload_encode_us =
             std::chrono::duration<double, std::micro>(prof_step_end - prof_step_start).count();
 
-        packet.reserve(packet_qpsk_symbols);
-        packet.insert(packet.end(), _ldpc_qpsk_scratch.begin(), _ldpc_qpsk_scratch.end());
-        if (packet.size() != packet_qpsk_symbols) {
+        const size_t expected_packet_units =
+            LdpcPacketFraming::kControlSymbols +
+            (mixed_payload
+                ? _ldpc_encoded_bits_scratch.size()
+                : _ldpc_qpsk_scratch.size());
+        packet.reserve(expected_packet_units);
+        if (mixed_payload) {
+            packet.insert(
+                packet.end(),
+                _ldpc_encoded_bits_scratch.begin(),
+                _ldpc_encoded_bits_scratch.end());
+        } else {
+            packet.insert(
+                packet.end(),
+                _ldpc_qpsk_scratch.begin(),
+                _ldpc_qpsk_scratch.end());
+        }
+        if (packet.size() != expected_packet_units) {
             _data_packet_pool.release(std::move(packet));
             throw std::runtime_error("Unified LDPC packet symbol count mismatch.");
         }
@@ -2150,6 +2528,12 @@ private:
             mini_header.flags,
             &_ldpc_encoded_bits_scratch);
         queued_packet.qpsk_indices = std::move(packet);
+        queued_packet.mixed_payload = mixed_payload;
+        if (selected_plan.has_value()) {
+            queued_packet.power_control_plan =
+                std::make_shared<const openisac::power_control::AllocationPlan>(
+                    std::move(*selected_plan));
+        }
 
         prof_step_start = ProfileClock::now();
         bool enqueued = false;
@@ -2190,7 +2574,9 @@ private:
         if (should_track_arq) {
             const int64_t now = arq_now_ms();
             const int64_t tx_due_ms =
-                now + _estimate_arq_queue_delay_ms(queued_packets_ahead, packet_qpsk_symbols);
+                now + _estimate_arq_queue_delay_ms(
+                    queued_packets_ahead,
+                    packet_resource_elements);
             if (_dl_arq_tx.try_insert_encoded(arq_seq, payload_data, payload_len,
                                               std::move(arq_copy), tx_due_ms)) {
                 _arq_dl_packets_tracked.fetch_add(1, std::memory_order_relaxed);
@@ -2217,6 +2603,37 @@ private:
     // Feedback frames are identified by the mini-header flag, not payload sniffing.
     bool _handle_arq_uplink_payload(const uint8_t* data, size_t len, uint16_t seq, uint8_t flags) {
         _arq_ul_intercept_payloads.fetch_add(1, std::memory_order_relaxed);
+        if (LdpcPacketFraming::is_power_control_update_flags(flags)) {
+            if (!_phase4_plan_controller) return true;
+            try {
+                const auto message =
+                    openisac::power_control::parse_phase4_message(
+                        data, len, _cfg.ofdm.fft_size);
+                const bool accepted =
+                    _phase4_plan_controller->accept_acknowledgement(
+                        message);
+                openisac::offline::RecorderEvent event;
+                event.event = accepted
+                    ? "power_control_plan_acknowledged"
+                    : "power_control_plan_ack_rejected";
+                event.detail =
+                    "plan_id=" + std::to_string(message.plan_id) +
+                    ", plan_tag=" +
+                    std::to_string(message.plan_tag);
+                event.air_frame_seq =
+                    _next_tx_frame_seq.load(std::memory_order_relaxed);
+                _offline_recorder.emit_event(std::move(event));
+                LOG_G_INFO_M(Sensing)
+                    << "[Power_Control_Phase4] UE ACK "
+                    << (accepted ? "accepted" : "rejected")
+                    << " for plan_id=" << message.plan_id;
+            } catch (const std::exception& error) {
+                LOG_G_WARN_M(Sensing)
+                    << "[Power_Control_Phase4] invalid UE ACK: "
+                    << error.what();
+            }
+            return true;
+        }
         if (LdpcPacketFraming::is_arq_feedback_flags(flags)) {
             _arq_ul_intercept_feedback_flags.fetch_add(1, std::memory_order_relaxed);
             // This is an ARQ ACK from the UE for our DL packets. Feedback frames
@@ -2538,6 +2955,39 @@ private:
     void _udp_encode_proc(bool do_latency_profile, AccumulateProfile& accumulate_profile) {
         std::vector<uint16_t> retransmit_seqs;
         while (_running.load(std::memory_order_relaxed)) {
+            if (_phase4_plan_controller) {
+                const auto announcement =
+                    _phase4_plan_controller->announcement_if_due(
+                        _next_tx_frame_seq.load(
+                            std::memory_order_relaxed));
+                if (announcement.has_value()) {
+                    EncodePacketProfile profile;
+                    if (!_encode_and_enqueue_payload(
+                            announcement->data(),
+                            announcement->size(),
+                            0,
+                            false,
+                            profile,
+                            false,
+                            false,
+                            LdpcPacketFraming::
+                                kFlagPowerControlUpdate)) {
+                        break;
+                    }
+                    openisac::offline::RecorderEvent event;
+                    event.event = "power_control_plan_announced";
+                    event.detail =
+                        "payload_bytes=" +
+                        std::to_string(announcement->size()) +
+                        ", attempt=" + std::to_string(
+                            _phase4_plan_controller->
+                                announcement_count());
+                    event.air_frame_seq =
+                        _next_tx_frame_seq.load(
+                            std::memory_order_relaxed);
+                    _offline_recorder.emit_event(std::move(event));
+                }
+            }
             // ARQ: inject pending feedback packets with highest priority
             if (_arq_enabled || _cfg.uplink_arq.arq_enabled) {
                 std::deque<std::vector<uint8_t>> pending_fb;
@@ -2582,12 +3032,16 @@ private:
                         AlignedIntVector retrans = _data_packet_pool.acquire();
                         retrans.assign(entry.encoded_qpsk.begin(), entry.encoded_qpsk.end());
                         EncodedPacket queued_retransmission;
+                        queued_retransmission.mixed_payload =
+                            _cfg.power_control.enabled;
                         queued_retransmission.ground_truth = _make_packet_ground_truth(
                             entry.raw_payload.data(),
                             entry.raw_payload.size(),
                             retrans,
                             seq,
-                            LdpcPacketFraming::kFlags);
+                            LdpcPacketFraming::kFlags,
+                            nullptr,
+                            _cfg.power_control.enabled);
                         queued_retransmission.qpsk_indices = std::move(retrans);
                         const size_t queued_packets_ahead = _data_packet_buffer.size();
                         if (!_data_packet_buffer.try_push(
@@ -2711,7 +3165,8 @@ private:
         auto prof_step_end = prof_step_start;
         // =================================================
 
-        const float scale = 1.0f / std::sqrt(_cfg.ofdm.fft_size)/4; // Output digital signal power is 1/16
+        const float base_scale =
+            1.0f / std::sqrt(_cfg.ofdm.fft_size) / 4.0f;
         const size_t max_data_syms_per_frame = _data_resource_layout.payload_re_count;
         const size_t measurement_packet_limit_per_frame =
             (_measurement_enabled && _cfg.measurement.measurement_max_packets_per_frame > 0)
@@ -2723,6 +3178,8 @@ private:
         data_pool.reserve(max_data_syms_per_frame);
         std::vector<EncodedPacketGroundTruth> packet_truth;
         packet_truth.reserve(16);
+        std::optional<openisac::power_control::AllocationPlan>
+            frame_power_control_plan;
 
         while (_running.load()) {
             frame_start = Clock::now(); // Record frame start time
@@ -2735,12 +3192,14 @@ private:
             // Pool of real data symbols available for this frame
             prof_step_start = ProfileClock::now();
             data_pool.clear();
+            modulated_data_pool.clear();
             packet_truth.clear();
+            frame_power_control_plan.reset();
             int64_t frame_ingest_ns = 0;  // T1: UDP recv time of first real packet
             int64_t frame_encoded_ns = 0; // T2: LDPC encode done time of first real packet
             size_t packets_pulled = 0;
             // Pull packets only when the *whole* packet fits in current frame room.
-            while (data_pool.size() < max_data_syms_per_frame) {
+            while (modulated_data_pool.size() < max_data_syms_per_frame) {
                 if (packets_pulled >= measurement_packet_limit_per_frame) {
                     break;
                 }
@@ -2748,8 +3207,29 @@ private:
                 if (pkt_slot == nullptr) {
                     break;
                 }
-                const size_t room = max_data_syms_per_frame - data_pool.size();
-                const size_t pkt_size = pkt_slot->qpsk_indices.size();
+                const size_t room =
+                    max_data_syms_per_frame -
+                    modulated_data_pool.size();
+                size_t pkt_size = 0;
+                try {
+                    pkt_size = _packet_resource_elements(
+                        *pkt_slot, modulated_data_pool.size());
+                } catch (const std::length_error& error) {
+                    if (modulated_data_pool.empty()) {
+                        LOG_G_WARN_M(ModLdpc)
+                            << "[Power_Control_Phase1] queue head exceeds the "
+                               "frame allocation: "
+                            << error.what();
+                    }
+                    // A packet that only exceeds the remaining RE is retried
+                    // from resource zero in the next frame.
+                    break;
+                } catch (const std::exception& error) {
+                    LOG_G_WARN_M(ModLdpc)
+                        << "[Power_Control_Phase1] queued packet cannot be mapped: "
+                        << error.what();
+                    break;
+                }
                 if (pkt_size > room) {
                     // Current frame has no room for the next complete packet: stop pulling.
                     // Leave remaining subcarriers blank/pregen in this frame.
@@ -2779,10 +3259,86 @@ private:
                         frame_encoded_ns = pts.encoded_ns;
                     }
                 }
-                data_pool.insert(
-                    data_pool.end(),
-                    encoded_packet.qpsk_indices.begin(),
-                    encoded_packet.qpsk_indices.end());
+                if (encoded_packet.mixed_payload) {
+                    if (!encoded_packet.power_control_plan) {
+                        LOG_G_ERROR_M(ModLdpc)
+                            << "[Power_Control_Phase4] mixed packet missing plan";
+                        _data_packet_pool.release(
+                            std::move(encoded_packet.qpsk_indices));
+                        continue;
+                    }
+                    const auto& packet_plan =
+                        *encoded_packet.power_control_plan;
+                    if (!frame_power_control_plan.has_value()) {
+                        frame_power_control_plan = packet_plan;
+                    } else if (
+                        frame_power_control_plan->plan_id !=
+                            packet_plan.plan_id) {
+                        // Multiple tagged plans remain decodable, but a frame
+                        // has only one top-level recorder plan field.
+                        frame_power_control_plan.reset();
+                    }
+                    const size_t packet_first =
+                        modulated_data_pool.size();
+                    for (size_t index = 0;
+                         index < LdpcPacketFraming::kControlSymbols;
+                         ++index) {
+                        modulated_data_pool.push_back(
+                            _qpsk_symbol_from_int(
+                                encoded_packet.qpsk_indices[index]));
+                    }
+                    size_t bit_index =
+                        LdpcPacketFraming::kControlSymbols;
+                    size_t resource_index =
+                        packet_first +
+                        LdpcPacketFraming::kControlSymbols;
+                    while (bit_index <
+                           encoded_packet.qpsk_indices.size()) {
+                        const size_t subcarrier =
+                            static_cast<size_t>(
+                                _payload_subcarrier_indices_flat[
+                                    resource_index]);
+                        const auto& constellation =
+                            openisac::power_control::
+                                constellation_definition(
+                                    packet_plan
+                                        .constellation_ids[subcarrier]);
+                        std::uint16_t label = 0;
+                        for (size_t bit = 0;
+                             bit < constellation.bits_per_symbol;
+                             ++bit) {
+                            label = static_cast<std::uint16_t>(
+                                label << 1U);
+                            if (bit_index <
+                                encoded_packet.qpsk_indices.size()) {
+                                label =
+                                    static_cast<std::uint16_t>(
+                                        label |
+                                        (encoded_packet
+                                            .qpsk_indices[bit_index] &
+                                         1));
+                                ++bit_index;
+                            }
+                        }
+                        modulated_data_pool.push_back(
+                            openisac::power_control::
+                                modulate_payload_label(
+                                    packet_plan,
+                                    subcarrier,
+                                    label));
+                        ++resource_index;
+                    }
+                } else {
+                    data_pool.insert(
+                        data_pool.end(),
+                        encoded_packet.qpsk_indices.begin(),
+                        encoded_packet.qpsk_indices.end());
+                    for (const int index :
+                         encoded_packet.qpsk_indices) {
+                        modulated_data_pool.push_back(
+                            _qpsk_symbol_from_int(index));
+                    }
+                }
                 if (encoded_packet.ground_truth) {
                     packet_truth.push_back(
                         std::move(*encoded_packet.ground_truth));
@@ -2795,7 +3351,9 @@ private:
             prof_data_fetch_total += std::chrono::duration<double, std::micro>(prof_step_end - prof_step_start).count();
             if (_arq_enabled && LOG_MOD_ON(Arq)) {
                 _arq_profile_frames.fetch_add(1, std::memory_order_relaxed);
-                _arq_profile_payload_re_used.fetch_add(data_pool.size(), std::memory_order_relaxed);
+                _arq_profile_payload_re_used.fetch_add(
+                    modulated_data_pool.size(),
+                    std::memory_order_relaxed);
                 _arq_profile_packets_pulled.fetch_add(packets_pulled, std::memory_order_relaxed);
             }
             if (packets_pulled != 0U) {
@@ -2804,17 +3362,13 @@ private:
                     "BS downlink TX received its first payload");
             }
 
-            modulated_data_pool.resize(data_pool.size());
-            auto* __restrict__ mod_ptr = modulated_data_pool.data();
-            const auto* __restrict__ data_pool_ptr = data_pool.data();
-            #pragma omp simd
-            for (size_t payload_idx = 0; payload_idx < data_pool.size(); ++payload_idx) {
-                mod_ptr[payload_idx] = _qpsk_symbol_from_int(data_pool_ptr[payload_idx]);
-            }
-
             double symbol_gen_time = 0.0;
             double ifft_time = 0.0;
             double cp_write_time = 0.0;
+            const float frame_scale = static_cast<float>(
+                static_cast<double>(base_scale) /
+                power_control_digital_backoff(
+                    frame_power_control_plan));
 
             // Objects from pool are already correctly sized - no need to resize
 
@@ -2839,8 +3393,13 @@ private:
                         const size_t payload_begin = _data_resource_layout.payload_offsets[data_symbol_idx];
                         const size_t payload_end = _data_resource_layout.payload_offsets[data_symbol_idx + 1];
                         const size_t payload_count = payload_end - payload_begin;
-                        const size_t payload_available = (payload_begin < data_pool.size())
-                            ? std::min(payload_count, data_pool.size() - payload_begin)
+                        const size_t payload_available =
+                            (payload_begin <
+                             modulated_data_pool.size())
+                            ? std::min(
+                                payload_count,
+                                modulated_data_pool.size() -
+                                    payload_begin)
                             : 0;
                         auto* __restrict__ fft_ptr = _fft_in.data();
                         const auto* __restrict__ payload_ptr = modulated_data_pool.data();
@@ -2869,13 +3428,13 @@ private:
                 prof_step_start = ProfileClock::now();
                 #pragma omp simd
                 for (size_t j = 0; j < _cfg.ofdm.cp_length; ++j) {
-                    buf_ptr[j] = _fft_out[_cfg.ofdm.fft_size - _cfg.ofdm.cp_length + j] * scale;
+                    buf_ptr[j] = _fft_out[_cfg.ofdm.fft_size - _cfg.ofdm.cp_length + j] * frame_scale;
                 }
                 
                 // Write symbol body
                 #pragma omp simd
                 for (size_t j = 0; j < _cfg.ofdm.fft_size; ++j) {
-                    buf_ptr[_cfg.ofdm.cp_length + j] = _fft_out[j] * scale;
+                    buf_ptr[_cfg.ofdm.cp_length + j] = _fft_out[j] * frame_scale;
                 }
                 prof_step_end = ProfileClock::now();
                 cp_write_time += std::chrono::duration<double, std::micro>(prof_step_end - prof_step_start).count();
@@ -2918,7 +3477,8 @@ private:
                             current_frame,
                             current_symbols_ref,
                             data_pool,
-                            packet_truth);
+                            packet_truth,
+                            frame_power_control_plan);
                         queued_frame.offline_capture->identity.local_capture_index =
                             *local_capture_index;
                     }

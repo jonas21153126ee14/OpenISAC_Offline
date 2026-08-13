@@ -1,0 +1,4778 @@
+{
+  "analysis": "OpenISAC BS sensing performance",
+  "roles": [
+    "bs_monostatic_rx_ch0"
+  ],
+  "processed_batches": 49,
+  "failed_batches": 0,
+  "detection_observations": 99,
+  "detected_tracks": 3,
+  "truth_metrics": {
+    "available": true,
+    "truth_target_observations": 98,
+    "matched_truth_target_observations": 98,
+    "detection_probability": 1.0,
+    "false_detection_observations": 1,
+    "range_rmse_m": 0.03951481954842817,
+    "velocity_rmse_mps": 0.36151060685277414
+  },
+  "truth_metrics_by_mti": {
+    "mti_on": {
+      "available": true,
+      "truth_target_observations": 98,
+      "matched_truth_target_observations": 98,
+      "detection_probability": 1.0,
+      "false_detection_observations": 1,
+      "range_rmse_m": 0.03951481954842817,
+      "velocity_rmse_mps": 0.36151060685277414
+    },
+    "mti_off": {
+      "available": true,
+      "truth_target_observations": 147,
+      "matched_truth_target_observations": 147,
+      "detection_probability": 1.0,
+      "false_detection_observations": 0,
+      "range_rmse_m": 0.05777724756952048,
+      "velocity_rmse_mps": 0.2951721744643975
+    }
+  },
+  "mti_comparison": [
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 20,
+      "mti_on_cfar_hits": 3,
+      "mti_off_cfar_hits": 3,
+      "mti_on_peak_range_m": 29.9792458,
+      "mti_on_peak_velocity_mps": 5.4215939308449075,
+      "mti_off_peak_range_m": 119.9169832,
+      "mti_off_peak_velocity_mps": 0.0,
+      "mti_on_static_band_power_db": -39.97686212473602,
+      "mti_off_static_band_power_db": -15.715057535589514,
+      "static_suppression_db": 24.261804589146507,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000020"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 41,
+      "mti_on_cfar_hits": 2,
+      "mti_off_cfar_hits": 3,
+      "mti_on_peak_range_m": 29.9792458,
+      "mti_on_peak_velocity_mps": 5.4215939308449075,
+      "mti_off_peak_range_m": 119.9169832,
+      "mti_off_peak_velocity_mps": 0.0,
+      "mti_on_static_band_power_db": -35.114195082265724,
+      "mti_off_static_band_power_db": -15.714629597258106,
+      "static_suppression_db": 19.399565485007617,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000041"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 62,
+      "mti_on_cfar_hits": 2,
+      "mti_off_cfar_hits": 3,
+      "mti_on_peak_range_m": 29.9792458,
+      "mti_on_peak_velocity_mps": 5.4215939308449075,
+      "mti_off_peak_range_m": 119.9169832,
+      "mti_off_peak_velocity_mps": 0.0,
+      "mti_on_static_band_power_db": -39.238912163333694,
+      "mti_off_static_band_power_db": -15.717276011591752,
+      "static_suppression_db": 23.521636151741944,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000062"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 83,
+      "mti_on_cfar_hits": 2,
+      "mti_off_cfar_hits": 3,
+      "mti_on_peak_range_m": 29.9792458,
+      "mti_on_peak_velocity_mps": 5.4215939308449075,
+      "mti_off_peak_range_m": 119.9169832,
+      "mti_off_peak_velocity_mps": 0.0,
+      "mti_on_static_band_power_db": -47.11563730315194,
+      "mti_off_static_band_power_db": -15.71494655105624,
+      "static_suppression_db": 31.400690752095702,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000083"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 104,
+      "mti_on_cfar_hits": 2,
+      "mti_off_cfar_hits": 3,
+      "mti_on_peak_range_m": 29.9792458,
+      "mti_on_peak_velocity_mps": 5.4215939308449075,
+      "mti_off_peak_range_m": 119.9169832,
+      "mti_off_peak_velocity_mps": 0.0,
+      "mti_on_static_band_power_db": -52.59461249737213,
+      "mti_off_static_band_power_db": -15.728695818053522,
+      "static_suppression_db": 36.86591667931861,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000104"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 125,
+      "mti_on_cfar_hits": 2,
+      "mti_off_cfar_hits": 3,
+      "mti_on_peak_range_m": 29.9792458,
+      "mti_on_peak_velocity_mps": 5.4215939308449075,
+      "mti_off_peak_range_m": 119.9169832,
+      "mti_off_peak_velocity_mps": 0.0,
+      "mti_on_static_band_power_db": -54.118470666626166,
+      "mti_off_static_band_power_db": -15.711362491613915,
+      "static_suppression_db": 38.407108175012254,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000125"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 146,
+      "mti_on_cfar_hits": 2,
+      "mti_off_cfar_hits": 3,
+      "mti_on_peak_range_m": 29.9792458,
+      "mti_on_peak_velocity_mps": 5.4215939308449075,
+      "mti_off_peak_range_m": 119.9169832,
+      "mti_off_peak_velocity_mps": 0.0,
+      "mti_on_static_band_power_db": -53.44984453503401,
+      "mti_off_static_band_power_db": -15.730750859083972,
+      "static_suppression_db": 37.719093675950035,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000146"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 167,
+      "mti_on_cfar_hits": 2,
+      "mti_off_cfar_hits": 3,
+      "mti_on_peak_range_m": 29.9792458,
+      "mti_on_peak_velocity_mps": 5.4215939308449075,
+      "mti_off_peak_range_m": 119.9169832,
+      "mti_off_peak_velocity_mps": 0.0,
+      "mti_on_static_band_power_db": -51.61536808808222,
+      "mti_off_static_band_power_db": -15.721364788414059,
+      "static_suppression_db": 35.894003299668164,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000167"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 168,
+      "mti_on_cfar_hits": 2,
+      "mti_off_cfar_hits": 3,
+      "mti_on_peak_range_m": 29.9792458,
+      "mti_on_peak_velocity_mps": 5.4215939308449075,
+      "mti_off_peak_range_m": 119.9169832,
+      "mti_off_peak_velocity_mps": 0.0,
+      "mti_on_static_band_power_db": -50.97186643532644,
+      "mti_off_static_band_power_db": -15.715461688021433,
+      "static_suppression_db": 35.256404747305005,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000168"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 169,
+      "mti_on_cfar_hits": 2,
+      "mti_off_cfar_hits": 3,
+      "mti_on_peak_range_m": 29.9792458,
+      "mti_on_peak_velocity_mps": 5.4215939308449075,
+      "mti_off_peak_range_m": 119.9169832,
+      "mti_off_peak_velocity_mps": 0.0,
+      "mti_on_static_band_power_db": -51.14082516332222,
+      "mti_off_static_band_power_db": -15.71868358468601,
+      "static_suppression_db": 35.42214157863621,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000169"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 170,
+      "mti_on_cfar_hits": 2,
+      "mti_off_cfar_hits": 3,
+      "mti_on_peak_range_m": 29.9792458,
+      "mti_on_peak_velocity_mps": 5.4215939308449075,
+      "mti_off_peak_range_m": 119.9169832,
+      "mti_off_peak_velocity_mps": 0.0,
+      "mti_on_static_band_power_db": -52.202693842125605,
+      "mti_off_static_band_power_db": -15.711069603122827,
+      "static_suppression_db": 36.491624239002775,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000170"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 171,
+      "mti_on_cfar_hits": 2,
+      "mti_off_cfar_hits": 3,
+      "mti_on_peak_range_m": 29.9792458,
+      "mti_on_peak_velocity_mps": 5.4215939308449075,
+      "mti_off_peak_range_m": 119.9169832,
+      "mti_off_peak_velocity_mps": 0.0,
+      "mti_on_static_band_power_db": -54.07733188960368,
+      "mti_off_static_band_power_db": -15.72140103223483,
+      "static_suppression_db": 38.35593085736885,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000171"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 172,
+      "mti_on_cfar_hits": 2,
+      "mti_off_cfar_hits": 3,
+      "mti_on_peak_range_m": 29.9792458,
+      "mti_on_peak_velocity_mps": 5.4215939308449075,
+      "mti_off_peak_range_m": 119.9169832,
+      "mti_off_peak_velocity_mps": 0.0,
+      "mti_on_static_band_power_db": -56.03099472655421,
+      "mti_off_static_band_power_db": -15.713772641064738,
+      "static_suppression_db": 40.317222085489476,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000172"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 173,
+      "mti_on_cfar_hits": 2,
+      "mti_off_cfar_hits": 3,
+      "mti_on_peak_range_m": 29.9792458,
+      "mti_on_peak_velocity_mps": 5.4215939308449075,
+      "mti_off_peak_range_m": 119.9169832,
+      "mti_off_peak_velocity_mps": 0.0,
+      "mti_on_static_band_power_db": -58.49773615656731,
+      "mti_off_static_band_power_db": -15.720805463799916,
+      "static_suppression_db": 42.776930692767394,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000173"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 174,
+      "mti_on_cfar_hits": 2,
+      "mti_off_cfar_hits": 3,
+      "mti_on_peak_range_m": 29.9792458,
+      "mti_on_peak_velocity_mps": 5.4215939308449075,
+      "mti_off_peak_range_m": 119.9169832,
+      "mti_off_peak_velocity_mps": 0.0,
+      "mti_on_static_band_power_db": -60.250576524526565,
+      "mti_off_static_band_power_db": -15.709978074436549,
+      "static_suppression_db": 44.540598450090016,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000174"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 175,
+      "mti_on_cfar_hits": 2,
+      "mti_off_cfar_hits": 3,
+      "mti_on_peak_range_m": 29.9792458,
+      "mti_on_peak_velocity_mps": 5.4215939308449075,
+      "mti_off_peak_range_m": 119.9169832,
+      "mti_off_peak_velocity_mps": 0.0,
+      "mti_on_static_band_power_db": -62.387696118445604,
+      "mti_off_static_band_power_db": -15.748507140045103,
+      "static_suppression_db": 46.6391889784005,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000175"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 176,
+      "mti_on_cfar_hits": 2,
+      "mti_off_cfar_hits": 3,
+      "mti_on_peak_range_m": 29.9792458,
+      "mti_on_peak_velocity_mps": 5.4215939308449075,
+      "mti_off_peak_range_m": 119.9169832,
+      "mti_off_peak_velocity_mps": 0.0,
+      "mti_on_static_band_power_db": -62.44744749919357,
+      "mti_off_static_band_power_db": -15.723238990477812,
+      "static_suppression_db": 46.72420850871576,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000176"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 177,
+      "mti_on_cfar_hits": 2,
+      "mti_off_cfar_hits": 3,
+      "mti_on_peak_range_m": 29.9792458,
+      "mti_on_peak_velocity_mps": 5.4215939308449075,
+      "mti_off_peak_range_m": 119.9169832,
+      "mti_off_peak_velocity_mps": 0.0,
+      "mti_on_static_band_power_db": -62.677089522649666,
+      "mti_off_static_band_power_db": -15.726380182778607,
+      "static_suppression_db": 46.95070933987106,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000177"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 178,
+      "mti_on_cfar_hits": 2,
+      "mti_off_cfar_hits": 3,
+      "mti_on_peak_range_m": 29.9792458,
+      "mti_on_peak_velocity_mps": 5.4215939308449075,
+      "mti_off_peak_range_m": 119.9169832,
+      "mti_off_peak_velocity_mps": 0.0,
+      "mti_on_static_band_power_db": -61.86239647040827,
+      "mti_off_static_band_power_db": -15.712036933431396,
+      "static_suppression_db": 46.15035953697688,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000178"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 179,
+      "mti_on_cfar_hits": 2,
+      "mti_off_cfar_hits": 3,
+      "mti_on_peak_range_m": 29.9792458,
+      "mti_on_peak_velocity_mps": 5.4215939308449075,
+      "mti_off_peak_range_m": 119.9169832,
+      "mti_off_peak_velocity_mps": 0.0,
+      "mti_on_static_band_power_db": -62.74890359786237,
+      "mti_off_static_band_power_db": -15.72243894198053,
+      "static_suppression_db": 47.026464655881846,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000179"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 180,
+      "mti_on_cfar_hits": 2,
+      "mti_off_cfar_hits": 3,
+      "mti_on_peak_range_m": 29.9792458,
+      "mti_on_peak_velocity_mps": 5.4215939308449075,
+      "mti_off_peak_range_m": 119.9169832,
+      "mti_off_peak_velocity_mps": 0.0,
+      "mti_on_static_band_power_db": -62.34051997103979,
+      "mti_off_static_band_power_db": -15.727960101033522,
+      "static_suppression_db": 46.612559870006265,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000180"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 181,
+      "mti_on_cfar_hits": 2,
+      "mti_off_cfar_hits": 3,
+      "mti_on_peak_range_m": 29.9792458,
+      "mti_on_peak_velocity_mps": 5.4215939308449075,
+      "mti_off_peak_range_m": 119.9169832,
+      "mti_off_peak_velocity_mps": 0.0,
+      "mti_on_static_band_power_db": -63.37345279027379,
+      "mti_off_static_band_power_db": -15.720732986400607,
+      "static_suppression_db": 47.65271980387318,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000181"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 182,
+      "mti_on_cfar_hits": 2,
+      "mti_off_cfar_hits": 3,
+      "mti_on_peak_range_m": 29.9792458,
+      "mti_on_peak_velocity_mps": 5.4215939308449075,
+      "mti_off_peak_range_m": 119.9169832,
+      "mti_off_peak_velocity_mps": 0.0,
+      "mti_on_static_band_power_db": -63.43202590469603,
+      "mti_off_static_band_power_db": -15.70690079616275,
+      "static_suppression_db": 47.725125108533284,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000182"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 183,
+      "mti_on_cfar_hits": 2,
+      "mti_off_cfar_hits": 3,
+      "mti_on_peak_range_m": 29.9792458,
+      "mti_on_peak_velocity_mps": 5.4215939308449075,
+      "mti_off_peak_range_m": 119.9169832,
+      "mti_off_peak_velocity_mps": 0.0,
+      "mti_on_static_band_power_db": -61.40471755289535,
+      "mti_off_static_band_power_db": -15.71472489206715,
+      "static_suppression_db": 45.689992660828196,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000183"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 184,
+      "mti_on_cfar_hits": 2,
+      "mti_off_cfar_hits": 3,
+      "mti_on_peak_range_m": 29.9792458,
+      "mti_on_peak_velocity_mps": 5.4215939308449075,
+      "mti_off_peak_range_m": 119.9169832,
+      "mti_off_peak_velocity_mps": 0.0,
+      "mti_on_static_band_power_db": -61.91879092361586,
+      "mti_off_static_band_power_db": -15.716285189583523,
+      "static_suppression_db": 46.202505734032336,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000184"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 185,
+      "mti_on_cfar_hits": 2,
+      "mti_off_cfar_hits": 3,
+      "mti_on_peak_range_m": 29.9792458,
+      "mti_on_peak_velocity_mps": 5.4215939308449075,
+      "mti_off_peak_range_m": 119.9169832,
+      "mti_off_peak_velocity_mps": 0.0,
+      "mti_on_static_band_power_db": -61.98361215558556,
+      "mti_off_static_band_power_db": -15.701043463719213,
+      "static_suppression_db": 46.282568691866345,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000185"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 186,
+      "mti_on_cfar_hits": 2,
+      "mti_off_cfar_hits": 3,
+      "mti_on_peak_range_m": 29.9792458,
+      "mti_on_peak_velocity_mps": 5.4215939308449075,
+      "mti_off_peak_range_m": 119.9169832,
+      "mti_off_peak_velocity_mps": 0.0,
+      "mti_on_static_band_power_db": -62.96138265147749,
+      "mti_off_static_band_power_db": -15.727817933248659,
+      "static_suppression_db": 47.233564718228834,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000186"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 187,
+      "mti_on_cfar_hits": 2,
+      "mti_off_cfar_hits": 3,
+      "mti_on_peak_range_m": 29.9792458,
+      "mti_on_peak_velocity_mps": 5.4215939308449075,
+      "mti_off_peak_range_m": 119.9169832,
+      "mti_off_peak_velocity_mps": 0.0,
+      "mti_on_static_band_power_db": -62.59783989326535,
+      "mti_off_static_band_power_db": -15.728438968469591,
+      "static_suppression_db": 46.86940092479576,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000187"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 188,
+      "mti_on_cfar_hits": 2,
+      "mti_off_cfar_hits": 3,
+      "mti_on_peak_range_m": 29.9792458,
+      "mti_on_peak_velocity_mps": 5.4215939308449075,
+      "mti_off_peak_range_m": 119.9169832,
+      "mti_off_peak_velocity_mps": 0.0,
+      "mti_on_static_band_power_db": -61.88938598286139,
+      "mti_off_static_band_power_db": -15.715765731953237,
+      "static_suppression_db": 46.17362025090816,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000188"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 189,
+      "mti_on_cfar_hits": 2,
+      "mti_off_cfar_hits": 3,
+      "mti_on_peak_range_m": 29.9792458,
+      "mti_on_peak_velocity_mps": 5.4215939308449075,
+      "mti_off_peak_range_m": 119.9169832,
+      "mti_off_peak_velocity_mps": 0.0,
+      "mti_on_static_band_power_db": -62.34892678897274,
+      "mti_off_static_band_power_db": -15.732591870890642,
+      "static_suppression_db": 46.616334918082096,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000189"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 190,
+      "mti_on_cfar_hits": 2,
+      "mti_off_cfar_hits": 3,
+      "mti_on_peak_range_m": 29.9792458,
+      "mti_on_peak_velocity_mps": 5.4215939308449075,
+      "mti_off_peak_range_m": 119.9169832,
+      "mti_off_peak_velocity_mps": 0.0,
+      "mti_on_static_band_power_db": -63.386672450542854,
+      "mti_off_static_band_power_db": -15.733769667923243,
+      "static_suppression_db": 47.65290278261961,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000190"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 191,
+      "mti_on_cfar_hits": 2,
+      "mti_off_cfar_hits": 3,
+      "mti_on_peak_range_m": 29.9792458,
+      "mti_on_peak_velocity_mps": 5.4215939308449075,
+      "mti_off_peak_range_m": 119.9169832,
+      "mti_off_peak_velocity_mps": 0.0,
+      "mti_on_static_band_power_db": -62.218074681445486,
+      "mti_off_static_band_power_db": -15.725169623684081,
+      "static_suppression_db": 46.492905057761405,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000191"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 192,
+      "mti_on_cfar_hits": 2,
+      "mti_off_cfar_hits": 3,
+      "mti_on_peak_range_m": 29.9792458,
+      "mti_on_peak_velocity_mps": 5.4215939308449075,
+      "mti_off_peak_range_m": 119.9169832,
+      "mti_off_peak_velocity_mps": 0.0,
+      "mti_on_static_band_power_db": -63.054668272118604,
+      "mti_off_static_band_power_db": -15.71338281512492,
+      "static_suppression_db": 47.34128545699369,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000192"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 193,
+      "mti_on_cfar_hits": 2,
+      "mti_off_cfar_hits": 3,
+      "mti_on_peak_range_m": 29.9792458,
+      "mti_on_peak_velocity_mps": 5.4215939308449075,
+      "mti_off_peak_range_m": 119.9169832,
+      "mti_off_peak_velocity_mps": 0.0,
+      "mti_on_static_band_power_db": -63.84590844074648,
+      "mti_off_static_band_power_db": -15.732412912462282,
+      "static_suppression_db": 48.1134955282842,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000193"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 194,
+      "mti_on_cfar_hits": 2,
+      "mti_off_cfar_hits": 3,
+      "mti_on_peak_range_m": 29.9792458,
+      "mti_on_peak_velocity_mps": 5.4215939308449075,
+      "mti_off_peak_range_m": 119.9169832,
+      "mti_off_peak_velocity_mps": 0.0,
+      "mti_on_static_band_power_db": -63.33617489321641,
+      "mti_off_static_band_power_db": -15.72526424314468,
+      "static_suppression_db": 47.61091065007173,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000194"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 195,
+      "mti_on_cfar_hits": 2,
+      "mti_off_cfar_hits": 3,
+      "mti_on_peak_range_m": 29.9792458,
+      "mti_on_peak_velocity_mps": 5.4215939308449075,
+      "mti_off_peak_range_m": 119.9169832,
+      "mti_off_peak_velocity_mps": 0.0,
+      "mti_on_static_band_power_db": -62.8137132263144,
+      "mti_off_static_band_power_db": -15.711496588101362,
+      "static_suppression_db": 47.10221663821304,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000195"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 196,
+      "mti_on_cfar_hits": 2,
+      "mti_off_cfar_hits": 3,
+      "mti_on_peak_range_m": 29.9792458,
+      "mti_on_peak_velocity_mps": 5.4215939308449075,
+      "mti_off_peak_range_m": 119.9169832,
+      "mti_off_peak_velocity_mps": 0.0,
+      "mti_on_static_band_power_db": -64.6654684102003,
+      "mti_off_static_band_power_db": -15.734566656507427,
+      "static_suppression_db": 48.93090175369288,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000196"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 197,
+      "mti_on_cfar_hits": 2,
+      "mti_off_cfar_hits": 3,
+      "mti_on_peak_range_m": 29.9792458,
+      "mti_on_peak_velocity_mps": 5.4215939308449075,
+      "mti_off_peak_range_m": 119.9169832,
+      "mti_off_peak_velocity_mps": 0.0,
+      "mti_on_static_band_power_db": -60.84546778462824,
+      "mti_off_static_band_power_db": -15.717303470597216,
+      "static_suppression_db": 45.128164314031025,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000197"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 198,
+      "mti_on_cfar_hits": 2,
+      "mti_off_cfar_hits": 3,
+      "mti_on_peak_range_m": 29.9792458,
+      "mti_on_peak_velocity_mps": 5.4215939308449075,
+      "mti_off_peak_range_m": 119.9169832,
+      "mti_off_peak_velocity_mps": 0.0,
+      "mti_on_static_band_power_db": -63.0413073872078,
+      "mti_off_static_band_power_db": -15.706282231061069,
+      "static_suppression_db": 47.335025156146735,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000198"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 199,
+      "mti_on_cfar_hits": 2,
+      "mti_off_cfar_hits": 3,
+      "mti_on_peak_range_m": 29.9792458,
+      "mti_on_peak_velocity_mps": 5.4215939308449075,
+      "mti_off_peak_range_m": 119.9169832,
+      "mti_off_peak_velocity_mps": 0.0,
+      "mti_on_static_band_power_db": -62.10259478471079,
+      "mti_off_static_band_power_db": -15.718375412720057,
+      "static_suppression_db": 46.38421937199073,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000199"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 200,
+      "mti_on_cfar_hits": 2,
+      "mti_off_cfar_hits": 3,
+      "mti_on_peak_range_m": 29.9792458,
+      "mti_on_peak_velocity_mps": 5.4215939308449075,
+      "mti_off_peak_range_m": 119.9169832,
+      "mti_off_peak_velocity_mps": 0.0,
+      "mti_on_static_band_power_db": -62.31777576097307,
+      "mti_off_static_band_power_db": -15.711734958596082,
+      "static_suppression_db": 46.60604080237699,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000200"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 201,
+      "mti_on_cfar_hits": 2,
+      "mti_off_cfar_hits": 3,
+      "mti_on_peak_range_m": 29.9792458,
+      "mti_on_peak_velocity_mps": 5.4215939308449075,
+      "mti_off_peak_range_m": 119.9169832,
+      "mti_off_peak_velocity_mps": 0.0,
+      "mti_on_static_band_power_db": -61.858291332119244,
+      "mti_off_static_band_power_db": -15.721670152065109,
+      "static_suppression_db": 46.136621180054135,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000201"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 202,
+      "mti_on_cfar_hits": 2,
+      "mti_off_cfar_hits": 3,
+      "mti_on_peak_range_m": 29.9792458,
+      "mti_on_peak_velocity_mps": 5.4215939308449075,
+      "mti_off_peak_range_m": 119.9169832,
+      "mti_off_peak_velocity_mps": 0.0,
+      "mti_on_static_band_power_db": -61.93635534143908,
+      "mti_off_static_band_power_db": -15.717030698730433,
+      "static_suppression_db": 46.21932464270865,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000202"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 203,
+      "mti_on_cfar_hits": 2,
+      "mti_off_cfar_hits": 3,
+      "mti_on_peak_range_m": 29.9792458,
+      "mti_on_peak_velocity_mps": 5.4215939308449075,
+      "mti_off_peak_range_m": 119.9169832,
+      "mti_off_peak_velocity_mps": 0.0,
+      "mti_on_static_band_power_db": -62.92269577320822,
+      "mti_off_static_band_power_db": -15.712288595167854,
+      "static_suppression_db": 47.21040717804036,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000203"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 204,
+      "mti_on_cfar_hits": 2,
+      "mti_off_cfar_hits": 3,
+      "mti_on_peak_range_m": 29.9792458,
+      "mti_on_peak_velocity_mps": 5.4215939308449075,
+      "mti_off_peak_range_m": 119.9169832,
+      "mti_off_peak_velocity_mps": 0.0,
+      "mti_on_static_band_power_db": -61.66790131505226,
+      "mti_off_static_band_power_db": -15.727995189968835,
+      "static_suppression_db": 45.939906125083425,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000204"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 205,
+      "mti_on_cfar_hits": 2,
+      "mti_off_cfar_hits": 3,
+      "mti_on_peak_range_m": 29.9792458,
+      "mti_on_peak_velocity_mps": 5.4215939308449075,
+      "mti_off_peak_range_m": 119.9169832,
+      "mti_off_peak_velocity_mps": 0.0,
+      "mti_on_static_band_power_db": -61.58977137071204,
+      "mti_off_static_band_power_db": -15.709089809328272,
+      "static_suppression_db": 45.88068156138377,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000205"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 206,
+      "mti_on_cfar_hits": 2,
+      "mti_off_cfar_hits": 3,
+      "mti_on_peak_range_m": 29.9792458,
+      "mti_on_peak_velocity_mps": 5.4215939308449075,
+      "mti_off_peak_range_m": 119.9169832,
+      "mti_off_peak_velocity_mps": 0.0,
+      "mti_on_static_band_power_db": -63.2691277523664,
+      "mti_off_static_band_power_db": -15.70333479728108,
+      "static_suppression_db": 47.56579295508532,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000206"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 207,
+      "mti_on_cfar_hits": 2,
+      "mti_off_cfar_hits": 3,
+      "mti_on_peak_range_m": 29.9792458,
+      "mti_on_peak_velocity_mps": 5.4215939308449075,
+      "mti_off_peak_range_m": 119.9169832,
+      "mti_off_peak_velocity_mps": 0.0,
+      "mti_on_static_band_power_db": -65.44469953208939,
+      "mti_off_static_band_power_db": -15.720103389886509,
+      "static_suppression_db": 49.72459614220288,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000207"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 208,
+      "mti_on_cfar_hits": 2,
+      "mti_off_cfar_hits": 3,
+      "mti_on_peak_range_m": 29.9792458,
+      "mti_on_peak_velocity_mps": 5.4215939308449075,
+      "mti_off_peak_range_m": 119.9169832,
+      "mti_off_peak_velocity_mps": 0.0,
+      "mti_on_static_band_power_db": -63.0261739077214,
+      "mti_off_static_band_power_db": -15.716017911521343,
+      "static_suppression_db": 47.31015599620006,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000208"
+    }
+  ],
+  "frames": [
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 20,
+      "air_frame_seq": 438,
+      "generation": 2,
+      "slow_time_symbols": 100,
+      "channel_bins": 1024,
+      "rd_doppler_bins": 100,
+      "rd_range_bins": 1024,
+      "range_resolution_m": 2.997924580000017,
+      "minimum_range_m": 0.0,
+      "maximum_range_m": 500.0,
+      "range_reference_bin": 0,
+      "nominal_range_reference_bin": 0,
+      "range_reference_confidence": null,
+      "range_reference_m": 0.0,
+      "range_reference": "absolute_round_trip_delay",
+      "velocity_resolution_mps": 1.3553984827112266,
+      "minimum_velocity_mps": -40.0,
+      "maximum_velocity_mps": 40.0,
+      "peak_range_m": 29.9792458,
+      "peak_velocity_mps": 5.4215939308449075,
+      "peak_magnitude_db": -20.97783660888672,
+      "peak_to_median_db": 69.31700724819196,
+      "detector": "os-cfar",
+      "cfar_raw_hits": 3,
+      "cfar_reported_hits": 3,
+      "mti_on_static_band_power_db": -39.97686212473602,
+      "mti_off_static_band_power_db": -15.715057535589514,
+      "mti_static_suppression_db": 24.261804589146507,
+      "runtime_rd_available": true,
+      "runtime_offline_correlation": 0.9999999999999717,
+      "runtime_offline_nmse": 4.6811016497144274e-14,
+      "exact_replay_input": true,
+      "replay_source": "sensing_channel_post_mti",
+      "truth_evaluation": {
+        "truth_targets": 2,
+        "matched_truth_targets": 2,
+        "false_detections": 1,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 1
+      },
+      "truth_evaluation_mti_off": {
+        "truth_targets": 3,
+        "matched_truth_targets": 3,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          },
+          {
+            "range_error_m": -0.08301679999999578,
+            "velocity_error_mps": 0.0
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 0
+      },
+      "calibration_applied": false,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000020"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 41,
+      "air_frame_seq": 458,
+      "generation": 2,
+      "slow_time_symbols": 100,
+      "channel_bins": 1024,
+      "rd_doppler_bins": 100,
+      "rd_range_bins": 1024,
+      "range_resolution_m": 2.997924580000017,
+      "minimum_range_m": 0.0,
+      "maximum_range_m": 500.0,
+      "range_reference_bin": 0,
+      "nominal_range_reference_bin": 0,
+      "range_reference_confidence": null,
+      "range_reference_m": 0.0,
+      "range_reference": "absolute_round_trip_delay",
+      "velocity_resolution_mps": 1.3553984827112266,
+      "minimum_velocity_mps": -40.0,
+      "maximum_velocity_mps": 40.0,
+      "peak_range_m": 29.9792458,
+      "peak_velocity_mps": 5.4215939308449075,
+      "peak_magnitude_db": -20.93099594116211,
+      "peak_to_median_db": 69.2140769244375,
+      "detector": "os-cfar",
+      "cfar_raw_hits": 2,
+      "cfar_reported_hits": 2,
+      "mti_on_static_band_power_db": -35.114195082265724,
+      "mti_off_static_band_power_db": -15.714629597258106,
+      "mti_static_suppression_db": 19.399565485007617,
+      "runtime_rd_available": true,
+      "runtime_offline_correlation": 0.999999999999987,
+      "runtime_offline_nmse": 4.165191837825443e-14,
+      "exact_replay_input": true,
+      "replay_source": "sensing_channel_post_mti",
+      "truth_evaluation": {
+        "truth_targets": 2,
+        "matched_truth_targets": 2,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 1
+      },
+      "truth_evaluation_mti_off": {
+        "truth_targets": 3,
+        "matched_truth_targets": 3,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          },
+          {
+            "range_error_m": -0.08301679999999578,
+            "velocity_error_mps": 0.0
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 0
+      },
+      "calibration_applied": false,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000041"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 62,
+      "air_frame_seq": 478,
+      "generation": 2,
+      "slow_time_symbols": 100,
+      "channel_bins": 1024,
+      "rd_doppler_bins": 100,
+      "rd_range_bins": 1024,
+      "range_resolution_m": 2.997924580000017,
+      "minimum_range_m": 0.0,
+      "maximum_range_m": 500.0,
+      "range_reference_bin": 0,
+      "nominal_range_reference_bin": 0,
+      "range_reference_confidence": null,
+      "range_reference_m": 0.0,
+      "range_reference": "absolute_round_trip_delay",
+      "velocity_resolution_mps": 1.3553984827112266,
+      "minimum_velocity_mps": -40.0,
+      "maximum_velocity_mps": 40.0,
+      "peak_range_m": 29.9792458,
+      "peak_velocity_mps": 5.4215939308449075,
+      "peak_magnitude_db": -20.93219757080078,
+      "peak_to_median_db": 69.07800043231416,
+      "detector": "os-cfar",
+      "cfar_raw_hits": 2,
+      "cfar_reported_hits": 2,
+      "mti_on_static_band_power_db": -39.238912163333694,
+      "mti_off_static_band_power_db": -15.717276011591752,
+      "mti_static_suppression_db": 23.521636151741944,
+      "runtime_rd_available": true,
+      "runtime_offline_correlation": 0.999999999999965,
+      "runtime_offline_nmse": 3.891464193581808e-14,
+      "exact_replay_input": true,
+      "replay_source": "sensing_channel_post_mti",
+      "truth_evaluation": {
+        "truth_targets": 2,
+        "matched_truth_targets": 2,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 1
+      },
+      "truth_evaluation_mti_off": {
+        "truth_targets": 3,
+        "matched_truth_targets": 3,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          },
+          {
+            "range_error_m": -0.08301679999999578,
+            "velocity_error_mps": 0.0
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 0
+      },
+      "calibration_applied": false,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000062"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 83,
+      "air_frame_seq": 498,
+      "generation": 2,
+      "slow_time_symbols": 100,
+      "channel_bins": 1024,
+      "rd_doppler_bins": 100,
+      "rd_range_bins": 1024,
+      "range_resolution_m": 2.997924580000017,
+      "minimum_range_m": 0.0,
+      "maximum_range_m": 500.0,
+      "range_reference_bin": 0,
+      "nominal_range_reference_bin": 0,
+      "range_reference_confidence": null,
+      "range_reference_m": 0.0,
+      "range_reference": "absolute_round_trip_delay",
+      "velocity_resolution_mps": 1.3553984827112266,
+      "minimum_velocity_mps": -40.0,
+      "maximum_velocity_mps": 40.0,
+      "peak_range_m": 29.9792458,
+      "peak_velocity_mps": 5.4215939308449075,
+      "peak_magnitude_db": -20.928457260131836,
+      "peak_to_median_db": 69.09048968845117,
+      "detector": "os-cfar",
+      "cfar_raw_hits": 2,
+      "cfar_reported_hits": 2,
+      "mti_on_static_band_power_db": -47.11563730315194,
+      "mti_off_static_band_power_db": -15.71494655105624,
+      "mti_static_suppression_db": 31.400690752095702,
+      "runtime_rd_available": true,
+      "runtime_offline_correlation": 0.9999999999999988,
+      "runtime_offline_nmse": 4.365047687824864e-14,
+      "exact_replay_input": true,
+      "replay_source": "sensing_channel_post_mti",
+      "truth_evaluation": {
+        "truth_targets": 2,
+        "matched_truth_targets": 2,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 1
+      },
+      "truth_evaluation_mti_off": {
+        "truth_targets": 3,
+        "matched_truth_targets": 3,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          },
+          {
+            "range_error_m": -0.08301679999999578,
+            "velocity_error_mps": 0.0
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 0
+      },
+      "calibration_applied": false,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000083"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 104,
+      "air_frame_seq": 518,
+      "generation": 2,
+      "slow_time_symbols": 100,
+      "channel_bins": 1024,
+      "rd_doppler_bins": 100,
+      "rd_range_bins": 1024,
+      "range_resolution_m": 2.997924580000017,
+      "minimum_range_m": 0.0,
+      "maximum_range_m": 500.0,
+      "range_reference_bin": 0,
+      "nominal_range_reference_bin": 0,
+      "range_reference_confidence": null,
+      "range_reference_m": 0.0,
+      "range_reference": "absolute_round_trip_delay",
+      "velocity_resolution_mps": 1.3553984827112266,
+      "minimum_velocity_mps": -40.0,
+      "maximum_velocity_mps": 40.0,
+      "peak_range_m": 29.9792458,
+      "peak_velocity_mps": 5.4215939308449075,
+      "peak_magnitude_db": -20.94904327392578,
+      "peak_to_median_db": 68.92528834595778,
+      "detector": "os-cfar",
+      "cfar_raw_hits": 2,
+      "cfar_reported_hits": 2,
+      "mti_on_static_band_power_db": -52.59461249737213,
+      "mti_off_static_band_power_db": -15.728695818053522,
+      "mti_static_suppression_db": 36.86591667931861,
+      "runtime_rd_available": true,
+      "runtime_offline_correlation": 0.9999999999999406,
+      "runtime_offline_nmse": 4.511178611138392e-14,
+      "exact_replay_input": true,
+      "replay_source": "sensing_channel_post_mti",
+      "truth_evaluation": {
+        "truth_targets": 2,
+        "matched_truth_targets": 2,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 1
+      },
+      "truth_evaluation_mti_off": {
+        "truth_targets": 3,
+        "matched_truth_targets": 3,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          },
+          {
+            "range_error_m": -0.08301679999999578,
+            "velocity_error_mps": 0.0
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 0
+      },
+      "calibration_applied": false,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000104"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 125,
+      "air_frame_seq": 538,
+      "generation": 2,
+      "slow_time_symbols": 100,
+      "channel_bins": 1024,
+      "rd_doppler_bins": 100,
+      "rd_range_bins": 1024,
+      "range_resolution_m": 2.997924580000017,
+      "minimum_range_m": 0.0,
+      "maximum_range_m": 500.0,
+      "range_reference_bin": 0,
+      "nominal_range_reference_bin": 0,
+      "range_reference_confidence": null,
+      "range_reference_m": 0.0,
+      "range_reference": "absolute_round_trip_delay",
+      "velocity_resolution_mps": 1.3553984827112266,
+      "minimum_velocity_mps": -40.0,
+      "maximum_velocity_mps": 40.0,
+      "peak_range_m": 29.9792458,
+      "peak_velocity_mps": 5.4215939308449075,
+      "peak_magnitude_db": -20.923847198486328,
+      "peak_to_median_db": 69.01649712141365,
+      "detector": "os-cfar",
+      "cfar_raw_hits": 2,
+      "cfar_reported_hits": 2,
+      "mti_on_static_band_power_db": -54.118470666626166,
+      "mti_off_static_band_power_db": -15.711362491613915,
+      "mti_static_suppression_db": 38.407108175012254,
+      "runtime_rd_available": true,
+      "runtime_offline_correlation": 0.9999999999999469,
+      "runtime_offline_nmse": 4.1120629699009496e-14,
+      "exact_replay_input": true,
+      "replay_source": "sensing_channel_post_mti",
+      "truth_evaluation": {
+        "truth_targets": 2,
+        "matched_truth_targets": 2,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 1
+      },
+      "truth_evaluation_mti_off": {
+        "truth_targets": 3,
+        "matched_truth_targets": 3,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          },
+          {
+            "range_error_m": -0.08301679999999578,
+            "velocity_error_mps": 0.0
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 0
+      },
+      "calibration_applied": false,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000125"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 146,
+      "air_frame_seq": 558,
+      "generation": 2,
+      "slow_time_symbols": 100,
+      "channel_bins": 1024,
+      "rd_doppler_bins": 100,
+      "rd_range_bins": 1024,
+      "range_resolution_m": 2.997924580000017,
+      "minimum_range_m": 0.0,
+      "maximum_range_m": 500.0,
+      "range_reference_bin": 0,
+      "nominal_range_reference_bin": 0,
+      "range_reference_confidence": null,
+      "range_reference_m": 0.0,
+      "range_reference": "absolute_round_trip_delay",
+      "velocity_resolution_mps": 1.3553984827112266,
+      "minimum_velocity_mps": -40.0,
+      "maximum_velocity_mps": 40.0,
+      "peak_range_m": 29.9792458,
+      "peak_velocity_mps": 5.4215939308449075,
+      "peak_magnitude_db": -20.943269729614258,
+      "peak_to_median_db": 69.07612104287222,
+      "detector": "os-cfar",
+      "cfar_raw_hits": 2,
+      "cfar_reported_hits": 2,
+      "mti_on_static_band_power_db": -53.44984453503401,
+      "mti_off_static_band_power_db": -15.730750859083972,
+      "mti_static_suppression_db": 37.719093675950035,
+      "runtime_rd_available": true,
+      "runtime_offline_correlation": 0.9999999999999828,
+      "runtime_offline_nmse": 4.7495351546554936e-14,
+      "exact_replay_input": true,
+      "replay_source": "sensing_channel_post_mti",
+      "truth_evaluation": {
+        "truth_targets": 2,
+        "matched_truth_targets": 2,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 1
+      },
+      "truth_evaluation_mti_off": {
+        "truth_targets": 3,
+        "matched_truth_targets": 3,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          },
+          {
+            "range_error_m": -0.08301679999999578,
+            "velocity_error_mps": 0.0
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 0
+      },
+      "calibration_applied": false,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000146"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 167,
+      "air_frame_seq": 578,
+      "generation": 2,
+      "slow_time_symbols": 100,
+      "channel_bins": 1024,
+      "rd_doppler_bins": 100,
+      "rd_range_bins": 1024,
+      "range_resolution_m": 2.997924580000017,
+      "minimum_range_m": 0.0,
+      "maximum_range_m": 500.0,
+      "range_reference_bin": 0,
+      "nominal_range_reference_bin": 0,
+      "range_reference_confidence": null,
+      "range_reference_m": 0.0,
+      "range_reference": "absolute_round_trip_delay",
+      "velocity_resolution_mps": 1.3553984827112266,
+      "minimum_velocity_mps": -40.0,
+      "maximum_velocity_mps": 40.0,
+      "peak_range_m": 29.9792458,
+      "peak_velocity_mps": 5.4215939308449075,
+      "peak_magnitude_db": -20.940006256103516,
+      "peak_to_median_db": 69.18013736079988,
+      "detector": "os-cfar",
+      "cfar_raw_hits": 2,
+      "cfar_reported_hits": 2,
+      "mti_on_static_band_power_db": -51.61536808808222,
+      "mti_off_static_band_power_db": -15.721364788414059,
+      "mti_static_suppression_db": 35.894003299668164,
+      "runtime_rd_available": true,
+      "runtime_offline_correlation": 0.999999999999984,
+      "runtime_offline_nmse": 4.852996322242907e-14,
+      "exact_replay_input": true,
+      "replay_source": "sensing_channel_post_mti",
+      "truth_evaluation": {
+        "truth_targets": 2,
+        "matched_truth_targets": 2,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 1
+      },
+      "truth_evaluation_mti_off": {
+        "truth_targets": 3,
+        "matched_truth_targets": 3,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          },
+          {
+            "range_error_m": -0.08301679999999578,
+            "velocity_error_mps": 0.0
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 0
+      },
+      "calibration_applied": false,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000167"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 168,
+      "air_frame_seq": 598,
+      "generation": 2,
+      "slow_time_symbols": 100,
+      "channel_bins": 1024,
+      "rd_doppler_bins": 100,
+      "rd_range_bins": 1024,
+      "range_resolution_m": 2.997924580000017,
+      "minimum_range_m": 0.0,
+      "maximum_range_m": 500.0,
+      "range_reference_bin": 0,
+      "nominal_range_reference_bin": 0,
+      "range_reference_confidence": null,
+      "range_reference_m": 0.0,
+      "range_reference": "absolute_round_trip_delay",
+      "velocity_resolution_mps": 1.3553984827112266,
+      "minimum_velocity_mps": -40.0,
+      "maximum_velocity_mps": 40.0,
+      "peak_range_m": 29.9792458,
+      "peak_velocity_mps": 5.4215939308449075,
+      "peak_magnitude_db": -20.936660766601562,
+      "peak_to_median_db": 69.07607844143685,
+      "detector": "os-cfar",
+      "cfar_raw_hits": 2,
+      "cfar_reported_hits": 2,
+      "mti_on_static_band_power_db": -50.97186643532644,
+      "mti_off_static_band_power_db": -15.715461688021433,
+      "mti_static_suppression_db": 35.256404747305005,
+      "runtime_rd_available": true,
+      "runtime_offline_correlation": 1.0000000000000142,
+      "runtime_offline_nmse": 3.979642871693365e-14,
+      "exact_replay_input": true,
+      "replay_source": "sensing_channel_post_mti",
+      "truth_evaluation": {
+        "truth_targets": 2,
+        "matched_truth_targets": 2,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 1
+      },
+      "truth_evaluation_mti_off": {
+        "truth_targets": 3,
+        "matched_truth_targets": 3,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          },
+          {
+            "range_error_m": -0.08301679999999578,
+            "velocity_error_mps": 0.0
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 0
+      },
+      "calibration_applied": false,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000168"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 169,
+      "air_frame_seq": 618,
+      "generation": 2,
+      "slow_time_symbols": 100,
+      "channel_bins": 1024,
+      "rd_doppler_bins": 100,
+      "rd_range_bins": 1024,
+      "range_resolution_m": 2.997924580000017,
+      "minimum_range_m": 0.0,
+      "maximum_range_m": 500.0,
+      "range_reference_bin": 0,
+      "nominal_range_reference_bin": 0,
+      "range_reference_confidence": null,
+      "range_reference_m": 0.0,
+      "range_reference": "absolute_round_trip_delay",
+      "velocity_resolution_mps": 1.3553984827112266,
+      "minimum_velocity_mps": -40.0,
+      "maximum_velocity_mps": 40.0,
+      "peak_range_m": 29.9792458,
+      "peak_velocity_mps": 5.4215939308449075,
+      "peak_magnitude_db": -20.940845489501953,
+      "peak_to_median_db": 69.38351728300881,
+      "detector": "os-cfar",
+      "cfar_raw_hits": 2,
+      "cfar_reported_hits": 2,
+      "mti_on_static_band_power_db": -51.14082516332222,
+      "mti_off_static_band_power_db": -15.71868358468601,
+      "mti_static_suppression_db": 35.42214157863621,
+      "runtime_rd_available": true,
+      "runtime_offline_correlation": 0.9999999999999821,
+      "runtime_offline_nmse": 3.969170364715455e-14,
+      "exact_replay_input": true,
+      "replay_source": "sensing_channel_post_mti",
+      "truth_evaluation": {
+        "truth_targets": 2,
+        "matched_truth_targets": 2,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 1
+      },
+      "truth_evaluation_mti_off": {
+        "truth_targets": 3,
+        "matched_truth_targets": 3,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          },
+          {
+            "range_error_m": -0.08301679999999578,
+            "velocity_error_mps": 0.0
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 0
+      },
+      "calibration_applied": false,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000169"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 170,
+      "air_frame_seq": 638,
+      "generation": 2,
+      "slow_time_symbols": 100,
+      "channel_bins": 1024,
+      "rd_doppler_bins": 100,
+      "rd_range_bins": 1024,
+      "range_resolution_m": 2.997924580000017,
+      "minimum_range_m": 0.0,
+      "maximum_range_m": 500.0,
+      "range_reference_bin": 0,
+      "nominal_range_reference_bin": 0,
+      "range_reference_confidence": null,
+      "range_reference_m": 0.0,
+      "range_reference": "absolute_round_trip_delay",
+      "velocity_resolution_mps": 1.3553984827112266,
+      "minimum_velocity_mps": -40.0,
+      "maximum_velocity_mps": 40.0,
+      "peak_range_m": 29.9792458,
+      "peak_velocity_mps": 5.4215939308449075,
+      "peak_magnitude_db": -20.929157257080078,
+      "peak_to_median_db": 69.06663610647492,
+      "detector": "os-cfar",
+      "cfar_raw_hits": 2,
+      "cfar_reported_hits": 2,
+      "mti_on_static_band_power_db": -52.202693842125605,
+      "mti_off_static_band_power_db": -15.711069603122827,
+      "mti_static_suppression_db": 36.491624239002775,
+      "runtime_rd_available": true,
+      "runtime_offline_correlation": 0.9999999999999825,
+      "runtime_offline_nmse": 4.33037046819344e-14,
+      "exact_replay_input": true,
+      "replay_source": "sensing_channel_post_mti",
+      "truth_evaluation": {
+        "truth_targets": 2,
+        "matched_truth_targets": 2,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 1
+      },
+      "truth_evaluation_mti_off": {
+        "truth_targets": 3,
+        "matched_truth_targets": 3,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          },
+          {
+            "range_error_m": -0.08301679999999578,
+            "velocity_error_mps": 0.0
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 0
+      },
+      "calibration_applied": false,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000170"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 171,
+      "air_frame_seq": 658,
+      "generation": 2,
+      "slow_time_symbols": 100,
+      "channel_bins": 1024,
+      "rd_doppler_bins": 100,
+      "rd_range_bins": 1024,
+      "range_resolution_m": 2.997924580000017,
+      "minimum_range_m": 0.0,
+      "maximum_range_m": 500.0,
+      "range_reference_bin": 0,
+      "nominal_range_reference_bin": 0,
+      "range_reference_confidence": null,
+      "range_reference_m": 0.0,
+      "range_reference": "absolute_round_trip_delay",
+      "velocity_resolution_mps": 1.3553984827112266,
+      "minimum_velocity_mps": -40.0,
+      "maximum_velocity_mps": 40.0,
+      "peak_range_m": 29.9792458,
+      "peak_velocity_mps": 5.4215939308449075,
+      "peak_magnitude_db": -20.93170166015625,
+      "peak_to_median_db": 69.10891116897132,
+      "detector": "os-cfar",
+      "cfar_raw_hits": 2,
+      "cfar_reported_hits": 2,
+      "mti_on_static_band_power_db": -54.07733188960368,
+      "mti_off_static_band_power_db": -15.72140103223483,
+      "mti_static_suppression_db": 38.35593085736885,
+      "runtime_rd_available": true,
+      "runtime_offline_correlation": 0.9999999999999615,
+      "runtime_offline_nmse": 4.706413892775333e-14,
+      "exact_replay_input": true,
+      "replay_source": "sensing_channel_post_mti",
+      "truth_evaluation": {
+        "truth_targets": 2,
+        "matched_truth_targets": 2,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 1
+      },
+      "truth_evaluation_mti_off": {
+        "truth_targets": 3,
+        "matched_truth_targets": 3,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          },
+          {
+            "range_error_m": -0.08301679999999578,
+            "velocity_error_mps": 0.0
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 0
+      },
+      "calibration_applied": false,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000171"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 172,
+      "air_frame_seq": 678,
+      "generation": 2,
+      "slow_time_symbols": 100,
+      "channel_bins": 1024,
+      "rd_doppler_bins": 100,
+      "rd_range_bins": 1024,
+      "range_resolution_m": 2.997924580000017,
+      "minimum_range_m": 0.0,
+      "maximum_range_m": 500.0,
+      "range_reference_bin": 0,
+      "nominal_range_reference_bin": 0,
+      "range_reference_confidence": null,
+      "range_reference_m": 0.0,
+      "range_reference": "absolute_round_trip_delay",
+      "velocity_resolution_mps": 1.3553984827112266,
+      "minimum_velocity_mps": -40.0,
+      "maximum_velocity_mps": 40.0,
+      "peak_range_m": 29.9792458,
+      "peak_velocity_mps": 5.4215939308449075,
+      "peak_magnitude_db": -20.933277130126953,
+      "peak_to_median_db": 69.1219720813663,
+      "detector": "os-cfar",
+      "cfar_raw_hits": 2,
+      "cfar_reported_hits": 2,
+      "mti_on_static_band_power_db": -56.03099472655421,
+      "mti_off_static_band_power_db": -15.713772641064738,
+      "mti_static_suppression_db": 40.317222085489476,
+      "runtime_rd_available": true,
+      "runtime_offline_correlation": 0.999999999999979,
+      "runtime_offline_nmse": 4.4002586035940064e-14,
+      "exact_replay_input": true,
+      "replay_source": "sensing_channel_post_mti",
+      "truth_evaluation": {
+        "truth_targets": 2,
+        "matched_truth_targets": 2,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 1
+      },
+      "truth_evaluation_mti_off": {
+        "truth_targets": 3,
+        "matched_truth_targets": 3,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          },
+          {
+            "range_error_m": -0.08301679999999578,
+            "velocity_error_mps": 0.0
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 0
+      },
+      "calibration_applied": false,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000172"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 173,
+      "air_frame_seq": 698,
+      "generation": 2,
+      "slow_time_symbols": 100,
+      "channel_bins": 1024,
+      "rd_doppler_bins": 100,
+      "rd_range_bins": 1024,
+      "range_resolution_m": 2.997924580000017,
+      "minimum_range_m": 0.0,
+      "maximum_range_m": 500.0,
+      "range_reference_bin": 0,
+      "nominal_range_reference_bin": 0,
+      "range_reference_confidence": null,
+      "range_reference_m": 0.0,
+      "range_reference": "absolute_round_trip_delay",
+      "velocity_resolution_mps": 1.3553984827112266,
+      "minimum_velocity_mps": -40.0,
+      "maximum_velocity_mps": 40.0,
+      "peak_range_m": 29.9792458,
+      "peak_velocity_mps": 5.4215939308449075,
+      "peak_magnitude_db": -20.92943572998047,
+      "peak_to_median_db": 69.01451542670291,
+      "detector": "os-cfar",
+      "cfar_raw_hits": 2,
+      "cfar_reported_hits": 2,
+      "mti_on_static_band_power_db": -58.49773615656731,
+      "mti_off_static_band_power_db": -15.720805463799916,
+      "mti_static_suppression_db": 42.776930692767394,
+      "runtime_rd_available": true,
+      "runtime_offline_correlation": 0.999999999999987,
+      "runtime_offline_nmse": 4.2640919472944725e-14,
+      "exact_replay_input": true,
+      "replay_source": "sensing_channel_post_mti",
+      "truth_evaluation": {
+        "truth_targets": 2,
+        "matched_truth_targets": 2,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 1
+      },
+      "truth_evaluation_mti_off": {
+        "truth_targets": 3,
+        "matched_truth_targets": 3,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          },
+          {
+            "range_error_m": -0.08301679999999578,
+            "velocity_error_mps": 0.0
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 0
+      },
+      "calibration_applied": false,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000173"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 174,
+      "air_frame_seq": 718,
+      "generation": 2,
+      "slow_time_symbols": 100,
+      "channel_bins": 1024,
+      "rd_doppler_bins": 100,
+      "rd_range_bins": 1024,
+      "range_resolution_m": 2.997924580000017,
+      "minimum_range_m": 0.0,
+      "maximum_range_m": 500.0,
+      "range_reference_bin": 0,
+      "nominal_range_reference_bin": 0,
+      "range_reference_confidence": null,
+      "range_reference_m": 0.0,
+      "range_reference": "absolute_round_trip_delay",
+      "velocity_resolution_mps": 1.3553984827112266,
+      "minimum_velocity_mps": -40.0,
+      "maximum_velocity_mps": 40.0,
+      "peak_range_m": 29.9792458,
+      "peak_velocity_mps": 5.4215939308449075,
+      "peak_magnitude_db": -20.927711486816406,
+      "peak_to_median_db": 69.21149064459941,
+      "detector": "os-cfar",
+      "cfar_raw_hits": 2,
+      "cfar_reported_hits": 2,
+      "mti_on_static_band_power_db": -60.250576524526565,
+      "mti_off_static_band_power_db": -15.709978074436549,
+      "mti_static_suppression_db": 44.540598450090016,
+      "runtime_rd_available": true,
+      "runtime_offline_correlation": 0.9999999999999784,
+      "runtime_offline_nmse": 4.2750265846033186e-14,
+      "exact_replay_input": true,
+      "replay_source": "sensing_channel_post_mti",
+      "truth_evaluation": {
+        "truth_targets": 2,
+        "matched_truth_targets": 2,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 1
+      },
+      "truth_evaluation_mti_off": {
+        "truth_targets": 3,
+        "matched_truth_targets": 3,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          },
+          {
+            "range_error_m": -0.08301679999999578,
+            "velocity_error_mps": 0.0
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 0
+      },
+      "calibration_applied": false,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000174"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 175,
+      "air_frame_seq": 738,
+      "generation": 2,
+      "slow_time_symbols": 100,
+      "channel_bins": 1024,
+      "rd_doppler_bins": 100,
+      "rd_range_bins": 1024,
+      "range_resolution_m": 2.997924580000017,
+      "minimum_range_m": 0.0,
+      "maximum_range_m": 500.0,
+      "range_reference_bin": 0,
+      "nominal_range_reference_bin": 0,
+      "range_reference_confidence": null,
+      "range_reference_m": 0.0,
+      "range_reference": "absolute_round_trip_delay",
+      "velocity_resolution_mps": 1.3553984827112266,
+      "minimum_velocity_mps": -40.0,
+      "maximum_velocity_mps": 40.0,
+      "peak_range_m": 29.9792458,
+      "peak_velocity_mps": 5.4215939308449075,
+      "peak_magnitude_db": -20.966781616210938,
+      "peak_to_median_db": 69.18710962729578,
+      "detector": "os-cfar",
+      "cfar_raw_hits": 2,
+      "cfar_reported_hits": 2,
+      "mti_on_static_band_power_db": -62.387696118445604,
+      "mti_off_static_band_power_db": -15.748507140045103,
+      "mti_static_suppression_db": 46.6391889784005,
+      "runtime_rd_available": true,
+      "runtime_offline_correlation": 1.0000000000000016,
+      "runtime_offline_nmse": 4.4274634880853846e-14,
+      "exact_replay_input": true,
+      "replay_source": "sensing_channel_post_mti",
+      "truth_evaluation": {
+        "truth_targets": 2,
+        "matched_truth_targets": 2,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 1
+      },
+      "truth_evaluation_mti_off": {
+        "truth_targets": 3,
+        "matched_truth_targets": 3,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          },
+          {
+            "range_error_m": -0.08301679999999578,
+            "velocity_error_mps": 0.0
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 0
+      },
+      "calibration_applied": false,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000175"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 176,
+      "air_frame_seq": 758,
+      "generation": 2,
+      "slow_time_symbols": 100,
+      "channel_bins": 1024,
+      "rd_doppler_bins": 100,
+      "rd_range_bins": 1024,
+      "range_resolution_m": 2.997924580000017,
+      "minimum_range_m": 0.0,
+      "maximum_range_m": 500.0,
+      "range_reference_bin": 0,
+      "nominal_range_reference_bin": 0,
+      "range_reference_confidence": null,
+      "range_reference_m": 0.0,
+      "range_reference": "absolute_round_trip_delay",
+      "velocity_resolution_mps": 1.3553984827112266,
+      "minimum_velocity_mps": -40.0,
+      "maximum_velocity_mps": 40.0,
+      "peak_range_m": 29.9792458,
+      "peak_velocity_mps": 5.4215939308449075,
+      "peak_magnitude_db": -20.9421443939209,
+      "peak_to_median_db": 69.03043088951654,
+      "detector": "os-cfar",
+      "cfar_raw_hits": 2,
+      "cfar_reported_hits": 2,
+      "mti_on_static_band_power_db": -62.44744749919357,
+      "mti_off_static_band_power_db": -15.723238990477812,
+      "mti_static_suppression_db": 46.72420850871576,
+      "runtime_rd_available": true,
+      "runtime_offline_correlation": 0.9999999999999382,
+      "runtime_offline_nmse": 4.160062481617213e-14,
+      "exact_replay_input": true,
+      "replay_source": "sensing_channel_post_mti",
+      "truth_evaluation": {
+        "truth_targets": 2,
+        "matched_truth_targets": 2,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 1
+      },
+      "truth_evaluation_mti_off": {
+        "truth_targets": 3,
+        "matched_truth_targets": 3,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          },
+          {
+            "range_error_m": -0.08301679999999578,
+            "velocity_error_mps": 0.0
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 0
+      },
+      "calibration_applied": false,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000176"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 177,
+      "air_frame_seq": 778,
+      "generation": 2,
+      "slow_time_symbols": 100,
+      "channel_bins": 1024,
+      "rd_doppler_bins": 100,
+      "rd_range_bins": 1024,
+      "range_resolution_m": 2.997924580000017,
+      "minimum_range_m": 0.0,
+      "maximum_range_m": 500.0,
+      "range_reference_bin": 0,
+      "nominal_range_reference_bin": 0,
+      "range_reference_confidence": null,
+      "range_reference_m": 0.0,
+      "range_reference": "absolute_round_trip_delay",
+      "velocity_resolution_mps": 1.3553984827112266,
+      "minimum_velocity_mps": -40.0,
+      "maximum_velocity_mps": 40.0,
+      "peak_range_m": 29.9792458,
+      "peak_velocity_mps": 5.4215939308449075,
+      "peak_magnitude_db": -20.94179916381836,
+      "peak_to_median_db": 69.03585244688462,
+      "detector": "os-cfar",
+      "cfar_raw_hits": 2,
+      "cfar_reported_hits": 2,
+      "mti_on_static_band_power_db": -62.677089522649666,
+      "mti_off_static_band_power_db": -15.726380182778607,
+      "mti_static_suppression_db": 46.95070933987106,
+      "runtime_rd_available": true,
+      "runtime_offline_correlation": 0.9999999999999818,
+      "runtime_offline_nmse": 4.338091020024188e-14,
+      "exact_replay_input": true,
+      "replay_source": "sensing_channel_post_mti",
+      "truth_evaluation": {
+        "truth_targets": 2,
+        "matched_truth_targets": 2,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 1
+      },
+      "truth_evaluation_mti_off": {
+        "truth_targets": 3,
+        "matched_truth_targets": 3,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          },
+          {
+            "range_error_m": -0.08301679999999578,
+            "velocity_error_mps": 0.0
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 0
+      },
+      "calibration_applied": false,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000177"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 178,
+      "air_frame_seq": 798,
+      "generation": 2,
+      "slow_time_symbols": 100,
+      "channel_bins": 1024,
+      "rd_doppler_bins": 100,
+      "rd_range_bins": 1024,
+      "range_resolution_m": 2.997924580000017,
+      "minimum_range_m": 0.0,
+      "maximum_range_m": 500.0,
+      "range_reference_bin": 0,
+      "nominal_range_reference_bin": 0,
+      "range_reference_confidence": null,
+      "range_reference_m": 0.0,
+      "range_reference": "absolute_round_trip_delay",
+      "velocity_resolution_mps": 1.3553984827112266,
+      "minimum_velocity_mps": -40.0,
+      "maximum_velocity_mps": 40.0,
+      "peak_range_m": 29.9792458,
+      "peak_velocity_mps": 5.4215939308449075,
+      "peak_magnitude_db": -20.93104362487793,
+      "peak_to_median_db": 69.08184466190642,
+      "detector": "os-cfar",
+      "cfar_raw_hits": 2,
+      "cfar_reported_hits": 2,
+      "mti_on_static_band_power_db": -61.86239647040827,
+      "mti_off_static_band_power_db": -15.712036933431396,
+      "mti_static_suppression_db": 46.15035953697688,
+      "runtime_rd_available": true,
+      "runtime_offline_correlation": 0.9999999999999818,
+      "runtime_offline_nmse": 4.5451766658267035e-14,
+      "exact_replay_input": true,
+      "replay_source": "sensing_channel_post_mti",
+      "truth_evaluation": {
+        "truth_targets": 2,
+        "matched_truth_targets": 2,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 1
+      },
+      "truth_evaluation_mti_off": {
+        "truth_targets": 3,
+        "matched_truth_targets": 3,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          },
+          {
+            "range_error_m": -0.08301679999999578,
+            "velocity_error_mps": 0.0
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 0
+      },
+      "calibration_applied": false,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000178"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 179,
+      "air_frame_seq": 818,
+      "generation": 2,
+      "slow_time_symbols": 100,
+      "channel_bins": 1024,
+      "rd_doppler_bins": 100,
+      "rd_range_bins": 1024,
+      "range_resolution_m": 2.997924580000017,
+      "minimum_range_m": 0.0,
+      "maximum_range_m": 500.0,
+      "range_reference_bin": 0,
+      "nominal_range_reference_bin": 0,
+      "range_reference_confidence": null,
+      "range_reference_m": 0.0,
+      "range_reference": "absolute_round_trip_delay",
+      "velocity_resolution_mps": 1.3553984827112266,
+      "minimum_velocity_mps": -40.0,
+      "maximum_velocity_mps": 40.0,
+      "peak_range_m": 29.9792458,
+      "peak_velocity_mps": 5.4215939308449075,
+      "peak_magnitude_db": -20.941932678222656,
+      "peak_to_median_db": 69.0168695593988,
+      "detector": "os-cfar",
+      "cfar_raw_hits": 2,
+      "cfar_reported_hits": 2,
+      "mti_on_static_band_power_db": -62.74890359786237,
+      "mti_off_static_band_power_db": -15.72243894198053,
+      "mti_static_suppression_db": 47.026464655881846,
+      "runtime_rd_available": true,
+      "runtime_offline_correlation": 0.999999999999989,
+      "runtime_offline_nmse": 4.127141539315964e-14,
+      "exact_replay_input": true,
+      "replay_source": "sensing_channel_post_mti",
+      "truth_evaluation": {
+        "truth_targets": 2,
+        "matched_truth_targets": 2,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 1
+      },
+      "truth_evaluation_mti_off": {
+        "truth_targets": 3,
+        "matched_truth_targets": 3,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          },
+          {
+            "range_error_m": -0.08301679999999578,
+            "velocity_error_mps": 0.0
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 0
+      },
+      "calibration_applied": false,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000179"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 180,
+      "air_frame_seq": 838,
+      "generation": 2,
+      "slow_time_symbols": 100,
+      "channel_bins": 1024,
+      "rd_doppler_bins": 100,
+      "rd_range_bins": 1024,
+      "range_resolution_m": 2.997924580000017,
+      "minimum_range_m": 0.0,
+      "maximum_range_m": 500.0,
+      "range_reference_bin": 0,
+      "nominal_range_reference_bin": 0,
+      "range_reference_confidence": null,
+      "range_reference_m": 0.0,
+      "range_reference": "absolute_round_trip_delay",
+      "velocity_resolution_mps": 1.3553984827112266,
+      "minimum_velocity_mps": -40.0,
+      "maximum_velocity_mps": 40.0,
+      "peak_range_m": 29.9792458,
+      "peak_velocity_mps": 5.4215939308449075,
+      "peak_magnitude_db": -20.935813903808594,
+      "peak_to_median_db": 69.09092797431003,
+      "detector": "os-cfar",
+      "cfar_raw_hits": 2,
+      "cfar_reported_hits": 2,
+      "mti_on_static_band_power_db": -62.34051997103979,
+      "mti_off_static_band_power_db": -15.727960101033522,
+      "mti_static_suppression_db": 46.612559870006265,
+      "runtime_rd_available": true,
+      "runtime_offline_correlation": 0.9999999999999837,
+      "runtime_offline_nmse": 3.991508020178829e-14,
+      "exact_replay_input": true,
+      "replay_source": "sensing_channel_post_mti",
+      "truth_evaluation": {
+        "truth_targets": 2,
+        "matched_truth_targets": 2,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 1
+      },
+      "truth_evaluation_mti_off": {
+        "truth_targets": 3,
+        "matched_truth_targets": 3,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          },
+          {
+            "range_error_m": -0.08301679999999578,
+            "velocity_error_mps": 0.0
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 0
+      },
+      "calibration_applied": false,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000180"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 181,
+      "air_frame_seq": 858,
+      "generation": 2,
+      "slow_time_symbols": 100,
+      "channel_bins": 1024,
+      "rd_doppler_bins": 100,
+      "rd_range_bins": 1024,
+      "range_resolution_m": 2.997924580000017,
+      "minimum_range_m": 0.0,
+      "maximum_range_m": 500.0,
+      "range_reference_bin": 0,
+      "nominal_range_reference_bin": 0,
+      "range_reference_confidence": null,
+      "range_reference_m": 0.0,
+      "range_reference": "absolute_round_trip_delay",
+      "velocity_resolution_mps": 1.3553984827112266,
+      "minimum_velocity_mps": -40.0,
+      "maximum_velocity_mps": 40.0,
+      "peak_range_m": 29.9792458,
+      "peak_velocity_mps": 5.4215939308449075,
+      "peak_magnitude_db": -20.933399200439453,
+      "peak_to_median_db": 69.22676488405001,
+      "detector": "os-cfar",
+      "cfar_raw_hits": 2,
+      "cfar_reported_hits": 2,
+      "mti_on_static_band_power_db": -63.37345279027379,
+      "mti_off_static_band_power_db": -15.720732986400607,
+      "mti_static_suppression_db": 47.65271980387318,
+      "runtime_rd_available": true,
+      "runtime_offline_correlation": 0.9999999999999621,
+      "runtime_offline_nmse": 4.292280488553588e-14,
+      "exact_replay_input": true,
+      "replay_source": "sensing_channel_post_mti",
+      "truth_evaluation": {
+        "truth_targets": 2,
+        "matched_truth_targets": 2,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 1
+      },
+      "truth_evaluation_mti_off": {
+        "truth_targets": 3,
+        "matched_truth_targets": 3,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          },
+          {
+            "range_error_m": -0.08301679999999578,
+            "velocity_error_mps": 0.0
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 0
+      },
+      "calibration_applied": false,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000181"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 182,
+      "air_frame_seq": 878,
+      "generation": 2,
+      "slow_time_symbols": 100,
+      "channel_bins": 1024,
+      "rd_doppler_bins": 100,
+      "rd_range_bins": 1024,
+      "range_resolution_m": 2.997924580000017,
+      "minimum_range_m": 0.0,
+      "maximum_range_m": 500.0,
+      "range_reference_bin": 0,
+      "nominal_range_reference_bin": 0,
+      "range_reference_confidence": null,
+      "range_reference_m": 0.0,
+      "range_reference": "absolute_round_trip_delay",
+      "velocity_resolution_mps": 1.3553984827112266,
+      "minimum_velocity_mps": -40.0,
+      "maximum_velocity_mps": 40.0,
+      "peak_range_m": 29.9792458,
+      "peak_velocity_mps": 5.4215939308449075,
+      "peak_magnitude_db": -20.918167114257812,
+      "peak_to_median_db": 69.08697388728292,
+      "detector": "os-cfar",
+      "cfar_raw_hits": 2,
+      "cfar_reported_hits": 2,
+      "mti_on_static_band_power_db": -63.43202590469603,
+      "mti_off_static_band_power_db": -15.70690079616275,
+      "mti_static_suppression_db": 47.725125108533284,
+      "runtime_rd_available": true,
+      "runtime_offline_correlation": 0.9999999999999757,
+      "runtime_offline_nmse": 4.179693699797677e-14,
+      "exact_replay_input": true,
+      "replay_source": "sensing_channel_post_mti",
+      "truth_evaluation": {
+        "truth_targets": 2,
+        "matched_truth_targets": 2,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 1
+      },
+      "truth_evaluation_mti_off": {
+        "truth_targets": 3,
+        "matched_truth_targets": 3,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          },
+          {
+            "range_error_m": -0.08301679999999578,
+            "velocity_error_mps": 0.0
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 0
+      },
+      "calibration_applied": false,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000182"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 183,
+      "air_frame_seq": 898,
+      "generation": 2,
+      "slow_time_symbols": 100,
+      "channel_bins": 1024,
+      "rd_doppler_bins": 100,
+      "rd_range_bins": 1024,
+      "range_resolution_m": 2.997924580000017,
+      "minimum_range_m": 0.0,
+      "maximum_range_m": 500.0,
+      "range_reference_bin": 0,
+      "nominal_range_reference_bin": 0,
+      "range_reference_confidence": null,
+      "range_reference_m": 0.0,
+      "range_reference": "absolute_round_trip_delay",
+      "velocity_resolution_mps": 1.3553984827112266,
+      "minimum_velocity_mps": -40.0,
+      "maximum_velocity_mps": 40.0,
+      "peak_range_m": 29.9792458,
+      "peak_velocity_mps": 5.4215939308449075,
+      "peak_magnitude_db": -20.934694290161133,
+      "peak_to_median_db": 69.04512249340166,
+      "detector": "os-cfar",
+      "cfar_raw_hits": 2,
+      "cfar_reported_hits": 2,
+      "mti_on_static_band_power_db": -61.40471755289535,
+      "mti_off_static_band_power_db": -15.71472489206715,
+      "mti_static_suppression_db": 45.689992660828196,
+      "runtime_rd_available": true,
+      "runtime_offline_correlation": 0.9999999999999498,
+      "runtime_offline_nmse": 4.3809001717785233e-14,
+      "exact_replay_input": true,
+      "replay_source": "sensing_channel_post_mti",
+      "truth_evaluation": {
+        "truth_targets": 2,
+        "matched_truth_targets": 2,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 1
+      },
+      "truth_evaluation_mti_off": {
+        "truth_targets": 3,
+        "matched_truth_targets": 3,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          },
+          {
+            "range_error_m": -0.08301679999999578,
+            "velocity_error_mps": 0.0
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 0
+      },
+      "calibration_applied": false,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000183"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 184,
+      "air_frame_seq": 918,
+      "generation": 2,
+      "slow_time_symbols": 100,
+      "channel_bins": 1024,
+      "rd_doppler_bins": 100,
+      "rd_range_bins": 1024,
+      "range_resolution_m": 2.997924580000017,
+      "minimum_range_m": 0.0,
+      "maximum_range_m": 500.0,
+      "range_reference_bin": 0,
+      "nominal_range_reference_bin": 0,
+      "range_reference_confidence": null,
+      "range_reference_m": 0.0,
+      "range_reference": "absolute_round_trip_delay",
+      "velocity_resolution_mps": 1.3553984827112266,
+      "minimum_velocity_mps": -40.0,
+      "maximum_velocity_mps": 40.0,
+      "peak_range_m": 29.9792458,
+      "peak_velocity_mps": 5.4215939308449075,
+      "peak_magnitude_db": -20.930721282958984,
+      "peak_to_median_db": 69.18737645655685,
+      "detector": "os-cfar",
+      "cfar_raw_hits": 2,
+      "cfar_reported_hits": 2,
+      "mti_on_static_band_power_db": -61.91879092361586,
+      "mti_off_static_band_power_db": -15.716285189583523,
+      "mti_static_suppression_db": 46.202505734032336,
+      "runtime_rd_available": true,
+      "runtime_offline_correlation": 0.9999999999999781,
+      "runtime_offline_nmse": 4.347746320389914e-14,
+      "exact_replay_input": true,
+      "replay_source": "sensing_channel_post_mti",
+      "truth_evaluation": {
+        "truth_targets": 2,
+        "matched_truth_targets": 2,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 1
+      },
+      "truth_evaluation_mti_off": {
+        "truth_targets": 3,
+        "matched_truth_targets": 3,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          },
+          {
+            "range_error_m": -0.08301679999999578,
+            "velocity_error_mps": 0.0
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 0
+      },
+      "calibration_applied": false,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000184"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 185,
+      "air_frame_seq": 938,
+      "generation": 2,
+      "slow_time_symbols": 100,
+      "channel_bins": 1024,
+      "rd_doppler_bins": 100,
+      "rd_range_bins": 1024,
+      "range_resolution_m": 2.997924580000017,
+      "minimum_range_m": 0.0,
+      "maximum_range_m": 500.0,
+      "range_reference_bin": 0,
+      "nominal_range_reference_bin": 0,
+      "range_reference_confidence": null,
+      "range_reference_m": 0.0,
+      "range_reference": "absolute_round_trip_delay",
+      "velocity_resolution_mps": 1.3553984827112266,
+      "minimum_velocity_mps": -40.0,
+      "maximum_velocity_mps": 40.0,
+      "peak_range_m": 29.9792458,
+      "peak_velocity_mps": 5.4215939308449075,
+      "peak_magnitude_db": -20.92346954345703,
+      "peak_to_median_db": 69.06862957051813,
+      "detector": "os-cfar",
+      "cfar_raw_hits": 2,
+      "cfar_reported_hits": 2,
+      "mti_on_static_band_power_db": -61.98361215558556,
+      "mti_off_static_band_power_db": -15.701043463719213,
+      "mti_static_suppression_db": 46.282568691866345,
+      "runtime_rd_available": true,
+      "runtime_offline_correlation": 0.9999999999999633,
+      "runtime_offline_nmse": 4.011124812440123e-14,
+      "exact_replay_input": true,
+      "replay_source": "sensing_channel_post_mti",
+      "truth_evaluation": {
+        "truth_targets": 2,
+        "matched_truth_targets": 2,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 1
+      },
+      "truth_evaluation_mti_off": {
+        "truth_targets": 3,
+        "matched_truth_targets": 3,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          },
+          {
+            "range_error_m": -0.08301679999999578,
+            "velocity_error_mps": 0.0
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 0
+      },
+      "calibration_applied": false,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000185"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 186,
+      "air_frame_seq": 958,
+      "generation": 2,
+      "slow_time_symbols": 100,
+      "channel_bins": 1024,
+      "rd_doppler_bins": 100,
+      "rd_range_bins": 1024,
+      "range_resolution_m": 2.997924580000017,
+      "minimum_range_m": 0.0,
+      "maximum_range_m": 500.0,
+      "range_reference_bin": 0,
+      "nominal_range_reference_bin": 0,
+      "range_reference_confidence": null,
+      "range_reference_m": 0.0,
+      "range_reference": "absolute_round_trip_delay",
+      "velocity_resolution_mps": 1.3553984827112266,
+      "minimum_velocity_mps": -40.0,
+      "maximum_velocity_mps": 40.0,
+      "peak_range_m": 29.9792458,
+      "peak_velocity_mps": 5.4215939308449075,
+      "peak_magnitude_db": -20.946950912475586,
+      "peak_to_median_db": 68.99204698962093,
+      "detector": "os-cfar",
+      "cfar_raw_hits": 2,
+      "cfar_reported_hits": 2,
+      "mti_on_static_band_power_db": -62.96138265147749,
+      "mti_off_static_band_power_db": -15.727817933248659,
+      "mti_static_suppression_db": 47.233564718228834,
+      "runtime_rd_available": true,
+      "runtime_offline_correlation": 0.9999999999999917,
+      "runtime_offline_nmse": 4.314303579985765e-14,
+      "exact_replay_input": true,
+      "replay_source": "sensing_channel_post_mti",
+      "truth_evaluation": {
+        "truth_targets": 2,
+        "matched_truth_targets": 2,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 1
+      },
+      "truth_evaluation_mti_off": {
+        "truth_targets": 3,
+        "matched_truth_targets": 3,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          },
+          {
+            "range_error_m": -0.08301679999999578,
+            "velocity_error_mps": 0.0
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 0
+      },
+      "calibration_applied": false,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000186"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 187,
+      "air_frame_seq": 978,
+      "generation": 2,
+      "slow_time_symbols": 100,
+      "channel_bins": 1024,
+      "rd_doppler_bins": 100,
+      "rd_range_bins": 1024,
+      "range_resolution_m": 2.997924580000017,
+      "minimum_range_m": 0.0,
+      "maximum_range_m": 500.0,
+      "range_reference_bin": 0,
+      "nominal_range_reference_bin": 0,
+      "range_reference_confidence": null,
+      "range_reference_m": 0.0,
+      "range_reference": "absolute_round_trip_delay",
+      "velocity_resolution_mps": 1.3553984827112266,
+      "minimum_velocity_mps": -40.0,
+      "maximum_velocity_mps": 40.0,
+      "peak_range_m": 29.9792458,
+      "peak_velocity_mps": 5.4215939308449075,
+      "peak_magnitude_db": -20.950620651245117,
+      "peak_to_median_db": 69.01038746571737,
+      "detector": "os-cfar",
+      "cfar_raw_hits": 2,
+      "cfar_reported_hits": 2,
+      "mti_on_static_band_power_db": -62.59783989326535,
+      "mti_off_static_band_power_db": -15.728438968469591,
+      "mti_static_suppression_db": 46.86940092479576,
+      "runtime_rd_available": true,
+      "runtime_offline_correlation": 0.999999999999963,
+      "runtime_offline_nmse": 4.3602771791802e-14,
+      "exact_replay_input": true,
+      "replay_source": "sensing_channel_post_mti",
+      "truth_evaluation": {
+        "truth_targets": 2,
+        "matched_truth_targets": 2,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 1
+      },
+      "truth_evaluation_mti_off": {
+        "truth_targets": 3,
+        "matched_truth_targets": 3,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          },
+          {
+            "range_error_m": -0.08301679999999578,
+            "velocity_error_mps": 0.0
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 0
+      },
+      "calibration_applied": false,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000187"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 188,
+      "air_frame_seq": 998,
+      "generation": 2,
+      "slow_time_symbols": 100,
+      "channel_bins": 1024,
+      "rd_doppler_bins": 100,
+      "rd_range_bins": 1024,
+      "range_resolution_m": 2.997924580000017,
+      "minimum_range_m": 0.0,
+      "maximum_range_m": 500.0,
+      "range_reference_bin": 0,
+      "nominal_range_reference_bin": 0,
+      "range_reference_confidence": null,
+      "range_reference_m": 0.0,
+      "range_reference": "absolute_round_trip_delay",
+      "velocity_resolution_mps": 1.3553984827112266,
+      "minimum_velocity_mps": -40.0,
+      "maximum_velocity_mps": 40.0,
+      "peak_range_m": 29.9792458,
+      "peak_velocity_mps": 5.4215939308449075,
+      "peak_magnitude_db": -20.93021011352539,
+      "peak_to_median_db": 69.12771203191679,
+      "detector": "os-cfar",
+      "cfar_raw_hits": 2,
+      "cfar_reported_hits": 2,
+      "mti_on_static_band_power_db": -61.88938598286139,
+      "mti_off_static_band_power_db": -15.715765731953237,
+      "mti_static_suppression_db": 46.17362025090816,
+      "runtime_rd_available": true,
+      "runtime_offline_correlation": 0.9999999999999752,
+      "runtime_offline_nmse": 4.292095905761693e-14,
+      "exact_replay_input": true,
+      "replay_source": "sensing_channel_post_mti",
+      "truth_evaluation": {
+        "truth_targets": 2,
+        "matched_truth_targets": 2,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 1
+      },
+      "truth_evaluation_mti_off": {
+        "truth_targets": 3,
+        "matched_truth_targets": 3,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          },
+          {
+            "range_error_m": -0.08301679999999578,
+            "velocity_error_mps": 0.0
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 0
+      },
+      "calibration_applied": false,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000188"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 189,
+      "air_frame_seq": 1018,
+      "generation": 2,
+      "slow_time_symbols": 100,
+      "channel_bins": 1024,
+      "rd_doppler_bins": 100,
+      "rd_range_bins": 1024,
+      "range_resolution_m": 2.997924580000017,
+      "minimum_range_m": 0.0,
+      "maximum_range_m": 500.0,
+      "range_reference_bin": 0,
+      "nominal_range_reference_bin": 0,
+      "range_reference_confidence": null,
+      "range_reference_m": 0.0,
+      "range_reference": "absolute_round_trip_delay",
+      "velocity_resolution_mps": 1.3553984827112266,
+      "minimum_velocity_mps": -40.0,
+      "maximum_velocity_mps": 40.0,
+      "peak_range_m": 29.9792458,
+      "peak_velocity_mps": 5.4215939308449075,
+      "peak_magnitude_db": -20.95545196533203,
+      "peak_to_median_db": 69.39102401661731,
+      "detector": "os-cfar",
+      "cfar_raw_hits": 2,
+      "cfar_reported_hits": 2,
+      "mti_on_static_band_power_db": -62.34892678897274,
+      "mti_off_static_band_power_db": -15.732591870890642,
+      "mti_static_suppression_db": 46.616334918082096,
+      "runtime_rd_available": true,
+      "runtime_offline_correlation": 0.9999999999999812,
+      "runtime_offline_nmse": 4.0786300892376684e-14,
+      "exact_replay_input": true,
+      "replay_source": "sensing_channel_post_mti",
+      "truth_evaluation": {
+        "truth_targets": 2,
+        "matched_truth_targets": 2,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 1
+      },
+      "truth_evaluation_mti_off": {
+        "truth_targets": 3,
+        "matched_truth_targets": 3,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          },
+          {
+            "range_error_m": -0.08301679999999578,
+            "velocity_error_mps": 0.0
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 0
+      },
+      "calibration_applied": false,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000189"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 190,
+      "air_frame_seq": 1038,
+      "generation": 2,
+      "slow_time_symbols": 100,
+      "channel_bins": 1024,
+      "rd_doppler_bins": 100,
+      "rd_range_bins": 1024,
+      "range_resolution_m": 2.997924580000017,
+      "minimum_range_m": 0.0,
+      "maximum_range_m": 500.0,
+      "range_reference_bin": 0,
+      "nominal_range_reference_bin": 0,
+      "range_reference_confidence": null,
+      "range_reference_m": 0.0,
+      "range_reference": "absolute_round_trip_delay",
+      "velocity_resolution_mps": 1.3553984827112266,
+      "minimum_velocity_mps": -40.0,
+      "maximum_velocity_mps": 40.0,
+      "peak_range_m": 29.9792458,
+      "peak_velocity_mps": 5.4215939308449075,
+      "peak_magnitude_db": -20.946826934814453,
+      "peak_to_median_db": 69.0373418168945,
+      "detector": "os-cfar",
+      "cfar_raw_hits": 2,
+      "cfar_reported_hits": 2,
+      "mti_on_static_band_power_db": -63.386672450542854,
+      "mti_off_static_band_power_db": -15.733769667923243,
+      "mti_static_suppression_db": 47.65290278261961,
+      "runtime_rd_available": true,
+      "runtime_offline_correlation": 0.9999999999999816,
+      "runtime_offline_nmse": 4.0302519534909455e-14,
+      "exact_replay_input": true,
+      "replay_source": "sensing_channel_post_mti",
+      "truth_evaluation": {
+        "truth_targets": 2,
+        "matched_truth_targets": 2,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 1
+      },
+      "truth_evaluation_mti_off": {
+        "truth_targets": 3,
+        "matched_truth_targets": 3,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          },
+          {
+            "range_error_m": -0.08301679999999578,
+            "velocity_error_mps": 0.0
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 0
+      },
+      "calibration_applied": false,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000190"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 191,
+      "air_frame_seq": 1058,
+      "generation": 2,
+      "slow_time_symbols": 100,
+      "channel_bins": 1024,
+      "rd_doppler_bins": 100,
+      "rd_range_bins": 1024,
+      "range_resolution_m": 2.997924580000017,
+      "minimum_range_m": 0.0,
+      "maximum_range_m": 500.0,
+      "range_reference_bin": 0,
+      "nominal_range_reference_bin": 0,
+      "range_reference_confidence": null,
+      "range_reference_m": 0.0,
+      "range_reference": "absolute_round_trip_delay",
+      "velocity_resolution_mps": 1.3553984827112266,
+      "minimum_velocity_mps": -40.0,
+      "maximum_velocity_mps": 40.0,
+      "peak_range_m": 29.9792458,
+      "peak_velocity_mps": 5.4215939308449075,
+      "peak_magnitude_db": -20.94291877746582,
+      "peak_to_median_db": 68.98581633259161,
+      "detector": "os-cfar",
+      "cfar_raw_hits": 2,
+      "cfar_reported_hits": 2,
+      "mti_on_static_band_power_db": -62.218074681445486,
+      "mti_off_static_band_power_db": -15.725169623684081,
+      "mti_static_suppression_db": 46.492905057761405,
+      "runtime_rd_available": true,
+      "runtime_offline_correlation": 0.9999999999999833,
+      "runtime_offline_nmse": 4.007907334334159e-14,
+      "exact_replay_input": true,
+      "replay_source": "sensing_channel_post_mti",
+      "truth_evaluation": {
+        "truth_targets": 2,
+        "matched_truth_targets": 2,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 1
+      },
+      "truth_evaluation_mti_off": {
+        "truth_targets": 3,
+        "matched_truth_targets": 3,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          },
+          {
+            "range_error_m": -0.08301679999999578,
+            "velocity_error_mps": 0.0
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 0
+      },
+      "calibration_applied": false,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000191"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 192,
+      "air_frame_seq": 1078,
+      "generation": 2,
+      "slow_time_symbols": 100,
+      "channel_bins": 1024,
+      "rd_doppler_bins": 100,
+      "rd_range_bins": 1024,
+      "range_resolution_m": 2.997924580000017,
+      "minimum_range_m": 0.0,
+      "maximum_range_m": 500.0,
+      "range_reference_bin": 0,
+      "nominal_range_reference_bin": 0,
+      "range_reference_confidence": null,
+      "range_reference_m": 0.0,
+      "range_reference": "absolute_round_trip_delay",
+      "velocity_resolution_mps": 1.3553984827112266,
+      "minimum_velocity_mps": -40.0,
+      "maximum_velocity_mps": 40.0,
+      "peak_range_m": 29.9792458,
+      "peak_velocity_mps": 5.4215939308449075,
+      "peak_magnitude_db": -20.921268463134766,
+      "peak_to_median_db": 69.11796457940187,
+      "detector": "os-cfar",
+      "cfar_raw_hits": 2,
+      "cfar_reported_hits": 2,
+      "mti_on_static_band_power_db": -63.054668272118604,
+      "mti_off_static_band_power_db": -15.71338281512492,
+      "mti_static_suppression_db": 47.34128545699369,
+      "runtime_rd_available": true,
+      "runtime_offline_correlation": 0.9999999999999857,
+      "runtime_offline_nmse": 3.9759170618348435e-14,
+      "exact_replay_input": true,
+      "replay_source": "sensing_channel_post_mti",
+      "truth_evaluation": {
+        "truth_targets": 2,
+        "matched_truth_targets": 2,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 1
+      },
+      "truth_evaluation_mti_off": {
+        "truth_targets": 3,
+        "matched_truth_targets": 3,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          },
+          {
+            "range_error_m": -0.08301679999999578,
+            "velocity_error_mps": 0.0
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 0
+      },
+      "calibration_applied": false,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000192"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 193,
+      "air_frame_seq": 1098,
+      "generation": 2,
+      "slow_time_symbols": 100,
+      "channel_bins": 1024,
+      "rd_doppler_bins": 100,
+      "rd_range_bins": 1024,
+      "range_resolution_m": 2.997924580000017,
+      "minimum_range_m": 0.0,
+      "maximum_range_m": 500.0,
+      "range_reference_bin": 0,
+      "nominal_range_reference_bin": 0,
+      "range_reference_confidence": null,
+      "range_reference_m": 0.0,
+      "range_reference": "absolute_round_trip_delay",
+      "velocity_resolution_mps": 1.3553984827112266,
+      "minimum_velocity_mps": -40.0,
+      "maximum_velocity_mps": 40.0,
+      "peak_range_m": 29.9792458,
+      "peak_velocity_mps": 5.4215939308449075,
+      "peak_magnitude_db": -20.950353622436523,
+      "peak_to_median_db": 69.06797968713326,
+      "detector": "os-cfar",
+      "cfar_raw_hits": 2,
+      "cfar_reported_hits": 2,
+      "mti_on_static_band_power_db": -63.84590844074648,
+      "mti_off_static_band_power_db": -15.732412912462282,
+      "mti_static_suppression_db": 48.1134955282842,
+      "runtime_rd_available": true,
+      "runtime_offline_correlation": 0.9999999999999848,
+      "runtime_offline_nmse": 4.648385512612086e-14,
+      "exact_replay_input": true,
+      "replay_source": "sensing_channel_post_mti",
+      "truth_evaluation": {
+        "truth_targets": 2,
+        "matched_truth_targets": 2,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 1
+      },
+      "truth_evaluation_mti_off": {
+        "truth_targets": 3,
+        "matched_truth_targets": 3,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          },
+          {
+            "range_error_m": -0.08301679999999578,
+            "velocity_error_mps": 0.0
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 0
+      },
+      "calibration_applied": false,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000193"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 194,
+      "air_frame_seq": 1118,
+      "generation": 2,
+      "slow_time_symbols": 100,
+      "channel_bins": 1024,
+      "rd_doppler_bins": 100,
+      "rd_range_bins": 1024,
+      "range_resolution_m": 2.997924580000017,
+      "minimum_range_m": 0.0,
+      "maximum_range_m": 500.0,
+      "range_reference_bin": 0,
+      "nominal_range_reference_bin": 0,
+      "range_reference_confidence": null,
+      "range_reference_m": 0.0,
+      "range_reference": "absolute_round_trip_delay",
+      "velocity_resolution_mps": 1.3553984827112266,
+      "minimum_velocity_mps": -40.0,
+      "maximum_velocity_mps": 40.0,
+      "peak_range_m": 29.9792458,
+      "peak_velocity_mps": 5.4215939308449075,
+      "peak_magnitude_db": -20.946367263793945,
+      "peak_to_median_db": 68.96794654278249,
+      "detector": "os-cfar",
+      "cfar_raw_hits": 2,
+      "cfar_reported_hits": 2,
+      "mti_on_static_band_power_db": -63.33617489321641,
+      "mti_off_static_band_power_db": -15.72526424314468,
+      "mti_static_suppression_db": 47.61091065007173,
+      "runtime_rd_available": true,
+      "runtime_offline_correlation": 0.9999999999999888,
+      "runtime_offline_nmse": 4.11893083397176e-14,
+      "exact_replay_input": true,
+      "replay_source": "sensing_channel_post_mti",
+      "truth_evaluation": {
+        "truth_targets": 2,
+        "matched_truth_targets": 2,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 1
+      },
+      "truth_evaluation_mti_off": {
+        "truth_targets": 3,
+        "matched_truth_targets": 3,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          },
+          {
+            "range_error_m": -0.08301679999999578,
+            "velocity_error_mps": 0.0
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 0
+      },
+      "calibration_applied": false,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000194"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 195,
+      "air_frame_seq": 1138,
+      "generation": 2,
+      "slow_time_symbols": 100,
+      "channel_bins": 1024,
+      "rd_doppler_bins": 100,
+      "rd_range_bins": 1024,
+      "range_resolution_m": 2.997924580000017,
+      "minimum_range_m": 0.0,
+      "maximum_range_m": 500.0,
+      "range_reference_bin": 0,
+      "nominal_range_reference_bin": 0,
+      "range_reference_confidence": null,
+      "range_reference_m": 0.0,
+      "range_reference": "absolute_round_trip_delay",
+      "velocity_resolution_mps": 1.3553984827112266,
+      "minimum_velocity_mps": -40.0,
+      "maximum_velocity_mps": 40.0,
+      "peak_range_m": 29.9792458,
+      "peak_velocity_mps": 5.4215939308449075,
+      "peak_magnitude_db": -20.93017578125,
+      "peak_to_median_db": 68.91051278356633,
+      "detector": "os-cfar",
+      "cfar_raw_hits": 2,
+      "cfar_reported_hits": 2,
+      "mti_on_static_band_power_db": -62.8137132263144,
+      "mti_off_static_band_power_db": -15.711496588101362,
+      "mti_static_suppression_db": 47.10221663821304,
+      "runtime_rd_available": true,
+      "runtime_offline_correlation": 0.9999999999999653,
+      "runtime_offline_nmse": 3.922452398476413e-14,
+      "exact_replay_input": true,
+      "replay_source": "sensing_channel_post_mti",
+      "truth_evaluation": {
+        "truth_targets": 2,
+        "matched_truth_targets": 2,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 1
+      },
+      "truth_evaluation_mti_off": {
+        "truth_targets": 3,
+        "matched_truth_targets": 3,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          },
+          {
+            "range_error_m": -0.08301679999999578,
+            "velocity_error_mps": 0.0
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 0
+      },
+      "calibration_applied": false,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000195"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 196,
+      "air_frame_seq": 1158,
+      "generation": 2,
+      "slow_time_symbols": 100,
+      "channel_bins": 1024,
+      "rd_doppler_bins": 100,
+      "rd_range_bins": 1024,
+      "range_resolution_m": 2.997924580000017,
+      "minimum_range_m": 0.0,
+      "maximum_range_m": 500.0,
+      "range_reference_bin": 0,
+      "nominal_range_reference_bin": 0,
+      "range_reference_confidence": null,
+      "range_reference_m": 0.0,
+      "range_reference": "absolute_round_trip_delay",
+      "velocity_resolution_mps": 1.3553984827112266,
+      "minimum_velocity_mps": -40.0,
+      "maximum_velocity_mps": 40.0,
+      "peak_range_m": 29.9792458,
+      "peak_velocity_mps": 5.4215939308449075,
+      "peak_magnitude_db": -20.95501136779785,
+      "peak_to_median_db": 69.11790988367892,
+      "detector": "os-cfar",
+      "cfar_raw_hits": 2,
+      "cfar_reported_hits": 2,
+      "mti_on_static_band_power_db": -64.6654684102003,
+      "mti_off_static_band_power_db": -15.734566656507427,
+      "mti_static_suppression_db": 48.93090175369288,
+      "runtime_rd_available": true,
+      "runtime_offline_correlation": 1.00000000000001,
+      "runtime_offline_nmse": 4.503380118274402e-14,
+      "exact_replay_input": true,
+      "replay_source": "sensing_channel_post_mti",
+      "truth_evaluation": {
+        "truth_targets": 2,
+        "matched_truth_targets": 2,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 1
+      },
+      "truth_evaluation_mti_off": {
+        "truth_targets": 3,
+        "matched_truth_targets": 3,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          },
+          {
+            "range_error_m": -0.08301679999999578,
+            "velocity_error_mps": 0.0
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 0
+      },
+      "calibration_applied": false,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000196"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 197,
+      "air_frame_seq": 1178,
+      "generation": 2,
+      "slow_time_symbols": 100,
+      "channel_bins": 1024,
+      "rd_doppler_bins": 100,
+      "rd_range_bins": 1024,
+      "range_resolution_m": 2.997924580000017,
+      "minimum_range_m": 0.0,
+      "maximum_range_m": 500.0,
+      "range_reference_bin": 0,
+      "nominal_range_reference_bin": 0,
+      "range_reference_confidence": null,
+      "range_reference_m": 0.0,
+      "range_reference": "absolute_round_trip_delay",
+      "velocity_resolution_mps": 1.3553984827112266,
+      "minimum_velocity_mps": -40.0,
+      "maximum_velocity_mps": 40.0,
+      "peak_range_m": 29.9792458,
+      "peak_velocity_mps": 5.4215939308449075,
+      "peak_magnitude_db": -20.92815399169922,
+      "peak_to_median_db": 69.2500613923148,
+      "detector": "os-cfar",
+      "cfar_raw_hits": 2,
+      "cfar_reported_hits": 2,
+      "mti_on_static_band_power_db": -60.84546778462824,
+      "mti_off_static_band_power_db": -15.717303470597216,
+      "mti_static_suppression_db": 45.128164314031025,
+      "runtime_rd_available": true,
+      "runtime_offline_correlation": 0.9999999999999687,
+      "runtime_offline_nmse": 4.172637839710126e-14,
+      "exact_replay_input": true,
+      "replay_source": "sensing_channel_post_mti",
+      "truth_evaluation": {
+        "truth_targets": 2,
+        "matched_truth_targets": 2,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 1
+      },
+      "truth_evaluation_mti_off": {
+        "truth_targets": 3,
+        "matched_truth_targets": 3,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          },
+          {
+            "range_error_m": -0.08301679999999578,
+            "velocity_error_mps": 0.0
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 0
+      },
+      "calibration_applied": false,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000197"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 198,
+      "air_frame_seq": 1198,
+      "generation": 2,
+      "slow_time_symbols": 100,
+      "channel_bins": 1024,
+      "rd_doppler_bins": 100,
+      "rd_range_bins": 1024,
+      "range_resolution_m": 2.997924580000017,
+      "minimum_range_m": 0.0,
+      "maximum_range_m": 500.0,
+      "range_reference_bin": 0,
+      "nominal_range_reference_bin": 0,
+      "range_reference_confidence": null,
+      "range_reference_m": 0.0,
+      "range_reference": "absolute_round_trip_delay",
+      "velocity_resolution_mps": 1.3553984827112266,
+      "minimum_velocity_mps": -40.0,
+      "maximum_velocity_mps": 40.0,
+      "peak_range_m": 29.9792458,
+      "peak_velocity_mps": 5.4215939308449075,
+      "peak_magnitude_db": -20.911874771118164,
+      "peak_to_median_db": 69.04174350678458,
+      "detector": "os-cfar",
+      "cfar_raw_hits": 2,
+      "cfar_reported_hits": 2,
+      "mti_on_static_band_power_db": -63.0413073872078,
+      "mti_off_static_band_power_db": -15.706282231061069,
+      "mti_static_suppression_db": 47.335025156146735,
+      "runtime_rd_available": true,
+      "runtime_offline_correlation": 0.9999999999999791,
+      "runtime_offline_nmse": 3.899864697937171e-14,
+      "exact_replay_input": true,
+      "replay_source": "sensing_channel_post_mti",
+      "truth_evaluation": {
+        "truth_targets": 2,
+        "matched_truth_targets": 2,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 1
+      },
+      "truth_evaluation_mti_off": {
+        "truth_targets": 3,
+        "matched_truth_targets": 3,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          },
+          {
+            "range_error_m": -0.08301679999999578,
+            "velocity_error_mps": 0.0
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 0
+      },
+      "calibration_applied": false,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000198"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 199,
+      "air_frame_seq": 1218,
+      "generation": 2,
+      "slow_time_symbols": 100,
+      "channel_bins": 1024,
+      "rd_doppler_bins": 100,
+      "rd_range_bins": 1024,
+      "range_resolution_m": 2.997924580000017,
+      "minimum_range_m": 0.0,
+      "maximum_range_m": 500.0,
+      "range_reference_bin": 0,
+      "nominal_range_reference_bin": 0,
+      "range_reference_confidence": null,
+      "range_reference_m": 0.0,
+      "range_reference": "absolute_round_trip_delay",
+      "velocity_resolution_mps": 1.3553984827112266,
+      "minimum_velocity_mps": -40.0,
+      "maximum_velocity_mps": 40.0,
+      "peak_range_m": 29.9792458,
+      "peak_velocity_mps": 5.4215939308449075,
+      "peak_magnitude_db": -20.929706573486328,
+      "peak_to_median_db": 68.99100286908728,
+      "detector": "os-cfar",
+      "cfar_raw_hits": 2,
+      "cfar_reported_hits": 2,
+      "mti_on_static_band_power_db": -62.10259478471079,
+      "mti_off_static_band_power_db": -15.718375412720057,
+      "mti_static_suppression_db": 46.38421937199073,
+      "runtime_rd_available": true,
+      "runtime_offline_correlation": 0.9999999999999588,
+      "runtime_offline_nmse": 4.2637236507673904e-14,
+      "exact_replay_input": true,
+      "replay_source": "sensing_channel_post_mti",
+      "truth_evaluation": {
+        "truth_targets": 2,
+        "matched_truth_targets": 2,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 1
+      },
+      "truth_evaluation_mti_off": {
+        "truth_targets": 3,
+        "matched_truth_targets": 3,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          },
+          {
+            "range_error_m": -0.08301679999999578,
+            "velocity_error_mps": 0.0
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 0
+      },
+      "calibration_applied": false,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000199"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 200,
+      "air_frame_seq": 1238,
+      "generation": 2,
+      "slow_time_symbols": 100,
+      "channel_bins": 1024,
+      "rd_doppler_bins": 100,
+      "rd_range_bins": 1024,
+      "range_resolution_m": 2.997924580000017,
+      "minimum_range_m": 0.0,
+      "maximum_range_m": 500.0,
+      "range_reference_bin": 0,
+      "nominal_range_reference_bin": 0,
+      "range_reference_confidence": null,
+      "range_reference_m": 0.0,
+      "range_reference": "absolute_round_trip_delay",
+      "velocity_resolution_mps": 1.3553984827112266,
+      "minimum_velocity_mps": -40.0,
+      "maximum_velocity_mps": 40.0,
+      "peak_range_m": 29.9792458,
+      "peak_velocity_mps": 5.4215939308449075,
+      "peak_magnitude_db": -20.923585891723633,
+      "peak_to_median_db": 69.164619413416,
+      "detector": "os-cfar",
+      "cfar_raw_hits": 2,
+      "cfar_reported_hits": 2,
+      "mti_on_static_band_power_db": -62.31777576097307,
+      "mti_off_static_band_power_db": -15.711734958596082,
+      "mti_static_suppression_db": 46.60604080237699,
+      "runtime_rd_available": true,
+      "runtime_offline_correlation": 0.9999999999999808,
+      "runtime_offline_nmse": 3.6467557289277774e-14,
+      "exact_replay_input": true,
+      "replay_source": "sensing_channel_post_mti",
+      "truth_evaluation": {
+        "truth_targets": 2,
+        "matched_truth_targets": 2,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 1
+      },
+      "truth_evaluation_mti_off": {
+        "truth_targets": 3,
+        "matched_truth_targets": 3,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          },
+          {
+            "range_error_m": -0.08301679999999578,
+            "velocity_error_mps": 0.0
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 0
+      },
+      "calibration_applied": false,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000200"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 201,
+      "air_frame_seq": 1258,
+      "generation": 2,
+      "slow_time_symbols": 100,
+      "channel_bins": 1024,
+      "rd_doppler_bins": 100,
+      "rd_range_bins": 1024,
+      "range_resolution_m": 2.997924580000017,
+      "minimum_range_m": 0.0,
+      "maximum_range_m": 500.0,
+      "range_reference_bin": 0,
+      "nominal_range_reference_bin": 0,
+      "range_reference_confidence": null,
+      "range_reference_m": 0.0,
+      "range_reference": "absolute_round_trip_delay",
+      "velocity_resolution_mps": 1.3553984827112266,
+      "minimum_velocity_mps": -40.0,
+      "maximum_velocity_mps": 40.0,
+      "peak_range_m": 29.9792458,
+      "peak_velocity_mps": 5.4215939308449075,
+      "peak_magnitude_db": -20.93694305419922,
+      "peak_to_median_db": 69.00190333507177,
+      "detector": "os-cfar",
+      "cfar_raw_hits": 2,
+      "cfar_reported_hits": 2,
+      "mti_on_static_band_power_db": -61.858291332119244,
+      "mti_off_static_band_power_db": -15.721670152065109,
+      "mti_static_suppression_db": 46.136621180054135,
+      "runtime_rd_available": true,
+      "runtime_offline_correlation": 0.9999999999999802,
+      "runtime_offline_nmse": 4.3270248905653555e-14,
+      "exact_replay_input": true,
+      "replay_source": "sensing_channel_post_mti",
+      "truth_evaluation": {
+        "truth_targets": 2,
+        "matched_truth_targets": 2,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 1
+      },
+      "truth_evaluation_mti_off": {
+        "truth_targets": 3,
+        "matched_truth_targets": 3,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          },
+          {
+            "range_error_m": -0.08301679999999578,
+            "velocity_error_mps": 0.0
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 0
+      },
+      "calibration_applied": false,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000201"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 202,
+      "air_frame_seq": 1278,
+      "generation": 2,
+      "slow_time_symbols": 100,
+      "channel_bins": 1024,
+      "rd_doppler_bins": 100,
+      "rd_range_bins": 1024,
+      "range_resolution_m": 2.997924580000017,
+      "minimum_range_m": 0.0,
+      "maximum_range_m": 500.0,
+      "range_reference_bin": 0,
+      "nominal_range_reference_bin": 0,
+      "range_reference_confidence": null,
+      "range_reference_m": 0.0,
+      "range_reference": "absolute_round_trip_delay",
+      "velocity_resolution_mps": 1.3553984827112266,
+      "minimum_velocity_mps": -40.0,
+      "maximum_velocity_mps": 40.0,
+      "peak_range_m": 29.9792458,
+      "peak_velocity_mps": 5.4215939308449075,
+      "peak_magnitude_db": -20.926666259765625,
+      "peak_to_median_db": 68.94087334248357,
+      "detector": "os-cfar",
+      "cfar_raw_hits": 2,
+      "cfar_reported_hits": 2,
+      "mti_on_static_band_power_db": -61.93635534143908,
+      "mti_off_static_band_power_db": -15.717030698730433,
+      "mti_static_suppression_db": 46.21932464270865,
+      "runtime_rd_available": true,
+      "runtime_offline_correlation": 0.9999999999999967,
+      "runtime_offline_nmse": 4.430628680867359e-14,
+      "exact_replay_input": true,
+      "replay_source": "sensing_channel_post_mti",
+      "truth_evaluation": {
+        "truth_targets": 2,
+        "matched_truth_targets": 2,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 1
+      },
+      "truth_evaluation_mti_off": {
+        "truth_targets": 3,
+        "matched_truth_targets": 3,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          },
+          {
+            "range_error_m": -0.08301679999999578,
+            "velocity_error_mps": 0.0
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 0
+      },
+      "calibration_applied": false,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000202"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 203,
+      "air_frame_seq": 1298,
+      "generation": 2,
+      "slow_time_symbols": 100,
+      "channel_bins": 1024,
+      "rd_doppler_bins": 100,
+      "rd_range_bins": 1024,
+      "range_resolution_m": 2.997924580000017,
+      "minimum_range_m": 0.0,
+      "maximum_range_m": 500.0,
+      "range_reference_bin": 0,
+      "nominal_range_reference_bin": 0,
+      "range_reference_confidence": null,
+      "range_reference_m": 0.0,
+      "range_reference": "absolute_round_trip_delay",
+      "velocity_resolution_mps": 1.3553984827112266,
+      "minimum_velocity_mps": -40.0,
+      "maximum_velocity_mps": 40.0,
+      "peak_range_m": 29.9792458,
+      "peak_velocity_mps": 5.4215939308449075,
+      "peak_magnitude_db": -20.93151092529297,
+      "peak_to_median_db": 68.91754604808973,
+      "detector": "os-cfar",
+      "cfar_raw_hits": 2,
+      "cfar_reported_hits": 2,
+      "mti_on_static_band_power_db": -62.92269577320822,
+      "mti_off_static_band_power_db": -15.712288595167854,
+      "mti_static_suppression_db": 47.21040717804036,
+      "runtime_rd_available": true,
+      "runtime_offline_correlation": 0.9999999999999643,
+      "runtime_offline_nmse": 4.0489331520373504e-14,
+      "exact_replay_input": true,
+      "replay_source": "sensing_channel_post_mti",
+      "truth_evaluation": {
+        "truth_targets": 2,
+        "matched_truth_targets": 2,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 1
+      },
+      "truth_evaluation_mti_off": {
+        "truth_targets": 3,
+        "matched_truth_targets": 3,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          },
+          {
+            "range_error_m": -0.08301679999999578,
+            "velocity_error_mps": 0.0
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 0
+      },
+      "calibration_applied": false,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000203"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 204,
+      "air_frame_seq": 1318,
+      "generation": 2,
+      "slow_time_symbols": 100,
+      "channel_bins": 1024,
+      "rd_doppler_bins": 100,
+      "rd_range_bins": 1024,
+      "range_resolution_m": 2.997924580000017,
+      "minimum_range_m": 0.0,
+      "maximum_range_m": 500.0,
+      "range_reference_bin": 0,
+      "nominal_range_reference_bin": 0,
+      "range_reference_confidence": null,
+      "range_reference_m": 0.0,
+      "range_reference": "absolute_round_trip_delay",
+      "velocity_resolution_mps": 1.3553984827112266,
+      "minimum_velocity_mps": -40.0,
+      "maximum_velocity_mps": 40.0,
+      "peak_range_m": 29.9792458,
+      "peak_velocity_mps": 5.4215939308449075,
+      "peak_magnitude_db": -20.948184967041016,
+      "peak_to_median_db": 69.14937124804203,
+      "detector": "os-cfar",
+      "cfar_raw_hits": 2,
+      "cfar_reported_hits": 2,
+      "mti_on_static_band_power_db": -61.66790131505226,
+      "mti_off_static_band_power_db": -15.727995189968835,
+      "mti_static_suppression_db": 45.939906125083425,
+      "runtime_rd_available": true,
+      "runtime_offline_correlation": 0.9999999999999377,
+      "runtime_offline_nmse": 4.400954808844311e-14,
+      "exact_replay_input": true,
+      "replay_source": "sensing_channel_post_mti",
+      "truth_evaluation": {
+        "truth_targets": 2,
+        "matched_truth_targets": 2,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 1
+      },
+      "truth_evaluation_mti_off": {
+        "truth_targets": 3,
+        "matched_truth_targets": 3,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          },
+          {
+            "range_error_m": -0.08301679999999578,
+            "velocity_error_mps": 0.0
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 0
+      },
+      "calibration_applied": false,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000204"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 205,
+      "air_frame_seq": 1338,
+      "generation": 2,
+      "slow_time_symbols": 100,
+      "channel_bins": 1024,
+      "rd_doppler_bins": 100,
+      "rd_range_bins": 1024,
+      "range_resolution_m": 2.997924580000017,
+      "minimum_range_m": 0.0,
+      "maximum_range_m": 500.0,
+      "range_reference_bin": 0,
+      "nominal_range_reference_bin": 0,
+      "range_reference_confidence": null,
+      "range_reference_m": 0.0,
+      "range_reference": "absolute_round_trip_delay",
+      "velocity_resolution_mps": 1.3553984827112266,
+      "minimum_velocity_mps": -40.0,
+      "maximum_velocity_mps": 40.0,
+      "peak_range_m": 29.9792458,
+      "peak_velocity_mps": 5.4215939308449075,
+      "peak_magnitude_db": -20.923828125,
+      "peak_to_median_db": 69.10476148436787,
+      "detector": "os-cfar",
+      "cfar_raw_hits": 2,
+      "cfar_reported_hits": 2,
+      "mti_on_static_band_power_db": -61.58977137071204,
+      "mti_off_static_band_power_db": -15.709089809328272,
+      "mti_static_suppression_db": 45.88068156138377,
+      "runtime_rd_available": true,
+      "runtime_offline_correlation": 1.0000000000000029,
+      "runtime_offline_nmse": 3.6466738227715235e-14,
+      "exact_replay_input": true,
+      "replay_source": "sensing_channel_post_mti",
+      "truth_evaluation": {
+        "truth_targets": 2,
+        "matched_truth_targets": 2,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 1
+      },
+      "truth_evaluation_mti_off": {
+        "truth_targets": 3,
+        "matched_truth_targets": 3,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          },
+          {
+            "range_error_m": -0.08301679999999578,
+            "velocity_error_mps": 0.0
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 0
+      },
+      "calibration_applied": false,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000205"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 206,
+      "air_frame_seq": 1358,
+      "generation": 2,
+      "slow_time_symbols": 100,
+      "channel_bins": 1024,
+      "rd_doppler_bins": 100,
+      "rd_range_bins": 1024,
+      "range_resolution_m": 2.997924580000017,
+      "minimum_range_m": 0.0,
+      "maximum_range_m": 500.0,
+      "range_reference_bin": 0,
+      "nominal_range_reference_bin": 0,
+      "range_reference_confidence": null,
+      "range_reference_m": 0.0,
+      "range_reference": "absolute_round_trip_delay",
+      "velocity_resolution_mps": 1.3553984827112266,
+      "minimum_velocity_mps": -40.0,
+      "maximum_velocity_mps": 40.0,
+      "peak_range_m": 29.9792458,
+      "peak_velocity_mps": 5.4215939308449075,
+      "peak_magnitude_db": -20.916824340820312,
+      "peak_to_median_db": 68.98816721114373,
+      "detector": "os-cfar",
+      "cfar_raw_hits": 2,
+      "cfar_reported_hits": 2,
+      "mti_on_static_band_power_db": -63.2691277523664,
+      "mti_off_static_band_power_db": -15.70333479728108,
+      "mti_static_suppression_db": 47.56579295508532,
+      "runtime_rd_available": true,
+      "runtime_offline_correlation": 1.0000000000000018,
+      "runtime_offline_nmse": 3.8348304608911886e-14,
+      "exact_replay_input": true,
+      "replay_source": "sensing_channel_post_mti",
+      "truth_evaluation": {
+        "truth_targets": 2,
+        "matched_truth_targets": 2,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 1
+      },
+      "truth_evaluation_mti_off": {
+        "truth_targets": 3,
+        "matched_truth_targets": 3,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          },
+          {
+            "range_error_m": -0.08301679999999578,
+            "velocity_error_mps": 0.0
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 0
+      },
+      "calibration_applied": false,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000206"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 207,
+      "air_frame_seq": 1378,
+      "generation": 2,
+      "slow_time_symbols": 100,
+      "channel_bins": 1024,
+      "rd_doppler_bins": 100,
+      "rd_range_bins": 1024,
+      "range_resolution_m": 2.997924580000017,
+      "minimum_range_m": 0.0,
+      "maximum_range_m": 500.0,
+      "range_reference_bin": 0,
+      "nominal_range_reference_bin": 0,
+      "range_reference_confidence": null,
+      "range_reference_m": 0.0,
+      "range_reference": "absolute_round_trip_delay",
+      "velocity_resolution_mps": 1.3553984827112266,
+      "minimum_velocity_mps": -40.0,
+      "maximum_velocity_mps": 40.0,
+      "peak_range_m": 29.9792458,
+      "peak_velocity_mps": 5.4215939308449075,
+      "peak_magnitude_db": -20.938270568847656,
+      "peak_to_median_db": 69.05973104306155,
+      "detector": "os-cfar",
+      "cfar_raw_hits": 2,
+      "cfar_reported_hits": 2,
+      "mti_on_static_band_power_db": -65.44469953208939,
+      "mti_off_static_band_power_db": -15.720103389886509,
+      "mti_static_suppression_db": 49.72459614220288,
+      "runtime_rd_available": true,
+      "runtime_offline_correlation": 0.9999999999999972,
+      "runtime_offline_nmse": 4.0201506851238436e-14,
+      "exact_replay_input": true,
+      "replay_source": "sensing_channel_post_mti",
+      "truth_evaluation": {
+        "truth_targets": 2,
+        "matched_truth_targets": 2,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 1
+      },
+      "truth_evaluation_mti_off": {
+        "truth_targets": 3,
+        "matched_truth_targets": 3,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          },
+          {
+            "range_error_m": -0.08301679999999578,
+            "velocity_error_mps": 0.0
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 0
+      },
+      "calibration_applied": false,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000207"
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 208,
+      "air_frame_seq": 1398,
+      "generation": 2,
+      "slow_time_symbols": 100,
+      "channel_bins": 1024,
+      "rd_doppler_bins": 100,
+      "rd_range_bins": 1024,
+      "range_resolution_m": 2.997924580000017,
+      "minimum_range_m": 0.0,
+      "maximum_range_m": 500.0,
+      "range_reference_bin": 0,
+      "nominal_range_reference_bin": 0,
+      "range_reference_confidence": null,
+      "range_reference_m": 0.0,
+      "range_reference": "absolute_round_trip_delay",
+      "velocity_resolution_mps": 1.3553984827112266,
+      "minimum_velocity_mps": -40.0,
+      "maximum_velocity_mps": 40.0,
+      "peak_range_m": 29.9792458,
+      "peak_velocity_mps": 5.4215939308449075,
+      "peak_magnitude_db": -20.92611312866211,
+      "peak_to_median_db": 69.0846260539879,
+      "detector": "os-cfar",
+      "cfar_raw_hits": 2,
+      "cfar_reported_hits": 2,
+      "mti_on_static_band_power_db": -63.0261739077214,
+      "mti_off_static_band_power_db": -15.716017911521343,
+      "mti_static_suppression_db": 47.31015599620006,
+      "runtime_rd_available": true,
+      "runtime_offline_correlation": 0.9999999999999792,
+      "runtime_offline_nmse": 4.465222511913941e-14,
+      "exact_replay_input": true,
+      "replay_source": "sensing_channel_post_mti",
+      "truth_evaluation": {
+        "truth_targets": 2,
+        "matched_truth_targets": 2,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 1
+      },
+      "truth_evaluation_mti_off": {
+        "truth_targets": 3,
+        "matched_truth_targets": 3,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          },
+          {
+            "range_error_m": -0.08301679999999578,
+            "velocity_error_mps": 0.0
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 0
+      },
+      "calibration_applied": false,
+      "frame": "/tmp/openisac-pc-isac-sensing-fix3-matrix-20260813/flat_awgn_snr25/sensing/flat_awgn_snr25_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000208"
+    }
+  ],
+  "tracks": [
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "range_m": 29.97924579999997,
+      "velocity_mps": 5.421593930844914,
+      "peak_magnitude_db": -20.911874771118164,
+      "observations": 49,
+      "frames_observed": 49
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "range_m": 74.94811449999999,
+      "velocity_mps": -2.710796965422457,
+      "peak_magnitude_db": -26.487586975097656,
+      "observations": 49,
+      "frames_observed": 49
+    },
+    {
+      "dataset_id": "flat_awgn_snr25_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "range_m": 119.9169832,
+      "velocity_mps": 2.7107969654224537,
+      "peak_magnitude_db": -38.353843688964844,
+      "observations": 1,
+      "frames_observed": 1
+    }
+  ],
+  "plots": [],
+  "videos": []
+}

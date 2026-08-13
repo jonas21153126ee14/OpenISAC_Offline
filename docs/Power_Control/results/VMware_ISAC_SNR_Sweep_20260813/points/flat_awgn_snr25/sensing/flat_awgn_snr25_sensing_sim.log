@@ -1,0 +1,19 @@
+[INFO ] [channelsim] [ChannelSim] session=oisac_pc_flat_awgn_snr25 fs=5e+07 Hz, center=2.4e+09 Hz, sample_rate_offset_ppm=0 (UE/BS ratio=1), comm_rx=on, sensing_channels=1, pacing=on, ULA spacing=0.342877 lambda (42.830000 mm @ center_freq), targets=3, bistatic_targets=3 (independent)
+[INFO ] [channelsim] [ChannelSim] uplink enabled (UE ul.tx -> hub -> BS rx.ul), reciprocal comm channel, taps=1, bistatic_targets=3, initial CFO=-0 Hz (opposite/scaled from downlink)
+[INFO ] [channelsim] [ChannelSim] ZMQ control ready on port 10002 (command SNR = dB*100; value INT32_MIN disables scaling)
+[INFO ] [channelsim] [ChannelSim] Shared memory ready. Waiting for transmit samples... (Ctrl-C to stop)
+[INFO ] [channelsim] [ChannelSim] comm RX frequency correction=0 Hz, residual CFO=0 Hz
+[INFO ] [channelsim] [ChannelSim] applying target SNR 25 dB
+[INFO ] [channelsim] [ChannelSim] uplink TX frequency correction=0 Hz, residual CFO=-0 Hz
+[INFO ] [channelsim] [ChannelSim] produced 115200 samples (0.002304 s of air time)
+[INFO ] [channelsim] [ChannelSim] uplink TX frequency correction=-3.284 Hz, residual CFO=3.284 Hz
+[INFO ] [channelsim] [ChannelSim] comm RX frequency correction=-3.284 Hz, residual CFO=-3.284 Hz
+[INFO ] [channelsim] [ChannelSim] produced 12096000 samples (0.24192 s of air time)
+[INFO ] [channelsim] [ChannelSim] produced 23616000 samples (0.47232 s of air time)
+[INFO ] [channelsim] [ChannelSim] produced 35827200 samples (0.716544 s of air time)
+[INFO ] [channelsim] [ChannelSim] produced 48614400 samples (0.972288 s of air time)
+[INFO ] [channelsim] [ChannelSim] comm RX frequency correction=-1.129 Hz, residual CFO=-1.129 Hz
+[INFO ] [channelsim] [ChannelSim] uplink TX frequency correction=-1.129 Hz, residual CFO=1.129 Hz
+[INFO ] [channelsim] [ChannelSim] produced 60364800 samples (1.2073 s of air time)
+[INFO ] [channelsim] [ChannelSim] produced 62553600 samples (1.25107 s of air time)
+[INFO ] [channelsim] [ChannelSim] Stopping. Cleaning up shared memory.

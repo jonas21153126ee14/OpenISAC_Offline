@@ -17,6 +17,28 @@ using openisac::offline::CaptureRole;
 using openisac::offline::RecorderConfig;
 using openisac::offline::RecorderManager;
 using openisac::offline::RecorderSessionInfo;
+using openisac::power_control::AllocationPlan;
+using openisac::power_control::ConstellationId;
+using openisac::power_control::SensingFilterMode;
+
+AllocationPlan make_power_control_plan() {
+    AllocationPlan plan;
+    plan.plan_id = 42;
+    plan.activation_frame = 42;
+    plan.sensing_mode = SensingFilterMode::ReciprocalFilter;
+    plan.constellation_ids = {
+        ConstellationId::Qam256,
+        ConstellationId::Qam64,
+        ConstellationId::Apsk32,
+    };
+    plan.power_linear = {4.0, 6.0, 8.0};
+    plan.average_power = 6.0;
+    plan.peak_power = 10.0;
+    plan.minimum_average_rate = 6.0;
+    plan.ber_threshold = 1.0e-4;
+    plan.coherent_symbols = 16;
+    return plan;
+}
 
 void write_snapshot(const std::filesystem::path& path, const std::string& text) {
     std::ofstream out(path, std::ios::binary);
@@ -66,6 +88,18 @@ CaptureRecord make_tx(std::uint64_t local_index) {
     record.artifacts.tx_packets.push_back({
         9, 0, 0, 1, 0, 8, 0, 4, 0, 2,
     });
+    record.power_control_plan = make_power_control_plan();
+    openisac::offline::PowerControlCandidateMetadata candidate;
+    candidate.plan = make_power_control_plan();
+    candidate.plan.plan_id = 3007;
+    candidate.plan.activation_frame = 74;
+    candidate.source_air_frame = 42;
+    candidate.csi_observations = 8;
+    candidate.csi_raw_mean_gain = 0.75;
+    candidate.csi_normalized_mean_gain = 1.0;
+    candidate.matched_filter_metric = 12.5;
+    candidate.reciprocal_filter_metric = 18.25;
+    record.power_control_candidate = std::move(candidate);
     return record;
 }
 

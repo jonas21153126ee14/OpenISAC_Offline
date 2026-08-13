@@ -1,0 +1,2024 @@
+{
+  "analysis": "OpenISAC communication recording",
+  "measurement_paths": {
+    "downlink": "DL: BS → UE",
+    "uplink": "UL: UE → BS"
+  },
+  "selected_path": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication",
+  "output_dir": "/mnt/hgfs/SDR/OpenISAC_Different_Ver/OpenISAC_Offline_Power_Control/docs/Power_Control/results/VMware_ISAC_SNR_Sweep_20260813/points/mild_tdl_snr25/communication/communication",
+  "datasets": [
+    {
+      "root": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs",
+      "dataset_id": "mild_tdl_snr25_bs",
+      "status": "complete",
+      "profile": "communication_full",
+      "start_trigger": "first_payload",
+      "nodes": [
+        "bs0"
+      ],
+      "radio_backends": [
+        "sim"
+      ],
+      "roles": {
+        "bs_downlink_tx": 160,
+        "bs_uplink_rx": 160
+      },
+      "frame_count": 320,
+      "artifact_coverage": {
+        "channel_anchor_symbols": {
+          "frames": 160,
+          "coverage": 0.5
+        },
+        "channel_est": {
+          "frames": 160,
+          "coverage": 0.5
+        },
+        "decoded_payload": {
+          "frames": 50,
+          "coverage": 0.15625
+        },
+        "llr": {
+          "frames": 160,
+          "coverage": 0.5
+        },
+        "rx_equalized_grid": {
+          "frames": 160,
+          "coverage": 0.5
+        },
+        "rx_raw_iq": {
+          "frames": 160,
+          "coverage": 0.5
+        },
+        "rx_symbol_grid": {
+          "frames": 160,
+          "coverage": 0.5
+        },
+        "tx_bits": {
+          "frames": 59,
+          "coverage": 0.184375
+        },
+        "tx_coded_bits": {
+          "frames": 59,
+          "coverage": 0.184375
+        },
+        "tx_payload": {
+          "frames": 59,
+          "coverage": 0.184375
+        },
+        "tx_qpsk_indices": {
+          "frames": 40,
+          "coverage": 0.125
+        },
+        "tx_raw_iq": {
+          "frames": 160,
+          "coverage": 0.5
+        },
+        "tx_resource_type": {
+          "frames": 160,
+          "coverage": 0.5
+        },
+        "tx_symbol_grid": {
+          "frames": 160,
+          "coverage": 0.5
+        }
+      },
+      "validation_issues": [],
+      "gaps": [],
+      "recorder_stats": {
+        "frames_considered": 3327,
+        "frames_selected": 320,
+        "frames_accepted": 320,
+        "frames_not_submitted": 0,
+        "frames_committed": 320,
+        "frames_dropped_queue_full": 0,
+        "frames_rejected_filter": 3007,
+        "writer_failures": 0,
+        "events_dropped_queue_full": 0,
+        "bytes_written": 492293126,
+        "max_queue_depth": 2,
+        "average_write_latency_ms": 1.5572068000000001,
+        "maximum_write_latency_ms": 5.776873
+      }
+    },
+    {
+      "root": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_ue",
+      "dataset_id": "mild_tdl_snr25_ue",
+      "status": "complete",
+      "profile": "communication_full",
+      "start_trigger": "first_payload",
+      "nodes": [
+        "ue0"
+      ],
+      "radio_backends": [
+        "sim"
+      ],
+      "roles": {
+        "ue_downlink_rx": 80,
+        "ue_uplink_tx": 80
+      },
+      "frame_count": 160,
+      "artifact_coverage": {
+        "channel_anchor_symbols": {
+          "frames": 80,
+          "coverage": 0.5
+        },
+        "channel_est": {
+          "frames": 80,
+          "coverage": 0.5
+        },
+        "decoded_payload": {
+          "frames": 22,
+          "coverage": 0.1375
+        },
+        "llr": {
+          "frames": 22,
+          "coverage": 0.1375
+        },
+        "rx_equalized_grid": {
+          "frames": 80,
+          "coverage": 0.5
+        },
+        "rx_raw_iq": {
+          "frames": 80,
+          "coverage": 0.5
+        },
+        "rx_symbol_grid": {
+          "frames": 80,
+          "coverage": 0.5
+        },
+        "tx_bits": {
+          "frames": 26,
+          "coverage": 0.1625
+        },
+        "tx_coded_bits": {
+          "frames": 26,
+          "coverage": 0.1625
+        },
+        "tx_payload": {
+          "frames": 26,
+          "coverage": 0.1625
+        },
+        "tx_qpsk_indices": {
+          "frames": 80,
+          "coverage": 0.5
+        },
+        "tx_raw_iq": {
+          "frames": 80,
+          "coverage": 0.5
+        },
+        "tx_resource_type": {
+          "frames": 80,
+          "coverage": 0.5
+        },
+        "tx_symbol_grid": {
+          "frames": 80,
+          "coverage": 0.5
+        }
+      },
+      "validation_issues": [],
+      "gaps": [],
+      "recorder_stats": {
+        "frames_considered": 3309,
+        "frames_selected": 160,
+        "frames_accepted": 160,
+        "frames_not_submitted": 0,
+        "frames_committed": 160,
+        "frames_dropped_queue_full": 0,
+        "frames_rejected_filter": 3149,
+        "writer_failures": 0,
+        "events_dropped_queue_full": 0,
+        "bytes_written": 296044288,
+        "max_queue_depth": 1,
+        "average_write_latency_ms": 1.4731171125,
+        "maximum_write_latency_ms": 3.337355
+      }
+    }
+  ],
+  "role_frame_counts": {
+    "bs_downlink_tx": 160,
+    "bs_uplink_rx": 160,
+    "ue_downlink_rx": 80,
+    "ue_uplink_tx": 80
+  },
+  "links": {
+    "downlink": {
+      "tx_frames": 160,
+      "rx_frames": 80,
+      "matched_frames": 22,
+      "matched_packets": 25,
+      "ground_truth_valid": true,
+      "ground_truth_requirement": "common packet_sequence",
+      "time_aligned_frames": 80,
+      "diagnostic_time_aligned_frames": 80,
+      "diagnostic_time_alignment_only": true,
+      "matching_key": "packet_sequence",
+      "timestamp_alignment": {
+        "accepted": true,
+        "median_offset_ns": -400.0,
+        "maximum_jitter_ns": 0.0,
+        "jitter_limit_ns": 23040.0,
+        "offset_limit_ns": 23040000.0
+      },
+      "ser": 0.0036488837959426194,
+      "ser_source": "payload_grid",
+      "symbol_errors": 6878,
+      "symbols": 1884960,
+      "evm_rms": 0.1539833213497354,
+      "evm_db": -16.250526341458663,
+      "coded_ber": 0.0018267556265459828,
+      "coded_bit_errors": 2635,
+      "coded_bits": 1442448,
+      "bler": 0.7127882599580713,
+      "block_errors": 1020,
+      "blocks": 1431,
+      "information_ber": 0.0,
+      "information_bit_errors": 0,
+      "information_bits": 761408,
+      "per": 0.0,
+      "packet_errors": 0,
+      "packets": 25,
+      "unavailable_reasons": []
+    },
+    "uplink": {
+      "tx_frames": 80,
+      "rx_frames": 160,
+      "matched_frames": 25,
+      "matched_packets": 44,
+      "ground_truth_valid": true,
+      "ground_truth_requirement": "common packet_sequence",
+      "time_aligned_frames": 80,
+      "diagnostic_time_aligned_frames": 80,
+      "diagnostic_time_alignment_only": true,
+      "matching_key": "packet_sequence",
+      "timestamp_alignment": {
+        "accepted": true,
+        "median_offset_ns": 2304000.0,
+        "maximum_jitter_ns": 0.0,
+        "jitter_limit_ns": 2304.0,
+        "offset_limit_ns": 2304000.0
+      },
+      "ser": 0.002534722222222222,
+      "ser_source": "payload_grid",
+      "symbol_errors": 511,
+      "symbols": 201600,
+      "evm_rms": 0.17451422691289087,
+      "evm_db": -15.163383245969433,
+      "coded_ber": 0.001417233560090703,
+      "coded_bit_errors": 200,
+      "coded_bits": 141120,
+      "bler": 0.5785714285714286,
+      "block_errors": 81,
+      "blocks": 140,
+      "information_ber": 0.0,
+      "information_bit_errors": 0,
+      "information_bits": 52992,
+      "per": 0.0,
+      "packet_errors": 0,
+      "packets": 44,
+      "unavailable_reasons": []
+    }
+  },
+  "receiver_diagnostics": {
+    "ue_downlink_rx": {
+      "frames": 80,
+      "capture_span_s": 0.182016,
+      "decoded_payload_bytes": 95176,
+      "decoded_goodput_bps": 4183192.686357243,
+      "llr_values": 1547632,
+      "llr_all_finite": true,
+      "decision_directed_qpsk_evm_rms": 0.15388579570002478,
+      "decision_directed_qpsk_evm_db": -16.2560293101664,
+      "decision_directed_qpsk_snr_db_approx": 16.2560293101664,
+      "decision_directed_note": "uses nearest ideal QPSK point on payload resources; does not replace ground-truth SER/BER",
+      "replay_compared_frames": 80,
+      "replay_allclose_frames": 80,
+      "replay_failed_frames": 0,
+      "replay_max_abs_error": 4.16500117164066e-09,
+      "replay_max_rms_error": 6.553917056004589e-10
+    },
+    "bs_uplink_rx": {
+      "frames": 160,
+      "capture_span_s": 0.366336,
+      "decoded_payload_bytes": 13480,
+      "decoded_goodput_bps": 294374.5632424878,
+      "llr_values": 2580480,
+      "llr_all_finite": true,
+      "decision_directed_qpsk_evm_rms": 0.173552556362202,
+      "decision_directed_qpsk_evm_db": -15.211379699105603,
+      "decision_directed_qpsk_snr_db_approx": 15.211379699105603,
+      "decision_directed_note": "uses nearest ideal QPSK point on payload resources; does not replace ground-truth SER/BER",
+      "replay_compared_frames": 160,
+      "replay_allclose_frames": 160,
+      "replay_failed_frames": 0,
+      "replay_max_abs_error": 2.98395883710503e-09,
+      "replay_max_rms_error": 7.244458365193477e-10
+    }
+  },
+  "replay_frames": [
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000000",
+      "allclose": true,
+      "max_abs_error": 2.9451005721170265e-09,
+      "rms_error": 6.505942876154308e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000001",
+      "allclose": true,
+      "max_abs_error": 2.8325070302459497e-09,
+      "rms_error": 6.518285002896116e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000002",
+      "allclose": true,
+      "max_abs_error": 2.796391991308032e-09,
+      "rms_error": 6.476376725129602e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000003",
+      "allclose": true,
+      "max_abs_error": 2.8871527901947916e-09,
+      "rms_error": 6.518258777252481e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000004",
+      "allclose": true,
+      "max_abs_error": 2.9640218840152993e-09,
+      "rms_error": 6.49045510952336e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000005",
+      "allclose": true,
+      "max_abs_error": 2.8349356891798473e-09,
+      "rms_error": 6.49773782749127e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000006",
+      "allclose": true,
+      "max_abs_error": 2.399963341663627e-09,
+      "rms_error": 6.496162856810074e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000007",
+      "allclose": true,
+      "max_abs_error": 2.8157109912596232e-09,
+      "rms_error": 6.53870547431627e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000008",
+      "allclose": true,
+      "max_abs_error": 2.9451005721170265e-09,
+      "rms_error": 6.529092353334572e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000009",
+      "allclose": true,
+      "max_abs_error": 2.803652216399157e-09,
+      "rms_error": 6.523135705193056e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000010",
+      "allclose": true,
+      "max_abs_error": 2.812249389459157e-09,
+      "rms_error": 6.519516286586636e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000011",
+      "allclose": true,
+      "max_abs_error": 2.7994193733695543e-09,
+      "rms_error": 6.515347051642193e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000012",
+      "allclose": true,
+      "max_abs_error": 2.5076627764545864e-09,
+      "rms_error": 6.484163255645908e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000013",
+      "allclose": true,
+      "max_abs_error": 2.8325070302459497e-09,
+      "rms_error": 6.522474641575438e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000014",
+      "allclose": true,
+      "max_abs_error": 2.5076627764545864e-09,
+      "rms_error": 6.507112878750581e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000015",
+      "allclose": true,
+      "max_abs_error": 2.3399190095069096e-09,
+      "rms_error": 6.520402448100425e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000016",
+      "allclose": true,
+      "max_abs_error": 2.842656207986823e-09,
+      "rms_error": 6.510628604979623e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000017",
+      "allclose": true,
+      "max_abs_error": 2.8090850710900624e-09,
+      "rms_error": 6.512470711358667e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000018",
+      "allclose": true,
+      "max_abs_error": 2.803652216399157e-09,
+      "rms_error": 6.502793631843204e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000019",
+      "allclose": true,
+      "max_abs_error": 2.7939677238464355e-09,
+      "rms_error": 6.525856867340845e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000020",
+      "allclose": true,
+      "max_abs_error": 2.879956009996352e-09,
+      "rms_error": 6.517131114248006e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000021",
+      "allclose": true,
+      "max_abs_error": 2.803652216399157e-09,
+      "rms_error": 6.519762860563794e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000022",
+      "allclose": true,
+      "max_abs_error": 2.8180249737633775e-09,
+      "rms_error": 6.513217227253069e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000023",
+      "allclose": true,
+      "max_abs_error": 2.374415990706899e-09,
+      "rms_error": 6.491725148437491e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000024",
+      "allclose": true,
+      "max_abs_error": 2.374415990706899e-09,
+      "rms_error": 6.492748549572806e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000025",
+      "allclose": true,
+      "max_abs_error": 2.430823284413328e-09,
+      "rms_error": 6.486358602391426e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000026",
+      "allclose": true,
+      "max_abs_error": 2.8481633618622428e-09,
+      "rms_error": 6.504490368812161e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000027",
+      "allclose": true,
+      "max_abs_error": 2.8946243131431648e-09,
+      "rms_error": 6.519024622917112e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000028",
+      "allclose": true,
+      "max_abs_error": 2.8325070302459497e-09,
+      "rms_error": 6.530740679092495e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000029",
+      "allclose": true,
+      "max_abs_error": 2.803652216399157e-09,
+      "rms_error": 6.553917056004589e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000030",
+      "allclose": true,
+      "max_abs_error": 2.634178031930877e-09,
+      "rms_error": 6.526858639238958e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000031",
+      "allclose": true,
+      "max_abs_error": 2.8539566956766095e-09,
+      "rms_error": 6.488475342779371e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000032",
+      "allclose": true,
+      "max_abs_error": 2.8157109912596232e-09,
+      "rms_error": 6.504730053162031e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000033",
+      "allclose": true,
+      "max_abs_error": 2.375129349890999e-09,
+      "rms_error": 6.484466279944264e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000034",
+      "allclose": true,
+      "max_abs_error": 2.803652216399157e-09,
+      "rms_error": 6.503468910669616e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000035",
+      "allclose": true,
+      "max_abs_error": 2.796391991308032e-09,
+      "rms_error": 6.4943189426202e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000036",
+      "allclose": true,
+      "max_abs_error": 2.4750236917134956e-09,
+      "rms_error": 6.492478997162106e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000037",
+      "allclose": true,
+      "max_abs_error": 2.879956009996352e-09,
+      "rms_error": 6.501197177749499e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000038",
+      "allclose": true,
+      "max_abs_error": 3.127011557807685e-09,
+      "rms_error": 6.513537941566437e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000039",
+      "allclose": true,
+      "max_abs_error": 2.4750236917134956e-09,
+      "rms_error": 6.485927069201608e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000040",
+      "allclose": true,
+      "max_abs_error": 2.374415990706899e-09,
+      "rms_error": 6.524494776629863e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000041",
+      "allclose": true,
+      "max_abs_error": 2.430823284413328e-09,
+      "rms_error": 6.50642630537397e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000042",
+      "allclose": true,
+      "max_abs_error": 2.7953316329947186e-09,
+      "rms_error": 6.537434185630586e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000043",
+      "allclose": true,
+      "max_abs_error": 2.634178031930877e-09,
+      "rms_error": 6.503289107864303e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000044",
+      "allclose": true,
+      "max_abs_error": 2.796391991308032e-09,
+      "rms_error": 6.475236049559777e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000045",
+      "allclose": true,
+      "max_abs_error": 2.803652216399157e-09,
+      "rms_error": 6.466301366908765e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000046",
+      "allclose": true,
+      "max_abs_error": 2.9103830456733704e-09,
+      "rms_error": 6.508608003870769e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000047",
+      "allclose": true,
+      "max_abs_error": 2.8325070302459497e-09,
+      "rms_error": 6.513429370916174e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000048",
+      "allclose": true,
+      "max_abs_error": 2.3399190095069096e-09,
+      "rms_error": 6.504395222127375e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000049",
+      "allclose": true,
+      "max_abs_error": 2.346425826049686e-09,
+      "rms_error": 6.534452325629375e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000050",
+      "allclose": true,
+      "max_abs_error": 3.2345866759889307e-09,
+      "rms_error": 6.522288004061544e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000051",
+      "allclose": true,
+      "max_abs_error": 2.8325070302459497e-09,
+      "rms_error": 6.503365003340611e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000052",
+      "allclose": true,
+      "max_abs_error": 2.803652216399157e-09,
+      "rms_error": 6.505301215060987e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000053",
+      "allclose": true,
+      "max_abs_error": 2.8157109912596232e-09,
+      "rms_error": 6.515954889551304e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000054",
+      "allclose": true,
+      "max_abs_error": 2.9103830456733704e-09,
+      "rms_error": 6.511525338169005e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000055",
+      "allclose": true,
+      "max_abs_error": 2.879956009996352e-09,
+      "rms_error": 6.498545161262524e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000056",
+      "allclose": true,
+      "max_abs_error": 2.3283064365386963e-09,
+      "rms_error": 6.491908808971198e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000057",
+      "allclose": true,
+      "max_abs_error": 2.8325070302459497e-09,
+      "rms_error": 6.499217234411142e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000058",
+      "allclose": true,
+      "max_abs_error": 2.805881808163293e-09,
+      "rms_error": 6.487425445863202e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000059",
+      "allclose": true,
+      "max_abs_error": 2.8325070302459497e-09,
+      "rms_error": 6.512222177058529e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000060",
+      "allclose": true,
+      "max_abs_error": 2.8481633618622428e-09,
+      "rms_error": 6.517155769208908e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000061",
+      "allclose": true,
+      "max_abs_error": 2.7994193733695543e-09,
+      "rms_error": 6.52267341556109e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000062",
+      "allclose": true,
+      "max_abs_error": 2.4667964433805425e-09,
+      "rms_error": 6.526087279514542e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000063",
+      "allclose": true,
+      "max_abs_error": 2.879956009996352e-09,
+      "rms_error": 6.530482679227125e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000064",
+      "allclose": true,
+      "max_abs_error": 2.9451005721170265e-09,
+      "rms_error": 6.51710088764579e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000065",
+      "allclose": true,
+      "max_abs_error": 2.5531873339160007e-09,
+      "rms_error": 6.497743676876963e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000066",
+      "allclose": true,
+      "max_abs_error": 2.803652216399157e-09,
+      "rms_error": 6.504594956523266e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000067",
+      "allclose": true,
+      "max_abs_error": 2.7939677238464355e-09,
+      "rms_error": 6.525001226040624e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000068",
+      "allclose": true,
+      "max_abs_error": 2.8325070302459497e-09,
+      "rms_error": 6.512471163792011e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000069",
+      "allclose": true,
+      "max_abs_error": 2.7939677238464355e-09,
+      "rms_error": 6.533483790737504e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000070",
+      "allclose": true,
+      "max_abs_error": 2.374415990706899e-09,
+      "rms_error": 6.508590797501208e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000071",
+      "allclose": true,
+      "max_abs_error": 4.16500117164066e-09,
+      "rms_error": 6.497444943184363e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000072",
+      "allclose": true,
+      "max_abs_error": 2.8325070302459497e-09,
+      "rms_error": 6.504119447243328e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000073",
+      "allclose": true,
+      "max_abs_error": 2.399963341663627e-09,
+      "rms_error": 6.524585643725301e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000074",
+      "allclose": true,
+      "max_abs_error": 2.9451005721170265e-09,
+      "rms_error": 6.536103886563341e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000075",
+      "allclose": true,
+      "max_abs_error": 4.16500117164066e-09,
+      "rms_error": 6.51883057837961e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000076",
+      "allclose": true,
+      "max_abs_error": 2.803652216399157e-09,
+      "rms_error": 6.474166502640944e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000077",
+      "allclose": true,
+      "max_abs_error": 2.803652216399157e-09,
+      "rms_error": 6.470275420461858e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000078",
+      "allclose": true,
+      "max_abs_error": 4.16500117164066e-09,
+      "rms_error": 6.498500650964603e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000079",
+      "allclose": true,
+      "max_abs_error": 2.8539566956766095e-09,
+      "rms_error": 6.487184270510092e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000000",
+      "allclose": true,
+      "max_abs_error": 2.08250058582033e-09,
+      "rms_error": 7.017738503359097e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000001",
+      "allclose": true,
+      "max_abs_error": 2.08250058582033e-09,
+      "rms_error": 6.969676438587993e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000002",
+      "allclose": true,
+      "max_abs_error": 2.7939677238464355e-09,
+      "rms_error": 7.074747911728552e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000003",
+      "allclose": true,
+      "max_abs_error": 2.1965198991952006e-09,
+      "rms_error": 7.069366923256189e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000004",
+      "allclose": true,
+      "max_abs_error": 2.374415990706899e-09,
+      "rms_error": 7.115321875606522e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000005",
+      "allclose": true,
+      "max_abs_error": 2.7939677238464355e-09,
+      "rms_error": 7.028791552323939e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000006",
+      "allclose": true,
+      "max_abs_error": 2.3283064365386963e-09,
+      "rms_error": 7.09687262653153e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000007",
+      "allclose": true,
+      "max_abs_error": 2.8325070302459497e-09,
+      "rms_error": 7.169378805115132e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000008",
+      "allclose": true,
+      "max_abs_error": 2.794573987870897e-09,
+      "rms_error": 7.13516160831294e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000009",
+      "allclose": true,
+      "max_abs_error": 2.374415990706899e-09,
+      "rms_error": 6.99625608567493e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000010",
+      "allclose": true,
+      "max_abs_error": 2.098707060483278e-09,
+      "rms_error": 7.064798485303534e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000011",
+      "allclose": true,
+      "max_abs_error": 2.5076627764545864e-09,
+      "rms_error": 7.062058497760625e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000012",
+      "allclose": true,
+      "max_abs_error": 2.2931159012476224e-09,
+      "rms_error": 7.045014177994527e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000013",
+      "allclose": true,
+      "max_abs_error": 2.260376680519851e-09,
+      "rms_error": 7.092037369872309e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000014",
+      "allclose": true,
+      "max_abs_error": 2.8278681113212917e-09,
+      "rms_error": 7.039188972255238e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000015",
+      "allclose": true,
+      "max_abs_error": 2.260376680519851e-09,
+      "rms_error": 7.136902247598225e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000016",
+      "allclose": true,
+      "max_abs_error": 2.3283064365386963e-09,
+      "rms_error": 6.969257470863643e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000017",
+      "allclose": true,
+      "max_abs_error": 2.4750236917134956e-09,
+      "rms_error": 7.137641447706356e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000018",
+      "allclose": true,
+      "max_abs_error": 2.8325070302459497e-09,
+      "rms_error": 7.142945807120015e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000019",
+      "allclose": true,
+      "max_abs_error": 2.715248565583164e-09,
+      "rms_error": 6.973529218784162e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000020",
+      "allclose": true,
+      "max_abs_error": 2.3290339186487904e-09,
+      "rms_error": 7.062566886619772e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000021",
+      "allclose": true,
+      "max_abs_error": 2.374415990706899e-09,
+      "rms_error": 7.041209641131443e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000022",
+      "allclose": true,
+      "max_abs_error": 2.6031257322754127e-09,
+      "rms_error": 7.025051016961121e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000023",
+      "allclose": true,
+      "max_abs_error": 2.1965198991952006e-09,
+      "rms_error": 7.017307769214997e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000024",
+      "allclose": true,
+      "max_abs_error": 2.260376680519851e-09,
+      "rms_error": 7.07585227451449e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000025",
+      "allclose": true,
+      "max_abs_error": 2.374415990706899e-09,
+      "rms_error": 7.088382768213787e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000026",
+      "allclose": true,
+      "max_abs_error": 2.9103830456733704e-09,
+      "rms_error": 7.097603389846756e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000027",
+      "allclose": true,
+      "max_abs_error": 2.109174492302518e-09,
+      "rms_error": 6.998073111250331e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000028",
+      "allclose": true,
+      "max_abs_error": 2.803652216399157e-09,
+      "rms_error": 7.088899750813552e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000029",
+      "allclose": true,
+      "max_abs_error": 2.151519243870422e-09,
+      "rms_error": 7.07998221396263e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000030",
+      "allclose": true,
+      "max_abs_error": 2.1965198991952006e-09,
+      "rms_error": 7.071535973610065e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000031",
+      "allclose": true,
+      "max_abs_error": 2.342993924694454e-09,
+      "rms_error": 7.03435203282732e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000032",
+      "allclose": true,
+      "max_abs_error": 2.8090850710900624e-09,
+      "rms_error": 7.091122076153718e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000033",
+      "allclose": true,
+      "max_abs_error": 2.5776203052937666e-09,
+      "rms_error": 7.123741821854419e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000034",
+      "allclose": true,
+      "max_abs_error": 2.3283064365386963e-09,
+      "rms_error": 6.959579802407371e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000035",
+      "allclose": true,
+      "max_abs_error": 2.5076627764545864e-09,
+      "rms_error": 7.086805592087558e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000036",
+      "allclose": true,
+      "max_abs_error": 2.08250058582033e-09,
+      "rms_error": 7.018416257463178e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000037",
+      "allclose": true,
+      "max_abs_error": 2.1965198991952006e-09,
+      "rms_error": 7.104301153750751e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000038",
+      "allclose": true,
+      "max_abs_error": 2.3283064365386963e-09,
+      "rms_error": 7.041783497695058e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000039",
+      "allclose": true,
+      "max_abs_error": 2.4750236917134956e-09,
+      "rms_error": 7.08491540534121e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000040",
+      "allclose": true,
+      "max_abs_error": 2.5076627764545864e-09,
+      "rms_error": 7.158157924425739e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000041",
+      "allclose": true,
+      "max_abs_error": 2.7994193733695543e-09,
+      "rms_error": 7.005685586134453e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000042",
+      "allclose": true,
+      "max_abs_error": 2.08250058582033e-09,
+      "rms_error": 7.085490422696696e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000043",
+      "allclose": true,
+      "max_abs_error": 2.08250058582033e-09,
+      "rms_error": 7.083067621257384e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000044",
+      "allclose": true,
+      "max_abs_error": 2.098707060483278e-09,
+      "rms_error": 7.060003014025184e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000045",
+      "allclose": true,
+      "max_abs_error": 2.3283064365386963e-09,
+      "rms_error": 7.058977721081988e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000046",
+      "allclose": true,
+      "max_abs_error": 2.430823284413328e-09,
+      "rms_error": 7.094578015286617e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000047",
+      "allclose": true,
+      "max_abs_error": 2.137101226333275e-09,
+      "rms_error": 7.096202278688338e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000048",
+      "allclose": true,
+      "max_abs_error": 2.08250058582033e-09,
+      "rms_error": 7.005211745180809e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000049",
+      "allclose": true,
+      "max_abs_error": 2.1965198991952006e-09,
+      "rms_error": 7.016613722483846e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000050",
+      "allclose": true,
+      "max_abs_error": 2.3283064365386963e-09,
+      "rms_error": 7.034062043697178e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000051",
+      "allclose": true,
+      "max_abs_error": 2.3283064365386963e-09,
+      "rms_error": 7.113169474004554e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000052",
+      "allclose": true,
+      "max_abs_error": 2.796391991308032e-09,
+      "rms_error": 7.116749111828601e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000053",
+      "allclose": true,
+      "max_abs_error": 2.3283064365386963e-09,
+      "rms_error": 7.099297652227416e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000054",
+      "allclose": true,
+      "max_abs_error": 2.803652216399157e-09,
+      "rms_error": 7.075655921532076e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000055",
+      "allclose": true,
+      "max_abs_error": 2.08250058582033e-09,
+      "rms_error": 7.028044857988538e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000056",
+      "allclose": true,
+      "max_abs_error": 2.3399190095069096e-09,
+      "rms_error": 7.053314078451638e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000057",
+      "allclose": true,
+      "max_abs_error": 2.374415990706899e-09,
+      "rms_error": 7.048553584123886e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000058",
+      "allclose": true,
+      "max_abs_error": 2.879956009996352e-09,
+      "rms_error": 7.064314511513738e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000059",
+      "allclose": true,
+      "max_abs_error": 2.796391991308032e-09,
+      "rms_error": 6.981988919622148e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000060",
+      "allclose": true,
+      "max_abs_error": 2.374415990706899e-09,
+      "rms_error": 7.02575837976601e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000061",
+      "allclose": true,
+      "max_abs_error": 2.1965198991952006e-09,
+      "rms_error": 7.017111209811327e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000062",
+      "allclose": true,
+      "max_abs_error": 2.3283064365386963e-09,
+      "rms_error": 7.01237268070146e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000063",
+      "allclose": true,
+      "max_abs_error": 2.817552934711985e-09,
+      "rms_error": 6.938903424769293e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000064",
+      "allclose": true,
+      "max_abs_error": 2.3865140974521637e-09,
+      "rms_error": 6.999199160594747e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000065",
+      "allclose": true,
+      "max_abs_error": 2.803652216399157e-09,
+      "rms_error": 6.961417019365747e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000066",
+      "allclose": true,
+      "max_abs_error": 2.137101226333275e-09,
+      "rms_error": 7.136993255197203e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000067",
+      "allclose": true,
+      "max_abs_error": 2.98395883710503e-09,
+      "rms_error": 7.112359840872542e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000068",
+      "allclose": true,
+      "max_abs_error": 2.3543541804138437e-09,
+      "rms_error": 7.108071899408228e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000069",
+      "allclose": true,
+      "max_abs_error": 2.3283064365386963e-09,
+      "rms_error": 7.03794899631714e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000070",
+      "allclose": true,
+      "max_abs_error": 2.448184048385952e-09,
+      "rms_error": 7.085628868440449e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000071",
+      "allclose": true,
+      "max_abs_error": 2.842656207986823e-09,
+      "rms_error": 7.124059005161182e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000072",
+      "allclose": true,
+      "max_abs_error": 2.137101226333275e-09,
+      "rms_error": 7.078095230788503e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000073",
+      "allclose": true,
+      "max_abs_error": 2.374415990706899e-09,
+      "rms_error": 7.138477234573814e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000074",
+      "allclose": true,
+      "max_abs_error": 2.08250058582033e-09,
+      "rms_error": 7.028317981612875e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000075",
+      "allclose": true,
+      "max_abs_error": 2.08250058582033e-09,
+      "rms_error": 7.080139809118588e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000076",
+      "allclose": true,
+      "max_abs_error": 2.3283064365386963e-09,
+      "rms_error": 7.01016731870183e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000077",
+      "allclose": true,
+      "max_abs_error": 2.08250058582033e-09,
+      "rms_error": 7.027461886804096e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000078",
+      "allclose": true,
+      "max_abs_error": 2.08250058582033e-09,
+      "rms_error": 7.022926510747913e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000079",
+      "allclose": true,
+      "max_abs_error": 2.3399190095069096e-09,
+      "rms_error": 7.08506194846034e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000080",
+      "allclose": true,
+      "max_abs_error": 2.3283064365386963e-09,
+      "rms_error": 7.010164787517176e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000081",
+      "allclose": true,
+      "max_abs_error": 2.8024812658033394e-09,
+      "rms_error": 7.227665789636627e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000082",
+      "allclose": true,
+      "max_abs_error": 2.430823284413328e-09,
+      "rms_error": 7.099634101767974e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000083",
+      "allclose": true,
+      "max_abs_error": 2.9103830456733704e-09,
+      "rms_error": 7.004621434508974e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000084",
+      "allclose": true,
+      "max_abs_error": 2.1965198991952006e-09,
+      "rms_error": 7.042705455331305e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000085",
+      "allclose": true,
+      "max_abs_error": 2.7939677238464355e-09,
+      "rms_error": 7.10885612215361e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000086",
+      "allclose": true,
+      "max_abs_error": 2.8325070302459497e-09,
+      "rms_error": 7.057408440472521e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000087",
+      "allclose": true,
+      "max_abs_error": 2.374415990706899e-09,
+      "rms_error": 7.059999561964161e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000088",
+      "allclose": true,
+      "max_abs_error": 2.803652216399157e-09,
+      "rms_error": 7.038272725423039e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000089",
+      "allclose": true,
+      "max_abs_error": 2.7939677238464355e-09,
+      "rms_error": 7.095158754713616e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000090",
+      "allclose": true,
+      "max_abs_error": 2.1965198991952006e-09,
+      "rms_error": 7.042021212107165e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000091",
+      "allclose": true,
+      "max_abs_error": 2.3283064365386963e-09,
+      "rms_error": 7.134651833033376e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000092",
+      "allclose": true,
+      "max_abs_error": 2.5076627764545864e-09,
+      "rms_error": 7.173476854043741e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000093",
+      "allclose": true,
+      "max_abs_error": 2.0954757928848267e-09,
+      "rms_error": 7.056342179971361e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000094",
+      "allclose": true,
+      "max_abs_error": 2.3283064365386963e-09,
+      "rms_error": 7.019556871902434e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000095",
+      "allclose": true,
+      "max_abs_error": 2.5076627764545864e-09,
+      "rms_error": 7.088777055124828e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000096",
+      "allclose": true,
+      "max_abs_error": 2.2931159012476224e-09,
+      "rms_error": 6.911864719604176e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000097",
+      "allclose": true,
+      "max_abs_error": 2.4750236917134956e-09,
+      "rms_error": 7.099884632297473e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000098",
+      "allclose": true,
+      "max_abs_error": 2.3305336333190705e-09,
+      "rms_error": 7.069306797737325e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000099",
+      "allclose": true,
+      "max_abs_error": 2.1965198991952006e-09,
+      "rms_error": 7.109925859389906e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000100",
+      "allclose": true,
+      "max_abs_error": 2.260376680519851e-09,
+      "rms_error": 7.144055988591933e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000101",
+      "allclose": true,
+      "max_abs_error": 2.3502131497047863e-09,
+      "rms_error": 7.096663501434707e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000102",
+      "allclose": true,
+      "max_abs_error": 2.08250058582033e-09,
+      "rms_error": 7.126193267888645e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000103",
+      "allclose": true,
+      "max_abs_error": 2.3283064365386963e-09,
+      "rms_error": 7.07308759520005e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000104",
+      "allclose": true,
+      "max_abs_error": 2.1965198991952006e-09,
+      "rms_error": 7.244458365193477e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000105",
+      "allclose": true,
+      "max_abs_error": 2.9451005721170265e-09,
+      "rms_error": 7.030855736573457e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000106",
+      "allclose": true,
+      "max_abs_error": 2.3543541804138437e-09,
+      "rms_error": 7.18277051947077e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000107",
+      "allclose": true,
+      "max_abs_error": 2.3283064365386963e-09,
+      "rms_error": 7.031465597996189e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000108",
+      "allclose": true,
+      "max_abs_error": 2.8325070302459497e-09,
+      "rms_error": 7.047038397384436e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000109",
+      "allclose": true,
+      "max_abs_error": 2.1965198991952006e-09,
+      "rms_error": 7.048363120378313e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000110",
+      "allclose": true,
+      "max_abs_error": 2.3283064365386963e-09,
+      "rms_error": 7.038453489804283e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000111",
+      "allclose": true,
+      "max_abs_error": 2.08250058582033e-09,
+      "rms_error": 7.116362775341502e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000112",
+      "allclose": true,
+      "max_abs_error": 2.1965198991952006e-09,
+      "rms_error": 7.142711885853768e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000113",
+      "allclose": true,
+      "max_abs_error": 2.08250058582033e-09,
+      "rms_error": 7.038600013040157e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000114",
+      "allclose": true,
+      "max_abs_error": 2.109174492302518e-09,
+      "rms_error": 7.108877722731448e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000115",
+      "allclose": true,
+      "max_abs_error": 2.3283064365386963e-09,
+      "rms_error": 7.169009866158937e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000116",
+      "allclose": true,
+      "max_abs_error": 2.3543541804138437e-09,
+      "rms_error": 7.026655589576031e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000117",
+      "allclose": true,
+      "max_abs_error": 2.3399190095069096e-09,
+      "rms_error": 7.055957984833658e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000118",
+      "allclose": true,
+      "max_abs_error": 2.08250058582033e-09,
+      "rms_error": 7.039818393891867e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000119",
+      "allclose": true,
+      "max_abs_error": 2.374415990706899e-09,
+      "rms_error": 7.061424385588127e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000120",
+      "allclose": true,
+      "max_abs_error": 2.3543541804138437e-09,
+      "rms_error": 7.102973639664752e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000121",
+      "allclose": true,
+      "max_abs_error": 2.293854543850528e-09,
+      "rms_error": 7.048620085779791e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000122",
+      "allclose": true,
+      "max_abs_error": 2.137101226333275e-09,
+      "rms_error": 7.1150728929094e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000123",
+      "allclose": true,
+      "max_abs_error": 2.4750236917134956e-09,
+      "rms_error": 7.070873904284624e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000124",
+      "allclose": true,
+      "max_abs_error": 2.363689768156846e-09,
+      "rms_error": 7.15617482694615e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000125",
+      "allclose": true,
+      "max_abs_error": 2.3348456155661936e-09,
+      "rms_error": 7.083064351713224e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000126",
+      "allclose": true,
+      "max_abs_error": 2.3283064365386963e-09,
+      "rms_error": 7.06478443642308e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000127",
+      "allclose": true,
+      "max_abs_error": 2.5076627764545864e-09,
+      "rms_error": 7.044698012682686e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000128",
+      "allclose": true,
+      "max_abs_error": 2.08250058582033e-09,
+      "rms_error": 6.96317432447724e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000129",
+      "allclose": true,
+      "max_abs_error": 2.8325070302459497e-09,
+      "rms_error": 7.00794450446667e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000130",
+      "allclose": true,
+      "max_abs_error": 2.3283064365386963e-09,
+      "rms_error": 7.041170080925247e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000131",
+      "allclose": true,
+      "max_abs_error": 2.3283064365386963e-09,
+      "rms_error": 7.065614477299935e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000132",
+      "allclose": true,
+      "max_abs_error": 2.146592470186969e-09,
+      "rms_error": 7.002657636374748e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000133",
+      "allclose": true,
+      "max_abs_error": 2.3283064365386963e-09,
+      "rms_error": 7.104451435840564e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000134",
+      "allclose": true,
+      "max_abs_error": 2.3283064365386963e-09,
+      "rms_error": 7.103766139669942e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000135",
+      "allclose": true,
+      "max_abs_error": 2.3283064365386963e-09,
+      "rms_error": 7.065164242003028e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000136",
+      "allclose": true,
+      "max_abs_error": 2.0954757928848267e-09,
+      "rms_error": 7.100820817754667e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000137",
+      "allclose": true,
+      "max_abs_error": 2.3312150028651566e-09,
+      "rms_error": 7.019726409557278e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000138",
+      "allclose": true,
+      "max_abs_error": 2.3283064365386963e-09,
+      "rms_error": 7.096041792760293e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000139",
+      "allclose": true,
+      "max_abs_error": 2.430823284413328e-09,
+      "rms_error": 7.043497891122018e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000140",
+      "allclose": true,
+      "max_abs_error": 2.3283064365386963e-09,
+      "rms_error": 7.099020409370768e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000141",
+      "allclose": true,
+      "max_abs_error": 2.08250058582033e-09,
+      "rms_error": 7.051700512248323e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000142",
+      "allclose": true,
+      "max_abs_error": 2.08250058582033e-09,
+      "rms_error": 7.084310414501882e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000143",
+      "allclose": true,
+      "max_abs_error": 2.137101226333275e-09,
+      "rms_error": 7.034984230073328e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000144",
+      "allclose": true,
+      "max_abs_error": 2.3283064365386963e-09,
+      "rms_error": 7.054278030736507e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000145",
+      "allclose": true,
+      "max_abs_error": 2.3399190095069096e-09,
+      "rms_error": 6.991751660910649e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000146",
+      "allclose": true,
+      "max_abs_error": 2.3283064365386963e-09,
+      "rms_error": 7.05741249498398e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000147",
+      "allclose": true,
+      "max_abs_error": 2.4750236917134956e-09,
+      "rms_error": 7.021325719999296e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000148",
+      "allclose": true,
+      "max_abs_error": 2.374415990706899e-09,
+      "rms_error": 6.977906176475135e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000149",
+      "allclose": true,
+      "max_abs_error": 2.3399190095069096e-09,
+      "rms_error": 7.064997014770551e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000150",
+      "allclose": true,
+      "max_abs_error": 2.3283064365386963e-09,
+      "rms_error": 7.083759729295907e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000151",
+      "allclose": true,
+      "max_abs_error": 2.634178031930877e-09,
+      "rms_error": 7.054531375520329e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000152",
+      "allclose": true,
+      "max_abs_error": 2.374415990706899e-09,
+      "rms_error": 7.074222649753503e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000153",
+      "allclose": true,
+      "max_abs_error": 2.3399190095069096e-09,
+      "rms_error": 7.050917974672337e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000154",
+      "allclose": true,
+      "max_abs_error": 2.08250058582033e-09,
+      "rms_error": 7.077469070053127e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000155",
+      "allclose": true,
+      "max_abs_error": 2.1465924701869695e-09,
+      "rms_error": 7.05911161315053e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000156",
+      "allclose": true,
+      "max_abs_error": 2.1965198991952006e-09,
+      "rms_error": 7.065223167397974e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000157",
+      "allclose": true,
+      "max_abs_error": 2.9451005721170265e-09,
+      "rms_error": 6.985499431111833e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000158",
+      "allclose": true,
+      "max_abs_error": 2.374415990706899e-09,
+      "rms_error": 7.017696261544448e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/mild_tdl_snr25/communication/mild_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000159",
+      "allclose": true,
+      "max_abs_error": 2.803652216399157e-09,
+      "rms_error": 6.94107707960429e-10
+    }
+  ],
+  "plots": [],
+  "node_reports": {
+    "bs": "/mnt/hgfs/SDR/OpenISAC_Different_Ver/OpenISAC_Offline_Power_Control/docs/Power_Control/results/VMware_ISAC_SNR_Sweep_20260813/points/mild_tdl_snr25/communication/communication/bs_communication_report.json",
+    "ue": "/mnt/hgfs/SDR/OpenISAC_Different_Ver/OpenISAC_Offline_Power_Control/docs/Power_Control/results/VMware_ISAC_SNR_Sweep_20260813/points/mild_tdl_snr25/communication/communication/ue_communication_report.json"
+  },
+  "anomalies": [
+    {
+      "severity": "error",
+      "code": "low_match_ratio",
+      "message": "downlink 配對比例 27.5% 低於門檻 80.0% (22/80)"
+    },
+    {
+      "severity": "error",
+      "code": "low_match_ratio",
+      "message": "uplink 配對比例 31.2% 低於門檻 80.0% (25/80)"
+    }
+  ],
+  "health_ok": false,
+  "metric_policy": {
+    "ground_truth_matching": "common decoded packet_sequence is required; radio_time_ns and air_frame_seq are diagnostic only; folder order is never used",
+    "maximum_ber": 0.1,
+    "maximum_ser": 0.1,
+    "no_order_guessing": true,
+    "unavailable_value": null
+  }
+}

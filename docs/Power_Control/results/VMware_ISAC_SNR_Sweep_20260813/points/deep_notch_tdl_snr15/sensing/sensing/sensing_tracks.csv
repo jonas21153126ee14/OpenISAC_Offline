@@ -1,0 +1,3 @@
+﻿dataset_id,frames_observed,observations,peak_magnitude_db,range_m,role,velocity_mps
+deep_notch_tdl_snr15_ue,6,6,-64.81002044677734,30.978553993333335,ue_bistatic,5.4215939308449075
+deep_notch_tdl_snr15_ue,1,1,-75.5621566772461,77.94603907999999,ue_bistatic,-5.4215939308449075

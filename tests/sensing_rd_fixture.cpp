@@ -39,7 +39,10 @@ int main(int argc, char** argv) {
             for (std::size_t bin = 0; bin < fft_size; ++bin) {
                 const float tx_phase = static_cast<float>(
                     0.5 * M_PI * static_cast<double>((row + 3U * bin) & 3U));
-                const std::complex<float> tx_value = std::polar(1.0f, tx_phase);
+                const float tx_amplitude =
+                    0.45f + 0.13f * static_cast<float>((row + bin) % 5U);
+                const std::complex<float> tx_value =
+                    std::polar(tx_amplitude, tx_phase);
                 const float channel_phase = static_cast<float>(
                     2.0 * M_PI *
                     (2.0 * static_cast<double>(bin) / fft_size +

@@ -1,0 +1,1303 @@
+{
+  "analysis": "OpenISAC BS sensing performance",
+  "roles": [
+    "bs_monostatic_rx_ch0"
+  ],
+  "processed_batches": 12,
+  "failed_batches": 0,
+  "detection_observations": 35,
+  "detected_tracks": 12,
+  "truth_metrics": {
+    "available": true,
+    "truth_target_observations": 24,
+    "matched_truth_target_observations": 24,
+    "detection_probability": 1.0,
+    "false_detection_observations": 11,
+    "range_rmse_m": 0.03951481954842818,
+    "velocity_rmse_mps": 0.7777658488226594
+  },
+  "truth_metrics_by_mti": {
+    "mti_on": {
+      "available": true,
+      "truth_target_observations": 24,
+      "matched_truth_target_observations": 24,
+      "detection_probability": 1.0,
+      "false_detection_observations": 11,
+      "range_rmse_m": 0.03951481954842818,
+      "velocity_rmse_mps": 0.7777658488226594
+    },
+    "mti_off": {
+      "available": true,
+      "truth_target_observations": 36,
+      "matched_truth_target_observations": 35,
+      "detection_probability": 0.9722222222222222,
+      "false_detection_observations": 9,
+      "range_rmse_m": 0.05793678007998967,
+      "velocity_rmse_mps": 0.6761736082252979
+    }
+  },
+  "mti_comparison": [
+    {
+      "dataset_id": "deep_notch_tdl_snr20_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 20,
+      "mti_on_cfar_hits": 2,
+      "mti_off_cfar_hits": 3,
+      "mti_on_peak_range_m": 29.9792458,
+      "mti_on_peak_velocity_mps": 5.4215939308449075,
+      "mti_off_peak_range_m": 119.9169832,
+      "mti_off_peak_velocity_mps": 0.0,
+      "mti_on_static_band_power_db": -44.47510496111015,
+      "mti_off_static_band_power_db": -19.945988149663393,
+      "static_suppression_db": 24.529116811446755,
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr20/sensing/deep_notch_tdl_snr20_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000020"
+    },
+    {
+      "dataset_id": "deep_notch_tdl_snr20_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 41,
+      "mti_on_cfar_hits": 2,
+      "mti_off_cfar_hits": 3,
+      "mti_on_peak_range_m": 29.9792458,
+      "mti_on_peak_velocity_mps": 5.4215939308449075,
+      "mti_off_peak_range_m": 119.9169832,
+      "mti_off_peak_velocity_mps": 0.0,
+      "mti_on_static_band_power_db": -39.735958190466626,
+      "mti_off_static_band_power_db": -19.93476479785307,
+      "static_suppression_db": 19.801193392613555,
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr20/sensing/deep_notch_tdl_snr20_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000041"
+    },
+    {
+      "dataset_id": "deep_notch_tdl_snr20_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 62,
+      "mti_on_cfar_hits": 2,
+      "mti_off_cfar_hits": 3,
+      "mti_on_peak_range_m": 29.9792458,
+      "mti_on_peak_velocity_mps": 5.4215939308449075,
+      "mti_off_peak_range_m": 119.9169832,
+      "mti_off_peak_velocity_mps": 0.0,
+      "mti_on_static_band_power_db": -40.441798021404836,
+      "mti_off_static_band_power_db": -19.40044482118538,
+      "static_suppression_db": 21.041353200219454,
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr20/sensing/deep_notch_tdl_snr20_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000062"
+    },
+    {
+      "dataset_id": "deep_notch_tdl_snr20_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 83,
+      "mti_on_cfar_hits": 2,
+      "mti_off_cfar_hits": 3,
+      "mti_on_peak_range_m": 29.9792458,
+      "mti_on_peak_velocity_mps": 5.4215939308449075,
+      "mti_off_peak_range_m": 119.9169832,
+      "mti_off_peak_velocity_mps": 0.0,
+      "mti_on_static_band_power_db": -44.98294815273324,
+      "mti_off_static_band_power_db": -19.764999936702164,
+      "static_suppression_db": 25.21794821603108,
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr20/sensing/deep_notch_tdl_snr20_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000083"
+    },
+    {
+      "dataset_id": "deep_notch_tdl_snr20_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 104,
+      "mti_on_cfar_hits": 2,
+      "mti_off_cfar_hits": 3,
+      "mti_on_peak_range_m": 29.9792458,
+      "mti_on_peak_velocity_mps": 5.4215939308449075,
+      "mti_off_peak_range_m": 119.9169832,
+      "mti_off_peak_velocity_mps": 0.0,
+      "mti_on_static_band_power_db": -44.35400160455876,
+      "mti_off_static_band_power_db": -19.494201692945634,
+      "static_suppression_db": 24.859799911613127,
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr20/sensing/deep_notch_tdl_snr20_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000104"
+    },
+    {
+      "dataset_id": "deep_notch_tdl_snr20_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 125,
+      "mti_on_cfar_hits": 2,
+      "mti_off_cfar_hits": 3,
+      "mti_on_peak_range_m": 29.9792458,
+      "mti_on_peak_velocity_mps": 5.4215939308449075,
+      "mti_off_peak_range_m": 119.9169832,
+      "mti_off_peak_velocity_mps": 0.0,
+      "mti_on_static_band_power_db": -45.46739413186036,
+      "mti_off_static_band_power_db": -19.445427802922808,
+      "static_suppression_db": 26.021966328937552,
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr20/sensing/deep_notch_tdl_snr20_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000125"
+    },
+    {
+      "dataset_id": "deep_notch_tdl_snr20_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 146,
+      "mti_on_cfar_hits": 8,
+      "mti_off_cfar_hits": 8,
+      "mti_on_peak_range_m": 29.9792458,
+      "mti_on_peak_velocity_mps": 8.132390896267362,
+      "mti_off_peak_range_m": 119.9169832,
+      "mti_off_peak_velocity_mps": 0.0,
+      "mti_on_static_band_power_db": -44.057669112583426,
+      "mti_off_static_band_power_db": -18.933643550425792,
+      "static_suppression_db": 25.124025562157634,
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr20/sensing/deep_notch_tdl_snr20_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000146"
+    },
+    {
+      "dataset_id": "deep_notch_tdl_snr20_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 167,
+      "mti_on_cfar_hits": 2,
+      "mti_off_cfar_hits": 3,
+      "mti_on_peak_range_m": 29.9792458,
+      "mti_on_peak_velocity_mps": 5.4215939308449075,
+      "mti_off_peak_range_m": 119.9169832,
+      "mti_off_peak_velocity_mps": 0.0,
+      "mti_on_static_band_power_db": -45.897603820507754,
+      "mti_off_static_band_power_db": -20.398565909000585,
+      "static_suppression_db": 25.49903791150717,
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr20/sensing/deep_notch_tdl_snr20_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000167"
+    },
+    {
+      "dataset_id": "deep_notch_tdl_snr20_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 168,
+      "mti_on_cfar_hits": 2,
+      "mti_off_cfar_hits": 3,
+      "mti_on_peak_range_m": 29.9792458,
+      "mti_on_peak_velocity_mps": 5.4215939308449075,
+      "mti_off_peak_range_m": 119.9169832,
+      "mti_off_peak_velocity_mps": 0.0,
+      "mti_on_static_band_power_db": -41.68130502188233,
+      "mti_off_static_band_power_db": -19.84534740253395,
+      "static_suppression_db": 21.83595761934838,
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr20/sensing/deep_notch_tdl_snr20_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000168"
+    },
+    {
+      "dataset_id": "deep_notch_tdl_snr20_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 169,
+      "mti_on_cfar_hits": 7,
+      "mti_off_cfar_hits": 6,
+      "mti_on_peak_range_m": 29.9792458,
+      "mti_on_peak_velocity_mps": 4.066195448133681,
+      "mti_off_peak_range_m": 119.9169832,
+      "mti_off_peak_velocity_mps": 0.0,
+      "mti_on_static_band_power_db": -39.11519470901346,
+      "mti_off_static_band_power_db": -19.48523143962912,
+      "static_suppression_db": 19.629963269384337,
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr20/sensing/deep_notch_tdl_snr20_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000169"
+    },
+    {
+      "dataset_id": "deep_notch_tdl_snr20_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 170,
+      "mti_on_cfar_hits": 2,
+      "mti_off_cfar_hits": 3,
+      "mti_on_peak_range_m": 29.9792458,
+      "mti_on_peak_velocity_mps": 5.4215939308449075,
+      "mti_off_peak_range_m": 119.9169832,
+      "mti_off_peak_velocity_mps": 0.0,
+      "mti_on_static_band_power_db": -41.954993046314115,
+      "mti_off_static_band_power_db": -19.28283119907102,
+      "static_suppression_db": 22.672161847243096,
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr20/sensing/deep_notch_tdl_snr20_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000170"
+    },
+    {
+      "dataset_id": "deep_notch_tdl_snr20_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 171,
+      "mti_on_cfar_hits": 2,
+      "mti_off_cfar_hits": 3,
+      "mti_on_peak_range_m": 29.9792458,
+      "mti_on_peak_velocity_mps": 5.4215939308449075,
+      "mti_off_peak_range_m": 119.9169832,
+      "mti_off_peak_velocity_mps": 0.0,
+      "mti_on_static_band_power_db": -42.75599542597098,
+      "mti_off_static_band_power_db": -19.615964893204744,
+      "static_suppression_db": 23.140030532766236,
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr20/sensing/deep_notch_tdl_snr20_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000171"
+    }
+  ],
+  "frames": [
+    {
+      "dataset_id": "deep_notch_tdl_snr20_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 20,
+      "air_frame_seq": 438,
+      "generation": 2,
+      "slow_time_symbols": 100,
+      "channel_bins": 1024,
+      "rd_doppler_bins": 100,
+      "rd_range_bins": 1024,
+      "range_resolution_m": 2.997924580000017,
+      "minimum_range_m": 0.0,
+      "maximum_range_m": 500.0,
+      "range_reference_bin": 0,
+      "nominal_range_reference_bin": 0,
+      "range_reference_confidence": null,
+      "range_reference_m": 0.0,
+      "range_reference": "absolute_round_trip_delay",
+      "velocity_resolution_mps": 1.3553984827112266,
+      "minimum_velocity_mps": -40.0,
+      "maximum_velocity_mps": 40.0,
+      "peak_range_m": 29.9792458,
+      "peak_velocity_mps": 5.4215939308449075,
+      "peak_magnitude_db": -25.20201873779297,
+      "peak_to_median_db": 48.800957647051526,
+      "detector": "os-cfar",
+      "cfar_raw_hits": 2,
+      "cfar_reported_hits": 2,
+      "mti_on_static_band_power_db": -44.47510496111015,
+      "mti_off_static_band_power_db": -19.945988149663393,
+      "mti_static_suppression_db": 24.529116811446755,
+      "runtime_rd_available": true,
+      "runtime_offline_correlation": 0.9999999999999833,
+      "runtime_offline_nmse": 5.1357209523740203e-14,
+      "exact_replay_input": true,
+      "replay_source": "sensing_channel_post_mti",
+      "truth_evaluation": {
+        "truth_targets": 2,
+        "matched_truth_targets": 2,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 1
+      },
+      "truth_evaluation_mti_off": {
+        "truth_targets": 3,
+        "matched_truth_targets": 3,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          },
+          {
+            "range_error_m": -0.08301679999999578,
+            "velocity_error_mps": 0.0
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 0
+      },
+      "calibration_applied": false,
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr20/sensing/deep_notch_tdl_snr20_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000020"
+    },
+    {
+      "dataset_id": "deep_notch_tdl_snr20_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 41,
+      "air_frame_seq": 458,
+      "generation": 2,
+      "slow_time_symbols": 100,
+      "channel_bins": 1024,
+      "rd_doppler_bins": 100,
+      "rd_range_bins": 1024,
+      "range_resolution_m": 2.997924580000017,
+      "minimum_range_m": 0.0,
+      "maximum_range_m": 500.0,
+      "range_reference_bin": 0,
+      "nominal_range_reference_bin": 0,
+      "range_reference_confidence": null,
+      "range_reference_m": 0.0,
+      "range_reference": "absolute_round_trip_delay",
+      "velocity_resolution_mps": 1.3553984827112266,
+      "minimum_velocity_mps": -40.0,
+      "maximum_velocity_mps": 40.0,
+      "peak_range_m": 29.9792458,
+      "peak_velocity_mps": 5.4215939308449075,
+      "peak_magnitude_db": -25.136005401611328,
+      "peak_to_median_db": 50.720437440015715,
+      "detector": "os-cfar",
+      "cfar_raw_hits": 2,
+      "cfar_reported_hits": 2,
+      "mti_on_static_band_power_db": -39.735958190466626,
+      "mti_off_static_band_power_db": -19.93476479785307,
+      "mti_static_suppression_db": 19.801193392613555,
+      "runtime_rd_available": true,
+      "runtime_offline_correlation": 0.9999999999999523,
+      "runtime_offline_nmse": 5.3811501217298364e-14,
+      "exact_replay_input": true,
+      "replay_source": "sensing_channel_post_mti",
+      "truth_evaluation": {
+        "truth_targets": 2,
+        "matched_truth_targets": 2,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 1
+      },
+      "truth_evaluation_mti_off": {
+        "truth_targets": 3,
+        "matched_truth_targets": 3,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          },
+          {
+            "range_error_m": -0.08301679999999578,
+            "velocity_error_mps": 0.0
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 0
+      },
+      "calibration_applied": false,
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr20/sensing/deep_notch_tdl_snr20_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000041"
+    },
+    {
+      "dataset_id": "deep_notch_tdl_snr20_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 62,
+      "air_frame_seq": 479,
+      "generation": 2,
+      "slow_time_symbols": 100,
+      "channel_bins": 1024,
+      "rd_doppler_bins": 100,
+      "rd_range_bins": 1024,
+      "range_resolution_m": 2.997924580000017,
+      "minimum_range_m": 0.0,
+      "maximum_range_m": 500.0,
+      "range_reference_bin": 0,
+      "nominal_range_reference_bin": 0,
+      "range_reference_confidence": null,
+      "range_reference_m": 0.0,
+      "range_reference": "absolute_round_trip_delay",
+      "velocity_resolution_mps": 1.3553984827112266,
+      "minimum_velocity_mps": -40.0,
+      "maximum_velocity_mps": 40.0,
+      "peak_range_m": 29.9792458,
+      "peak_velocity_mps": 5.4215939308449075,
+      "peak_magnitude_db": -24.532909393310547,
+      "peak_to_median_db": 47.15992083967482,
+      "detector": "os-cfar",
+      "cfar_raw_hits": 2,
+      "cfar_reported_hits": 2,
+      "mti_on_static_band_power_db": -40.441798021404836,
+      "mti_off_static_band_power_db": -19.40044482118538,
+      "mti_static_suppression_db": 21.041353200219454,
+      "runtime_rd_available": true,
+      "runtime_offline_correlation": 0.9999999999999962,
+      "runtime_offline_nmse": 4.6440329935006015e-14,
+      "exact_replay_input": true,
+      "replay_source": "sensing_channel_post_mti",
+      "truth_evaluation": {
+        "truth_targets": 2,
+        "matched_truth_targets": 2,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 1
+      },
+      "truth_evaluation_mti_off": {
+        "truth_targets": 3,
+        "matched_truth_targets": 3,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          },
+          {
+            "range_error_m": -0.08301679999999578,
+            "velocity_error_mps": 0.0
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 0
+      },
+      "calibration_applied": false,
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr20/sensing/deep_notch_tdl_snr20_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000062"
+    },
+    {
+      "dataset_id": "deep_notch_tdl_snr20_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 83,
+      "air_frame_seq": 499,
+      "generation": 2,
+      "slow_time_symbols": 100,
+      "channel_bins": 1024,
+      "rd_doppler_bins": 100,
+      "rd_range_bins": 1024,
+      "range_resolution_m": 2.997924580000017,
+      "minimum_range_m": 0.0,
+      "maximum_range_m": 500.0,
+      "range_reference_bin": 0,
+      "nominal_range_reference_bin": 0,
+      "range_reference_confidence": null,
+      "range_reference_m": 0.0,
+      "range_reference": "absolute_round_trip_delay",
+      "velocity_resolution_mps": 1.3553984827112266,
+      "minimum_velocity_mps": -40.0,
+      "maximum_velocity_mps": 40.0,
+      "peak_range_m": 29.9792458,
+      "peak_velocity_mps": 5.4215939308449075,
+      "peak_magnitude_db": -26.83808135986328,
+      "peak_to_median_db": 46.16175134662355,
+      "detector": "os-cfar",
+      "cfar_raw_hits": 2,
+      "cfar_reported_hits": 2,
+      "mti_on_static_band_power_db": -44.98294815273324,
+      "mti_off_static_band_power_db": -19.764999936702164,
+      "mti_static_suppression_db": 25.21794821603108,
+      "runtime_rd_available": true,
+      "runtime_offline_correlation": 0.9999999999999845,
+      "runtime_offline_nmse": 4.480920677941377e-14,
+      "exact_replay_input": true,
+      "replay_source": "sensing_channel_post_mti",
+      "truth_evaluation": {
+        "truth_targets": 2,
+        "matched_truth_targets": 2,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": -1.0661954481336808
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 1
+      },
+      "truth_evaluation_mti_off": {
+        "truth_targets": 3,
+        "matched_truth_targets": 3,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          },
+          {
+            "range_error_m": -0.08301679999999578,
+            "velocity_error_mps": 0.0
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 0
+      },
+      "calibration_applied": false,
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr20/sensing/deep_notch_tdl_snr20_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000083"
+    },
+    {
+      "dataset_id": "deep_notch_tdl_snr20_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 104,
+      "air_frame_seq": 521,
+      "generation": 2,
+      "slow_time_symbols": 100,
+      "channel_bins": 1024,
+      "rd_doppler_bins": 100,
+      "rd_range_bins": 1024,
+      "range_resolution_m": 2.997924580000017,
+      "minimum_range_m": 0.0,
+      "maximum_range_m": 500.0,
+      "range_reference_bin": 0,
+      "nominal_range_reference_bin": 0,
+      "range_reference_confidence": null,
+      "range_reference_m": 0.0,
+      "range_reference": "absolute_round_trip_delay",
+      "velocity_resolution_mps": 1.3553984827112266,
+      "minimum_velocity_mps": -40.0,
+      "maximum_velocity_mps": 40.0,
+      "peak_range_m": 29.9792458,
+      "peak_velocity_mps": 5.4215939308449075,
+      "peak_magnitude_db": -24.779338836669922,
+      "peak_to_median_db": 46.865921242701546,
+      "detector": "os-cfar",
+      "cfar_raw_hits": 2,
+      "cfar_reported_hits": 2,
+      "mti_on_static_band_power_db": -44.35400160455876,
+      "mti_off_static_band_power_db": -19.494201692945634,
+      "mti_static_suppression_db": 24.859799911613127,
+      "runtime_rd_available": true,
+      "runtime_offline_correlation": 0.9999999999999721,
+      "runtime_offline_nmse": 4.594499507248584e-14,
+      "exact_replay_input": true,
+      "replay_source": "sensing_channel_post_mti",
+      "truth_evaluation": {
+        "truth_targets": 2,
+        "matched_truth_targets": 2,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 1
+      },
+      "truth_evaluation_mti_off": {
+        "truth_targets": 3,
+        "matched_truth_targets": 3,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          },
+          {
+            "range_error_m": -0.08301679999999578,
+            "velocity_error_mps": 0.0
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 0
+      },
+      "calibration_applied": false,
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr20/sensing/deep_notch_tdl_snr20_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000104"
+    },
+    {
+      "dataset_id": "deep_notch_tdl_snr20_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 125,
+      "air_frame_seq": 543,
+      "generation": 2,
+      "slow_time_symbols": 100,
+      "channel_bins": 1024,
+      "rd_doppler_bins": 100,
+      "rd_range_bins": 1024,
+      "range_resolution_m": 2.997924580000017,
+      "minimum_range_m": 0.0,
+      "maximum_range_m": 500.0,
+      "range_reference_bin": 0,
+      "nominal_range_reference_bin": 0,
+      "range_reference_confidence": null,
+      "range_reference_m": 0.0,
+      "range_reference": "absolute_round_trip_delay",
+      "velocity_resolution_mps": 1.3553984827112266,
+      "minimum_velocity_mps": -40.0,
+      "maximum_velocity_mps": 40.0,
+      "peak_range_m": 29.9792458,
+      "peak_velocity_mps": 5.4215939308449075,
+      "peak_magnitude_db": -24.574283599853516,
+      "peak_to_median_db": 46.701336345092095,
+      "detector": "os-cfar",
+      "cfar_raw_hits": 2,
+      "cfar_reported_hits": 2,
+      "mti_on_static_band_power_db": -45.46739413186036,
+      "mti_off_static_band_power_db": -19.445427802922808,
+      "mti_static_suppression_db": 26.021966328937552,
+      "runtime_rd_available": true,
+      "runtime_offline_correlation": 0.9999999999999838,
+      "runtime_offline_nmse": 4.590968802922808e-14,
+      "exact_replay_input": true,
+      "replay_source": "sensing_channel_post_mti",
+      "truth_evaluation": {
+        "truth_targets": 2,
+        "matched_truth_targets": 2,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 1
+      },
+      "truth_evaluation_mti_off": {
+        "truth_targets": 3,
+        "matched_truth_targets": 3,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          },
+          {
+            "range_error_m": -0.08301679999999578,
+            "velocity_error_mps": 0.0
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 0
+      },
+      "calibration_applied": false,
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr20/sensing/deep_notch_tdl_snr20_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000125"
+    },
+    {
+      "dataset_id": "deep_notch_tdl_snr20_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 146,
+      "air_frame_seq": 563,
+      "generation": 2,
+      "slow_time_symbols": 100,
+      "channel_bins": 1024,
+      "rd_doppler_bins": 100,
+      "rd_range_bins": 1024,
+      "range_resolution_m": 2.997924580000017,
+      "minimum_range_m": 0.0,
+      "maximum_range_m": 500.0,
+      "range_reference_bin": 0,
+      "nominal_range_reference_bin": 0,
+      "range_reference_confidence": null,
+      "range_reference_m": 0.0,
+      "range_reference": "absolute_round_trip_delay",
+      "velocity_resolution_mps": 1.3553984827112266,
+      "minimum_velocity_mps": -40.0,
+      "maximum_velocity_mps": 40.0,
+      "peak_range_m": 29.9792458,
+      "peak_velocity_mps": 8.132390896267362,
+      "peak_magnitude_db": -28.82481575012207,
+      "peak_to_median_db": 41.11221635603623,
+      "detector": "os-cfar",
+      "cfar_raw_hits": 8,
+      "cfar_reported_hits": 8,
+      "mti_on_static_band_power_db": -44.057669112583426,
+      "mti_off_static_band_power_db": -18.933643550425792,
+      "mti_static_suppression_db": 25.124025562157634,
+      "runtime_rd_available": true,
+      "runtime_offline_correlation": 0.9999999999999497,
+      "runtime_offline_nmse": 4.681595728638935e-14,
+      "exact_replay_input": true,
+      "replay_source": "sensing_channel_post_mti",
+      "truth_evaluation": {
+        "truth_targets": 2,
+        "matched_truth_targets": 2,
+        "false_detections": 6,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 3.1323908962673617
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 1
+      },
+      "truth_evaluation_mti_off": {
+        "truth_targets": 3,
+        "matched_truth_targets": 3,
+        "false_detections": 5,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 3.1323908962673617
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 1.6446015172887731
+          },
+          {
+            "range_error_m": -0.08301679999999578,
+            "velocity_error_mps": 0.0
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 0
+      },
+      "calibration_applied": false,
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr20/sensing/deep_notch_tdl_snr20_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000146"
+    },
+    {
+      "dataset_id": "deep_notch_tdl_snr20_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 167,
+      "air_frame_seq": 621,
+      "generation": 2,
+      "slow_time_symbols": 100,
+      "channel_bins": 1024,
+      "rd_doppler_bins": 100,
+      "rd_range_bins": 1024,
+      "range_resolution_m": 2.997924580000017,
+      "minimum_range_m": 0.0,
+      "maximum_range_m": 500.0,
+      "range_reference_bin": 0,
+      "nominal_range_reference_bin": 0,
+      "range_reference_confidence": null,
+      "range_reference_m": 0.0,
+      "range_reference": "absolute_round_trip_delay",
+      "velocity_resolution_mps": 1.3553984827112266,
+      "minimum_velocity_mps": -40.0,
+      "maximum_velocity_mps": 40.0,
+      "peak_range_m": 29.9792458,
+      "peak_velocity_mps": 5.4215939308449075,
+      "peak_magnitude_db": -25.719511032104492,
+      "peak_to_median_db": 53.40636438791748,
+      "detector": "os-cfar",
+      "cfar_raw_hits": 2,
+      "cfar_reported_hits": 2,
+      "mti_on_static_band_power_db": -45.897603820507754,
+      "mti_off_static_band_power_db": -20.398565909000585,
+      "mti_static_suppression_db": 25.49903791150717,
+      "runtime_rd_available": true,
+      "runtime_offline_correlation": 0.9999999999999647,
+      "runtime_offline_nmse": 4.681167016934179e-14,
+      "exact_replay_input": true,
+      "replay_source": "sensing_channel_post_mti",
+      "truth_evaluation": {
+        "truth_targets": 2,
+        "matched_truth_targets": 2,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 1
+      },
+      "truth_evaluation_mti_off": {
+        "truth_targets": 3,
+        "matched_truth_targets": 3,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          },
+          {
+            "range_error_m": -0.08301679999999578,
+            "velocity_error_mps": 0.0
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 0
+      },
+      "calibration_applied": false,
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr20/sensing/deep_notch_tdl_snr20_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000167"
+    },
+    {
+      "dataset_id": "deep_notch_tdl_snr20_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 168,
+      "air_frame_seq": 641,
+      "generation": 2,
+      "slow_time_symbols": 100,
+      "channel_bins": 1024,
+      "rd_doppler_bins": 100,
+      "rd_range_bins": 1024,
+      "range_resolution_m": 2.997924580000017,
+      "minimum_range_m": 0.0,
+      "maximum_range_m": 500.0,
+      "range_reference_bin": 0,
+      "nominal_range_reference_bin": 0,
+      "range_reference_confidence": null,
+      "range_reference_m": 0.0,
+      "range_reference": "absolute_round_trip_delay",
+      "velocity_resolution_mps": 1.3553984827112266,
+      "minimum_velocity_mps": -40.0,
+      "maximum_velocity_mps": 40.0,
+      "peak_range_m": 29.9792458,
+      "peak_velocity_mps": 5.4215939308449075,
+      "peak_magnitude_db": -25.49077606201172,
+      "peak_to_median_db": 48.23893651063293,
+      "detector": "os-cfar",
+      "cfar_raw_hits": 2,
+      "cfar_reported_hits": 2,
+      "mti_on_static_band_power_db": -41.68130502188233,
+      "mti_off_static_band_power_db": -19.84534740253395,
+      "mti_static_suppression_db": 21.83595761934838,
+      "runtime_rd_available": true,
+      "runtime_offline_correlation": 0.9999999999999619,
+      "runtime_offline_nmse": 4.939225316844299e-14,
+      "exact_replay_input": true,
+      "replay_source": "sensing_channel_post_mti",
+      "truth_evaluation": {
+        "truth_targets": 2,
+        "matched_truth_targets": 2,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 1
+      },
+      "truth_evaluation_mti_off": {
+        "truth_targets": 3,
+        "matched_truth_targets": 3,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          },
+          {
+            "range_error_m": -0.08301679999999578,
+            "velocity_error_mps": 0.0
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 0
+      },
+      "calibration_applied": false,
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr20/sensing/deep_notch_tdl_snr20_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000168"
+    },
+    {
+      "dataset_id": "deep_notch_tdl_snr20_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 169,
+      "air_frame_seq": 674,
+      "generation": 2,
+      "slow_time_symbols": 100,
+      "channel_bins": 1024,
+      "rd_doppler_bins": 100,
+      "rd_range_bins": 1024,
+      "range_resolution_m": 2.997924580000017,
+      "minimum_range_m": 0.0,
+      "maximum_range_m": 500.0,
+      "range_reference_bin": 0,
+      "nominal_range_reference_bin": 0,
+      "range_reference_confidence": null,
+      "range_reference_m": 0.0,
+      "range_reference": "absolute_round_trip_delay",
+      "velocity_resolution_mps": 1.3553984827112266,
+      "minimum_velocity_mps": -40.0,
+      "maximum_velocity_mps": 40.0,
+      "peak_range_m": 29.9792458,
+      "peak_velocity_mps": 4.066195448133681,
+      "peak_magnitude_db": -28.47872543334961,
+      "peak_to_median_db": 43.75513578521602,
+      "detector": "os-cfar",
+      "cfar_raw_hits": 7,
+      "cfar_reported_hits": 7,
+      "mti_on_static_band_power_db": -39.11519470901346,
+      "mti_off_static_band_power_db": -19.48523143962912,
+      "mti_static_suppression_db": 19.629963269384337,
+      "runtime_rd_available": true,
+      "runtime_offline_correlation": 0.9999999999999618,
+      "runtime_offline_nmse": 4.6416113040454654e-14,
+      "exact_replay_input": true,
+      "replay_source": "sensing_channel_post_mti",
+      "truth_evaluation": {
+        "truth_targets": 2,
+        "matched_truth_targets": 2,
+        "false_detections": 5,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": -0.9338045518663192
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 1
+      },
+      "truth_evaluation_mti_off": {
+        "truth_targets": 3,
+        "matched_truth_targets": 2,
+        "false_detections": 4,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": -0.9338045518663192
+          },
+          {
+            "range_error_m": -0.08301679999999578,
+            "velocity_error_mps": 0.0
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 0
+      },
+      "calibration_applied": false,
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr20/sensing/deep_notch_tdl_snr20_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000169"
+    },
+    {
+      "dataset_id": "deep_notch_tdl_snr20_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 170,
+      "air_frame_seq": 747,
+      "generation": 2,
+      "slow_time_symbols": 100,
+      "channel_bins": 1024,
+      "rd_doppler_bins": 100,
+      "rd_range_bins": 1024,
+      "range_resolution_m": 2.997924580000017,
+      "minimum_range_m": 0.0,
+      "maximum_range_m": 500.0,
+      "range_reference_bin": 0,
+      "nominal_range_reference_bin": 0,
+      "range_reference_confidence": null,
+      "range_reference_m": 0.0,
+      "range_reference": "absolute_round_trip_delay",
+      "velocity_resolution_mps": 1.3553984827112266,
+      "minimum_velocity_mps": -40.0,
+      "maximum_velocity_mps": 40.0,
+      "peak_range_m": 29.9792458,
+      "peak_velocity_mps": 5.4215939308449075,
+      "peak_magnitude_db": -24.843576431274414,
+      "peak_to_median_db": 45.92356292029068,
+      "detector": "os-cfar",
+      "cfar_raw_hits": 2,
+      "cfar_reported_hits": 2,
+      "mti_on_static_band_power_db": -41.954993046314115,
+      "mti_off_static_band_power_db": -19.28283119907102,
+      "mti_static_suppression_db": 22.672161847243096,
+      "runtime_rd_available": true,
+      "runtime_offline_correlation": 0.999999999999964,
+      "runtime_offline_nmse": 4.836958803815131e-14,
+      "exact_replay_input": true,
+      "replay_source": "sensing_channel_post_mti",
+      "truth_evaluation": {
+        "truth_targets": 2,
+        "matched_truth_targets": 2,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 1
+      },
+      "truth_evaluation_mti_off": {
+        "truth_targets": 3,
+        "matched_truth_targets": 3,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          },
+          {
+            "range_error_m": -0.08301679999999578,
+            "velocity_error_mps": 0.0
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 0
+      },
+      "calibration_applied": false,
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr20/sensing/deep_notch_tdl_snr20_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000170"
+    },
+    {
+      "dataset_id": "deep_notch_tdl_snr20_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "local_capture_index": 171,
+      "air_frame_seq": 771,
+      "generation": 2,
+      "slow_time_symbols": 100,
+      "channel_bins": 1024,
+      "rd_doppler_bins": 100,
+      "rd_range_bins": 1024,
+      "range_resolution_m": 2.997924580000017,
+      "minimum_range_m": 0.0,
+      "maximum_range_m": 500.0,
+      "range_reference_bin": 0,
+      "nominal_range_reference_bin": 0,
+      "range_reference_confidence": null,
+      "range_reference_m": 0.0,
+      "range_reference": "absolute_round_trip_delay",
+      "velocity_resolution_mps": 1.3553984827112266,
+      "minimum_velocity_mps": -40.0,
+      "maximum_velocity_mps": 40.0,
+      "peak_range_m": 29.9792458,
+      "peak_velocity_mps": 5.4215939308449075,
+      "peak_magnitude_db": -25.12347412109375,
+      "peak_to_median_db": 46.765758914390844,
+      "detector": "os-cfar",
+      "cfar_raw_hits": 2,
+      "cfar_reported_hits": 2,
+      "mti_on_static_band_power_db": -42.75599542597098,
+      "mti_off_static_band_power_db": -19.615964893204744,
+      "mti_static_suppression_db": 23.140030532766236,
+      "runtime_rd_available": true,
+      "runtime_offline_correlation": 0.9999999999999979,
+      "runtime_offline_nmse": 4.7267355349316633e-14,
+      "exact_replay_input": true,
+      "replay_source": "sensing_channel_post_mti",
+      "truth_evaluation": {
+        "truth_targets": 2,
+        "matched_truth_targets": 2,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 1
+      },
+      "truth_evaluation_mti_off": {
+        "truth_targets": 3,
+        "matched_truth_targets": 3,
+        "false_detections": 0,
+        "range_gate_m": 7.494811450000043,
+        "velocity_gate_mps": 3.3884962067780666,
+        "matches": [
+          {
+            "range_error_m": -0.020754199999998946,
+            "velocity_error_mps": 0.4215939308449075
+          },
+          {
+            "range_error_m": -0.051885499999997364,
+            "velocity_error_mps": 0.28920303457754626
+          },
+          {
+            "range_error_m": -0.08301679999999578,
+            "velocity_error_mps": 0.0
+          }
+        ],
+        "configured_truth_targets": 3,
+        "mti_suppressed_truth_targets": 0
+      },
+      "calibration_applied": false,
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr20/sensing/deep_notch_tdl_snr20_bs/nodes/bs0/roles/bs_monostatic_rx_ch0/frames/frame000000171"
+    }
+  ],
+  "tracks": [
+    {
+      "dataset_id": "deep_notch_tdl_snr20_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "range_m": 29.9792458,
+      "velocity_mps": 5.534543804404176,
+      "peak_magnitude_db": -24.532909393310547,
+      "observations": 12,
+      "frames_observed": 12
+    },
+    {
+      "dataset_id": "deep_notch_tdl_snr20_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "range_m": 74.94811449999999,
+      "velocity_mps": -2.8237468389817226,
+      "peak_magnitude_db": -30.33644676208496,
+      "observations": 12,
+      "frames_observed": 12
+    },
+    {
+      "dataset_id": "deep_notch_tdl_snr20_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "range_m": 29.9792458,
+      "velocity_mps": 14.909383309823493,
+      "peak_magnitude_db": -35.782981872558594,
+      "observations": 2,
+      "frames_observed": 2
+    },
+    {
+      "dataset_id": "deep_notch_tdl_snr20_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "range_m": 119.9169832,
+      "velocity_mps": 27.107969654224537,
+      "peak_magnitude_db": -35.60809326171875,
+      "observations": 1,
+      "frames_observed": 1
+    },
+    {
+      "dataset_id": "deep_notch_tdl_snr20_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "range_m": 119.9169832,
+      "velocity_mps": -27.107969654224537,
+      "peak_magnitude_db": -35.63445281982422,
+      "observations": 1,
+      "frames_observed": 1
+    },
+    {
+      "dataset_id": "deep_notch_tdl_snr20_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "range_m": 119.9169832,
+      "velocity_mps": 13.553984827112268,
+      "peak_magnitude_db": -37.25404357910156,
+      "observations": 1,
+      "frames_observed": 1
+    },
+    {
+      "dataset_id": "deep_notch_tdl_snr20_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "range_m": 119.9169832,
+      "velocity_mps": -13.553984827112268,
+      "peak_magnitude_db": -37.27699279785156,
+      "observations": 1,
+      "frames_observed": 1
+    },
+    {
+      "dataset_id": "deep_notch_tdl_snr20_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "range_m": 119.9169832,
+      "velocity_mps": 39.30655599862558,
+      "peak_magnitude_db": -37.9511604309082,
+      "observations": 1,
+      "frames_observed": 1
+    },
+    {
+      "dataset_id": "deep_notch_tdl_snr20_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "range_m": 74.9481145,
+      "velocity_mps": -10.843187861689815,
+      "peak_magnitude_db": -39.104591369628906,
+      "observations": 1,
+      "frames_observed": 1
+    },
+    {
+      "dataset_id": "deep_notch_tdl_snr20_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "range_m": 29.9792458,
+      "velocity_mps": -10.843187861689815,
+      "peak_magnitude_db": -39.33698272705078,
+      "observations": 1,
+      "frames_observed": 1
+    },
+    {
+      "dataset_id": "deep_notch_tdl_snr20_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "range_m": 74.9481145,
+      "velocity_mps": 4.066195448133681,
+      "peak_magnitude_db": -40.68334197998047,
+      "observations": 1,
+      "frames_observed": 1
+    },
+    {
+      "dataset_id": "deep_notch_tdl_snr20_bs",
+      "role": "bs_monostatic_rx_ch0",
+      "range_m": 74.9481145,
+      "velocity_mps": 16.264781792534723,
+      "peak_magnitude_db": -43.139442443847656,
+      "observations": 1,
+      "frames_observed": 1
+    }
+  ],
+  "plots": [],
+  "videos": []
+}

@@ -37,6 +37,12 @@ ofdm_frame:
   midframe_pilot_symbols: [19, 39, 59, 79]  # Mid-frame BPSK pilot symbol indices; comb-pilot RE keep comb-pilot sequence
   midframe_pilot_seed: 1296453708  # Deterministic mid-frame BPSK pilot seed; must match TX/RX
 
+# ===== Static constellation / power allocation =====
+# Must be identical to BS when enabled. See docs/Power_Control/config for examples.
+power_control:
+  enabled: false
+  dynamic_enabled: false  # Phase 4 receives and acknowledges BS-generated plans.
+
 # ===== Downlink =====
 downlink:
   center_freq: 2400000000  # RF center frequency (Hz)

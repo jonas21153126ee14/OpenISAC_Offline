@@ -1,5 +1,7 @@
 #pragma once
 
+#include "power_control/AllocationPlan.hpp"
+
 #include <complex>
 #include <cstddef>
 #include <cstdint>
@@ -167,6 +169,17 @@ struct SensingMetadata {
     std::string calibration_sha256;
 };
 
+struct PowerControlCandidateMetadata {
+    power_control::AllocationPlan plan;
+    std::uint64_t source_air_frame = 0;
+    std::uint64_t csi_observations = 0;
+    double csi_raw_mean_gain = 0.0;
+    double csi_normalized_mean_gain = 0.0;
+    double matched_filter_metric = 0.0;
+    double reciprocal_filter_metric = 0.0;
+    std::string status{"candidate_not_applied"};
+};
+
 struct CaptureRecord {
     CaptureRole role = CaptureRole::BsDownlinkTx;
     CaptureKind kind = CaptureKind::CommunicationFrame;
@@ -176,6 +189,14 @@ struct CaptureRecord {
     RfMetadata rf;
     CaptureArtifacts artifacts;
     SensingMetadata sensing;
+
+    // Optional per-subcarrier constellation/power contract shared by the
+    // Phase 0 recorder schema and the Phase 1 runtime modem.
+    std::optional<power_control::AllocationPlan> power_control_plan;
+
+    // Phase 3 BS optimizer output. This is diagnostic metadata only: the
+    // candidate is not applied to the transmitted waveform until Phase 4.
+    std::optional<PowerControlCandidateMetadata> power_control_candidate;
 
     std::string rx_grid_stage;
     std::string channel_estimator;

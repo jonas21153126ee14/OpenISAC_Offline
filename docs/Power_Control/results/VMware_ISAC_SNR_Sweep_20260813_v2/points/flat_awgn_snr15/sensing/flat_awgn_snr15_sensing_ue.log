@@ -1,0 +1,108 @@
+[INFO] [UHD] linux; GNU C++ version 13.3.0; Boost_108300; UHD_4.9.0.HEAD-0-g9ec1f582
+[WARNING] [UHD] Failed to set desired affinity for thread
+# * Codec -----------------------------------------
+#    ** Type                      = LDPC
+#    ** Info. bits (K)            = 504
+#    ** Codeword size (N_cw)      = 1008
+#    ** Frame size (N)            = 1008
+#    ** Code rate                 = 0.5 (1/2)
+# * Encoder ---------------------------------------
+#    ** Type                      = LDPC_H
+#    ** Info. bits (K)            = 504
+#    ** Codeword size (N)         = 1008
+#    ** Code rate (R)             = 0.500000
+#    ** Systematic                = yes
+#    ** H matrix path             = /mnt/hgfs/SDR/OpenISAC_Different_Ver/OpenISAC_Offline_Power_Control/LDPC_504_1008.alist
+#    ** H matrix reordering       = NONE
+#    ** G build method            = IDENTITY
+# * Decoder ---------------------------------------
+#    ** Type (D)                  = BP_HORIZONTAL_LAYERED
+#    ** Implementation            = NMS
+#    ** Info. bits (K)            = 504
+#    ** Codeword size (N_cw)      = 1008
+#    ** Code rate (R)             = 0.500000
+#    ** Systematic                = yes
+#    ** Seed                      = 0
+#    ** H matrix path             = /mnt/hgfs/SDR/OpenISAC_Different_Ver/OpenISAC_Offline_Power_Control/LDPC_504_1008.alist
+#    ** H matrix reordering       = NONE
+#    ** SIMD strategy             = INTER
+#    ** Num. of iterations (i)    = 6
+#    ** Normalize factor          = 1.000000
+#    ** Stop criterion (syndrome) = on
+#    ** Stop criterion depth      = 1
+(WW) Info bits positions not provided, trying to extract them from the generator matrix...
+# * Codec -----------------------------------------
+#    ** Type                      = LDPC
+#    ** Info. bits (K)            = 504
+#    ** Codeword size (N_cw)      = 1008
+#    ** Frame size (N)            = 1008
+#    ** Code rate                 = 0.5 (1/2)
+# * Encoder ---------------------------------------
+#    ** Type                      = LDPC_H
+#    ** Info. bits (K)            = 504
+#    ** Codeword size (N)         = 1008
+#    ** Code rate (R)             = 0.500000
+#    ** Systematic                = yes
+#    ** H matrix path             = /mnt/hgfs/SDR/OpenISAC_Different_Ver/OpenISAC_Offline_Power_Control/LDPC_504_1008.alist
+#    ** H matrix reordering       = NONE
+#    ** G build method            = IDENTITY
+# * Decoder ---------------------------------------
+#    ** Type (D)                  = BP_HORIZONTAL_LAYERED
+#    ** Implementation            = NMS
+#    ** Info. bits (K)            = 504
+#    ** Codeword size (N_cw)      = 1008
+#    ** Code rate (R)             = 0.500000
+#    ** Systematic                = yes
+#    ** Seed                      = 0
+#    ** H matrix path             = /mnt/hgfs/SDR/OpenISAC_Different_Ver/OpenISAC_Offline_Power_Control/LDPC_504_1008.alist
+#    ** H matrix reordering       = NONE
+#    ** SIMD strategy             = INTER
+#    ** Num. of iterations (i)    = 6
+#    ** Normalize factor          = 1.000000
+#    ** Stop criterion (syndrome) = on
+#    ** Stop criterion depth      = 1
+(WW) Info bits positions not provided, trying to extract them from the generator matrix...
+[WARNING] [UHD] Failed to set desired affinity for thread
+[WARN ] [demod] [UE CPU demod] cpu_cores.demod_worker_cpu_cores is empty; running 1 unbound demod worker. Configure dedicated cores for stable real-time performance.
+[INFO ] [sync] Sync found at pos: 116352 with peak/avg: 29.0552 dB (peak=35.03 dB, avg=5.97475 dB) Threshold: 20 dB
+[INFO ] [sync] CP CFO ZC refine alias candidates:
+   k=-17 peak=6.57dB
+   k=-16 peak=6.93dB
+   k=-15 peak=10.29dB
+   k=-14 peak=10.76dB
+   k=-13 peak=10.72dB
+   k=-12 peak=11.63dB
+   k=-11 peak=14.05dB
+   k=-10 peak=15.07dB
+   k=-9 peak=27.01dB
+   k=-8 peak=32.90dB
+   k=-7 peak=33.15dB
+   k=-6 peak=33.52dB
+   k=-5 peak=33.81dB
+   k=-4 peak=34.05dB
+   k=-3 peak=34.24dB
+   k=-2 peak=34.52dB
+   k=-1 peak=34.75dB
+  *k=0 peak=35.03dB
+   k=1 peak=34.83dB
+   k=2 peak=34.63dB
+   k=3 peak=34.43dB
+   k=4 peak=34.23dB
+   k=5 peak=33.97dB
+   k=6 peak=33.73dB
+   k=7 peak=33.47dB
+   k=8 peak=33.15dB
+   k=9 peak=12.46dB
+   k=10 peak=10.83dB
+   k=11 peak=8.25dB
+   k=12 peak=8.80dB
+   k=13 peak=10.77dB
+   k=14 peak=9.59dB
+   k=15 peak=8.57dB
+   k=16 peak=7.05dB
+   k=17 peak=5.66dB
+[INFO ] [sync] CP CFO alias refine: modulo CFO=-3.60134 Hz, alias index=0, refined CFO=-3.60134 Hz
+[INFO ] [sync] CFO estimate: -3.60134 Hz (using 200 symbols)
+[INFO ] [sync] [UE] receiver state NORMAL; downlink and uplink payload traffic may start.
+[WARN ] [demod] [Power_Control_Phase4] invalid plan announcement: invalid allocation plan: constellation_ids[38] is unknown; constellation_ids[40] is unknown; constellation_ids[42] is unknown; constellation_ids[47] is unknown; constellation_ids[66] is unknown; constellation_ids[72] is unknown; constellation_ids[73] is unknown; constellation_ids[89] is unknown; constellation_ids[90] is unknown; constellation_ids[95] is unknown; constellation_ids[99] is unknown; constellation_ids[113] is unknown; constellation_ids[117] is unknown; constellation_ids[119] is unknown; constellation_ids[120] is unknown; constellation_ids[121] is unknown; constellation_ids[122] is unknown; constellation_ids[138] is unknown; constellation_ids[139] is unknown; constellation_ids[143] is unknown; constellation_ids[144] is unknown; constellation_ids[147] is unknown; constellation_ids[164] is unknown; constellation_ids[166] is unknown; constellation_ids[168] is unknown; constellation_ids[170] is unknown; constellation_ids[173] is unknown; power_linear[37] must be finite and positive; power_linear[42] must be finite and positive; power_linear[45] must be finite and positive; power_linear[69] must be finite and positive; power_linear[87] must be finite and positive; power_linear[119] must be finite and positive; power_linear[149] must be finite and positive; power_linear[163] must be finite and positive; power_linear[170] must be finite and positive; peak_power must not be below average_power; power_linear[36] exceeds peak_power; power_linear[39] exceeds peak_power; power_linear[40] exceeds peak_power; power_linear[41] exceeds peak_power; power_linear[43] exceeds peak_power; power_linear[65] exceeds peak_power; power_linear[67] exceeds peak_power; power_linear[68] exceeds peak_power; power_linear[70] exceeds peak_power; power_linear[71] exceeds peak_power; power_linear[88] exceeds peak_power; power_linear[89] exceeds peak_power; power_linear[93] exceeds peak_power; power_linear[94] exceeds peak_power; power_linear[95] exceeds peak_power; power_linear[112] exceeds peak_power; power_linear[121] exceeds peak_power; power_linear[137] exceeds peak_power; power_linear[138] exceeds peak_power; power_linear[140] exceeds peak_power; power_linear[141] exceeds peak_power; power_linear[142] exceeds peak_power; power_linear[143] exceeds peak_power; power_linear[147] exceeds peak_power; power_linear[162] exceeds peak_power; power_linear[164] exceeds peak_power; power_linear[166] exceeds peak_power; power_linear[167] exceeds peak_power; power_linear[168] exceeds peak_power
+[INFO ] [sync] Adjusting RX frequency by: 9.40181 Hz

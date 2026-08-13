@@ -1,0 +1,384 @@
+[INFO] [UHD] linux; GNU C++ version 13.3.0; Boost_108300; UHD_4.9.0.HEAD-0-g9ec1f582
+[WARNING] [UHD] Failed to set desired affinity for thread
+# * Codec -----------------------------------------
+#    ** Type                      = LDPC
+#    ** Info. bits (K)            = 504
+#    ** Codeword size (N_cw)      = 1008
+#    ** Frame size (N)            = 1008
+#    ** Code rate                 = 0.5 (1/2)
+# * Encoder ---------------------------------------
+#    ** Type                      = LDPC_H
+#    ** Info. bits (K)            = 504
+#    ** Codeword size (N)         = 1008
+#    ** Code rate (R)             = 0.500000
+#    ** Systematic                = yes
+#    ** H matrix path             = /mnt/hgfs/SDR/OpenISAC_Different_Ver/OpenISAC_Offline_Power_Control/LDPC_504_1008.alist
+#    ** H matrix reordering       = NONE
+#    ** G build method            = IDENTITY
+# * Decoder ---------------------------------------
+#    ** Type (D)                  = BP_HORIZONTAL_LAYERED
+#    ** Implementation            = NMS
+#    ** Info. bits (K)            = 504
+#    ** Codeword size (N_cw)      = 1008
+#    ** Code rate (R)             = 0.500000
+#    ** Systematic                = yes
+#    ** Seed                      = 0
+#    ** H matrix path             = /mnt/hgfs/SDR/OpenISAC_Different_Ver/OpenISAC_Offline_Power_Control/LDPC_504_1008.alist
+#    ** H matrix reordering       = NONE
+#    ** SIMD strategy             = INTER
+#    ** Num. of iterations (i)    = 6
+#    ** Normalize factor          = 1.000000
+#    ** Stop criterion (syndrome) = on
+#    ** Stop criterion depth      = 1
+(WW) Info bits positions not provided, trying to extract them from the generator matrix...
+# * Codec -----------------------------------------
+#    ** Type                      = LDPC
+#    ** Info. bits (K)            = 504
+#    ** Codeword size (N_cw)      = 1008
+#    ** Frame size (N)            = 1008
+#    ** Code rate                 = 0.5 (1/2)
+# * Encoder ---------------------------------------
+#    ** Type                      = LDPC_H
+#    ** Info. bits (K)            = 504
+#    ** Codeword size (N)         = 1008
+#    ** Code rate (R)             = 0.500000
+#    ** Systematic                = yes
+#    ** H matrix path             = /mnt/hgfs/SDR/OpenISAC_Different_Ver/OpenISAC_Offline_Power_Control/LDPC_504_1008.alist
+#    ** H matrix reordering       = NONE
+#    ** G build method            = IDENTITY
+# * Decoder ---------------------------------------
+#    ** Type (D)                  = BP_HORIZONTAL_LAYERED
+#    ** Implementation            = NMS
+#    ** Info. bits (K)            = 504
+#    ** Codeword size (N_cw)      = 1008
+#    ** Code rate (R)             = 0.500000
+#    ** Systematic                = yes
+#    ** Seed                      = 0
+#    ** H matrix path             = /mnt/hgfs/SDR/OpenISAC_Different_Ver/OpenISAC_Offline_Power_Control/LDPC_504_1008.alist
+#    ** H matrix reordering       = NONE
+#    ** SIMD strategy             = INTER
+#    ** Num. of iterations (i)    = 6
+#    ** Normalize factor          = 1.000000
+#    ** Stop criterion (syndrome) = on
+#    ** Stop criterion depth      = 1
+(WW) Info bits positions not provided, trying to extract them from the generator matrix...
+[WARNING] [UHD] Failed to set desired affinity for thread
+[WARN ] [demod] [UE CPU demod] cpu_cores.demod_worker_cpu_cores is empty; running 1 unbound demod worker. Configure dedicated cores for stable real-time performance.
+[INFO ] [sync] Sync found at pos: 1152 with peak/avg: 29.1358 dB (peak=44.9969 dB, avg=15.8611 dB) Threshold: 20 dB
+[INFO ] [sync] CP CFO ZC refine alias candidates:
+   k=-17 peak=16.83dB
+   k=-16 peak=15.98dB
+   k=-15 peak=15.74dB
+   k=-14 peak=18.58dB
+   k=-13 peak=20.95dB
+   k=-12 peak=21.97dB
+   k=-11 peak=21.32dB
+   k=-10 peak=20.87dB
+   k=-9 peak=39.72dB
+   k=-8 peak=43.13dB
+   k=-7 peak=43.39dB
+   k=-6 peak=43.65dB
+   k=-5 peak=43.87dB
+   k=-4 peak=44.15dB
+   k=-3 peak=44.40dB
+   k=-2 peak=44.59dB
+   k=-1 peak=44.78dB
+  *k=0 peak=45.00dB
+   k=1 peak=44.77dB
+   k=2 peak=44.58dB
+   k=3 peak=44.28dB
+   k=4 peak=44.04dB
+   k=5 peak=43.73dB
+   k=6 peak=43.42dB
+   k=7 peak=43.18dB
+   k=8 peak=42.95dB
+   k=9 peak=24.34dB
+   k=10 peak=23.77dB
+   k=11 peak=22.74dB
+   k=12 peak=21.11dB
+   k=13 peak=18.43dB
+   k=14 peak=15.80dB
+   k=15 peak=15.78dB
+   k=16 peak=15.77dB
+   k=17 peak=16.91dB
+[INFO ] [sync] CP CFO alias refine: modulo CFO=-4.52883 Hz, alias index=0, refined CFO=-4.52883 Hz
+[INFO ] [sync] CFO estimate: -4.52883 Hz (using 200 symbols)
+[INFO ] [sync] [UE] receiver state NORMAL; downlink and uplink payload traffic may start.
+[INFO ] [sync] [delay_track] confirm_wait delay_err=5 confirm=1 need=2 adj_idx=25 peak_ratio=90.8099
+[INFO ] [sync] [delay_track] schedule_alignment samples=5 adj_idx=25 desired=20 predictive=0 frac_delay=-0.00062742 peak_ratio=91.2884 confirm_was=1
+[INFO ] [sync] [UE] receiver state NORMAL; downlink and uplink payload traffic may start.
+[INFO ] [sync] [delay_track] alignment_feedback_clear frame_align=5 delay_err=-5 adj_idx=15 peak_ratio=95.5223 predictive=0 allow_align=1
+[INFO ] [sync] [delay_track] confirm_wait delay_err=-5 confirm=1 need=2 adj_idx=15 peak_ratio=95.5223
+[INFO ] [sync] [delay_track] schedule_alignment samples=-5 adj_idx=15 desired=20 predictive=0 frac_delay=0.00303841 peak_ratio=101.461 confirm_was=1
+[INFO ] [sync] [UE] receiver state NORMAL; downlink and uplink payload traffic may start.
+[INFO ] [sync] [delay_track] align_blocked delay_err=-5 reasons=sync_in_progress, hold_frames=1 frame_align=0 peak_ratio=103.331 adj_idx=15
+[INFO ] [sync] [delay_track] alignment_feedback_clear frame_align=-5 delay_err=0 adj_idx=20 peak_ratio=103.8 predictive=0 allow_align=1
+[INFO ] [sync] [delay_track] confirm_wait delay_err=5 confirm=1 need=2 adj_idx=25 peak_ratio=90.1794
+[INFO ] [sync] [delay_track] schedule_alignment samples=5 adj_idx=25 desired=20 predictive=0 frac_delay=-0.00243933 peak_ratio=91.5215 confirm_was=1
+[INFO ] [sync] [UE] receiver state NORMAL; downlink and uplink payload traffic may start.
+[INFO ] [sync] [delay_track] alignment_feedback_clear frame_align=5 delay_err=-5 adj_idx=15 peak_ratio=96.407 predictive=0 allow_align=1
+[INFO ] [sync] [delay_track] confirm_wait delay_err=-5 confirm=1 need=2 adj_idx=15 peak_ratio=96.407
+[INFO ] [sync] [delay_track] schedule_alignment samples=-5 adj_idx=15 desired=20 predictive=0 frac_delay=0.000597348 peak_ratio=100.474 confirm_was=1
+[INFO ] [sync] [UE] receiver state NORMAL; downlink and uplink payload traffic may start.
+[INFO ] [sync] [delay_track] align_blocked delay_err=-5 reasons=sync_in_progress, hold_frames=1 frame_align=0 peak_ratio=104.012 adj_idx=15
+[INFO ] [sync] [delay_track] alignment_feedback_clear frame_align=-5 delay_err=0 adj_idx=20 peak_ratio=104.713 predictive=0 allow_align=1
+[INFO ] [sync] [delay_track] confirm_wait delay_err=5 confirm=1 need=2 adj_idx=25 peak_ratio=91.0907
+[INFO ] [sync] [delay_track] confirm_wait delay_err=5 confirm=1 need=2 adj_idx=25 peak_ratio=91.228
+[INFO ] [sync] [delay_track] confirm_wait delay_err=5 confirm=1 need=2 adj_idx=25 peak_ratio=90.6813
+[INFO ] [sync] [delay_track] confirm_wait delay_err=5 confirm=1 need=2 adj_idx=25 peak_ratio=89.5303
+[INFO ] [sync] [delay_track] schedule_alignment samples=5 adj_idx=25 desired=20 predictive=0 frac_delay=0.00287332 peak_ratio=89.8057 confirm_was=1
+[INFO ] [sync] [UE] receiver state NORMAL; downlink and uplink payload traffic may start.
+[INFO ] [sync] [delay_track] alignment_feedback_clear frame_align=5 delay_err=-5 adj_idx=15 peak_ratio=94.2183 predictive=0 allow_align=1
+[INFO ] [sync] [delay_track] confirm_wait delay_err=-5 confirm=1 need=2 adj_idx=15 peak_ratio=94.2183
+[INFO ] [sync] [delay_track] schedule_alignment samples=-5 adj_idx=15 desired=20 predictive=0 frac_delay=0.000164944 peak_ratio=99.4319 confirm_was=1
+[INFO ] [sync] [UE] receiver state NORMAL; downlink and uplink payload traffic may start.
+[INFO ] [sync] [delay_track] align_blocked delay_err=-5 reasons=sync_in_progress,allow_align=0, hold_frames=1 frame_align=0 peak_ratio=103.831 adj_idx=15
+[INFO ] [sync] [delay_track] alignment_feedback_clear frame_align=-5 delay_err=0 adj_idx=20 peak_ratio=105.802 predictive=0 allow_align=1
+[INFO ] [sync] [delay_track] confirm_wait delay_err=5 confirm=1 need=2 adj_idx=25 peak_ratio=89.6208
+[INFO ] [sync] [delay_track] schedule_alignment samples=5 adj_idx=25 desired=20 predictive=0 frac_delay=-0.00411016 peak_ratio=90.4547 confirm_was=1
+[INFO ] [sync] [UE] receiver state NORMAL; downlink and uplink payload traffic may start.
+[INFO ] [sync] [delay_track] alignment_feedback_clear frame_align=5 delay_err=-5 adj_idx=15 peak_ratio=87.0058 predictive=0 allow_align=1
+[INFO ] [sync] [delay_track] confirm_wait delay_err=-5 confirm=1 need=2 adj_idx=15 peak_ratio=87.0058
+[INFO ] [sync] [delay_track] schedule_alignment samples=-5 adj_idx=15 desired=20 predictive=0 frac_delay=0.000917095 peak_ratio=101.323 confirm_was=1
+[INFO ] [sync] [delay_track] align_blocked delay_err=-5 reasons=sync_in_progress,allow_align=0, hold_frames=1 frame_align=0 peak_ratio=104.7 adj_idx=15
+[INFO ] [sync] [UE] receiver state NORMAL; downlink and uplink payload traffic may start.
+[INFO ] [sync] [delay_track] align_blocked delay_err=-5 reasons=sync_in_progress,allow_align=0, hold_frames=2 frame_align=0 peak_ratio=104.389 adj_idx=15
+[INFO ] [sync] [delay_track] alignment_feedback_clear frame_align=-5 delay_err=0 adj_idx=20 peak_ratio=103.057 predictive=0 allow_align=1
+[INFO ] [sync] [delay_track] confirm_wait delay_err=5 confirm=1 need=2 adj_idx=25 peak_ratio=90.655
+[INFO ] [sync] [delay_track] schedule_alignment samples=5 adj_idx=25 desired=20 predictive=0 frac_delay=0.00101003 peak_ratio=90.759 confirm_was=1
+[INFO ] [sync] [UE] receiver state NORMAL; downlink and uplink payload traffic may start.
+[INFO ] [sync] [delay_track] alignment_feedback_clear frame_align=5 delay_err=-5 adj_idx=15 peak_ratio=85.3262 predictive=0 allow_align=1
+[INFO ] [sync] [delay_track] confirm_wait delay_err=-5 confirm=1 need=2 adj_idx=15 peak_ratio=85.3262
+[INFO ] [sync] [delay_track] schedule_alignment samples=-5 adj_idx=15 desired=20 predictive=0 frac_delay=0.000742296 peak_ratio=99.9715 confirm_was=1
+[INFO ] [sync] [UE] receiver state NORMAL; downlink and uplink payload traffic may start.
+[INFO ] [sync] [delay_track] align_blocked delay_err=-5 reasons=sync_in_progress,allow_align=0, hold_frames=1 frame_align=0 peak_ratio=104.231 adj_idx=15
+[INFO ] [sync] [delay_track] align_blocked delay_err=-5 reasons=sync_in_progress,allow_align=0, hold_frames=2 frame_align=0 peak_ratio=105.25 adj_idx=15
+[INFO ] [sync] [delay_track] alignment_feedback_clear frame_align=-5 delay_err=0 adj_idx=20 peak_ratio=102.361 predictive=0 allow_align=1
+[INFO ] [sync] [delay_track] confirm_wait delay_err=5 confirm=1 need=2 adj_idx=25 peak_ratio=90.4236
+[INFO ] [sync] [delay_track] confirm_wait delay_err=5 confirm=1 need=2 adj_idx=25 peak_ratio=91.3431
+[INFO ] [sync] [delay_track] confirm_wait delay_err=5 confirm=1 need=2 adj_idx=25 peak_ratio=92.3165
+[INFO ] [sync] [delay_track] confirm_wait delay_err=5 confirm=1 need=2 adj_idx=25 peak_ratio=89.952
+[INFO ] [sync] [delay_track] schedule_alignment samples=5 adj_idx=25 desired=20 predictive=0 frac_delay=0.000761253 peak_ratio=90.317 confirm_was=1
+[INFO ] [sync] [UE] receiver state NORMAL; downlink and uplink payload traffic may start.
+[INFO ] [sync] [delay_track] alignment_feedback_clear frame_align=5 delay_err=-5 adj_idx=15 peak_ratio=93.9893 predictive=0 allow_align=1
+[INFO ] [sync] [delay_track] confirm_wait delay_err=-5 confirm=1 need=2 adj_idx=15 peak_ratio=93.9893
+[INFO ] [sync] [delay_track] schedule_alignment samples=-5 adj_idx=15 desired=20 predictive=0 frac_delay=-0.00232528 peak_ratio=98.8645 confirm_was=1
+[INFO ] [sync] [UE] receiver state NORMAL; downlink and uplink payload traffic may start.
+[INFO ] [sync] [delay_track] align_blocked delay_err=-5 reasons=sync_in_progress,allow_align=0, hold_frames=1 frame_align=0 peak_ratio=102.199 adj_idx=15
+[INFO ] [sync] [delay_track] alignment_feedback_clear frame_align=-5 delay_err=0 adj_idx=20 peak_ratio=105.054 predictive=0 allow_align=1
+[INFO ] [sync] [delay_track] confirm_wait delay_err=5 confirm=1 need=2 adj_idx=25 peak_ratio=89.7861
+[INFO ] [sync] [delay_track] schedule_alignment samples=5 adj_idx=25 desired=20 predictive=0 frac_delay=0.00126988 peak_ratio=90.6382 confirm_was=1
+[INFO ] [sync] [UE] receiver state NORMAL; downlink and uplink payload traffic may start.
+[INFO ] [sync] [delay_track] alignment_feedback_clear frame_align=5 delay_err=-5 adj_idx=15 peak_ratio=95.9014 predictive=0 allow_align=1
+[INFO ] [sync] [delay_track] confirm_wait delay_err=-5 confirm=1 need=2 adj_idx=15 peak_ratio=95.9014
+[INFO ] [sync] [delay_track] schedule_alignment samples=-5 adj_idx=15 desired=20 predictive=0 frac_delay=-0.000901134 peak_ratio=95.3736 confirm_was=1
+[INFO ] [sync] [UE] receiver state NORMAL; downlink and uplink payload traffic may start.
+[INFO ] [sync] [delay_track] align_blocked delay_err=-5 reasons=sync_in_progress,allow_align=0, hold_frames=1 frame_align=0 peak_ratio=103.407 adj_idx=15
+[INFO ] [sync] [delay_track] alignment_feedback_clear frame_align=-5 delay_err=0 adj_idx=20 peak_ratio=103.974 predictive=0 allow_align=1
+[INFO ] [sync] [delay_track] confirm_wait delay_err=5 confirm=1 need=2 adj_idx=25 peak_ratio=90.5558
+[INFO ] [sync] [delay_track] schedule_alignment samples=5 adj_idx=25 desired=20 predictive=0 frac_delay=0.000765779 peak_ratio=89.8649 confirm_was=1
+[INFO ] [sync] [UE] receiver state NORMAL; downlink and uplink payload traffic may start.
+[INFO ] [sync] [delay_track] alignment_feedback_clear frame_align=5 delay_err=-5 adj_idx=15 peak_ratio=94.6464 predictive=0 allow_align=1
+[INFO ] [sync] [delay_track] confirm_wait delay_err=-5 confirm=1 need=2 adj_idx=15 peak_ratio=94.6464
+[INFO ] [sync] [delay_track] schedule_alignment samples=-5 adj_idx=15 desired=20 predictive=0 frac_delay=-0.000975921 peak_ratio=100.697 confirm_was=1
+[INFO ] [sync] [UE] receiver state NORMAL; downlink and uplink payload traffic may start.
+[INFO ] [sync] [delay_track] align_blocked delay_err=-5 reasons=sync_in_progress, hold_frames=1 frame_align=0 peak_ratio=104 adj_idx=15
+[INFO ] [sync] [delay_track] alignment_feedback_clear frame_align=-5 delay_err=0 adj_idx=20 peak_ratio=103.791 predictive=0 allow_align=1
+[INFO ] [sync] [delay_track] confirm_wait delay_err=5 confirm=1 need=2 adj_idx=25 peak_ratio=90.8369
+[INFO ] [sync] [delay_track] schedule_alignment samples=5 adj_idx=25 desired=20 predictive=0 frac_delay=0.000368002 peak_ratio=90.4133 confirm_was=1
+[INFO ] [sync] [UE] receiver state NORMAL; downlink and uplink payload traffic may start.
+[INFO ] [sync] [delay_track] alignment_feedback_clear frame_align=5 delay_err=-5 adj_idx=15 peak_ratio=86.6697 predictive=0 allow_align=1
+[INFO ] [sync] [delay_track] confirm_wait delay_err=-5 confirm=1 need=2 adj_idx=15 peak_ratio=86.6697
+[INFO ] [sync] [delay_track] schedule_alignment samples=-5 adj_idx=15 desired=20 predictive=0 frac_delay=-0.00245211 peak_ratio=101.259 confirm_was=1
+[INFO ] [sync] [delay_track] align_blocked delay_err=-5 reasons=sync_in_progress,allow_align=0, hold_frames=1 frame_align=0 peak_ratio=105.57 adj_idx=15
+[INFO ] [sync] [UE] receiver state NORMAL; downlink and uplink payload traffic may start.
+[INFO ] [sync] [delay_track] align_blocked delay_err=-5 reasons=sync_in_progress, hold_frames=2 frame_align=0 peak_ratio=103.524 adj_idx=15
+[INFO ] [sync] [delay_track] alignment_feedback_clear frame_align=-5 delay_err=0 adj_idx=20 peak_ratio=101.025 predictive=0 allow_align=1
+[INFO ] [sync] [delay_track] confirm_wait delay_err=5 confirm=1 need=2 adj_idx=25 peak_ratio=90.5179
+[INFO ] [sync] [delay_track] confirm_wait delay_err=5 confirm=1 need=2 adj_idx=25 peak_ratio=90.4257
+[INFO ] [sync] [delay_track] confirm_wait delay_err=5 confirm=1 need=2 adj_idx=25 peak_ratio=89.7005
+[INFO ] [sync] [delay_track] schedule_alignment samples=5 adj_idx=25 desired=20 predictive=0 frac_delay=0.000652308 peak_ratio=91.0669 confirm_was=1
+[INFO ] [sync] [UE] receiver state NORMAL; downlink and uplink payload traffic may start.
+[INFO ] [sync] [delay_track] alignment_feedback_clear frame_align=5 delay_err=-5 adj_idx=15 peak_ratio=93.3816 predictive=0 allow_align=1
+[INFO ] [sync] [delay_track] confirm_wait delay_err=-5 confirm=1 need=2 adj_idx=15 peak_ratio=93.3816
+[INFO ] [sync] [delay_track] schedule_alignment samples=-5 adj_idx=15 desired=20 predictive=0 frac_delay=0.000634194 peak_ratio=98.5633 confirm_was=1
+[INFO ] [sync] [UE] receiver state NORMAL; downlink and uplink payload traffic may start.
+[INFO ] [sync] [delay_track] align_blocked delay_err=-5 reasons=sync_in_progress, hold_frames=1 frame_align=0 peak_ratio=102.044 adj_idx=15
+[INFO ] [sync] [delay_track] alignment_feedback_clear frame_align=-5 delay_err=0 adj_idx=20 peak_ratio=104.181 predictive=0 allow_align=1
+[INFO ] [sync] [delay_track] confirm_wait delay_err=5 confirm=1 need=2 adj_idx=25 peak_ratio=90.1684
+[INFO ] [sync] [delay_track] schedule_alignment samples=5 adj_idx=25 desired=20 predictive=0 frac_delay=-0.00112273 peak_ratio=90.0128 confirm_was=1
+[INFO ] [sync] [UE] receiver state NORMAL; downlink and uplink payload traffic may start.
+[WARN ] [demod] [Power_Control_Phase4] unknown plan tag=15, seq=312
+[INFO ] [sync] [delay_track] alignment_feedback_clear frame_align=5 delay_err=-5 adj_idx=15 peak_ratio=94.406 predictive=0 allow_align=1
+[INFO ] [sync] [delay_track] confirm_wait delay_err=-5 confirm=1 need=2 adj_idx=15 peak_ratio=94.406
+[INFO ] [sync] [delay_track] schedule_alignment samples=-5 adj_idx=15 desired=20 predictive=0 frac_delay=0.00132295 peak_ratio=99.4565 confirm_was=1
+[INFO ] [sync] [UE] receiver state NORMAL; downlink and uplink payload traffic may start.
+[INFO ] [sync] [delay_track] align_blocked delay_err=-5 reasons=sync_in_progress, hold_frames=1 frame_align=0 peak_ratio=103.378 adj_idx=15
+[INFO ] [sync] [delay_track] alignment_feedback_clear frame_align=-5 delay_err=0 adj_idx=20 peak_ratio=104.523 predictive=0 allow_align=1
+[INFO ] [sync] [delay_track] confirm_wait delay_err=5 confirm=1 need=2 adj_idx=25 peak_ratio=90.1128
+[INFO ] [sync] [delay_track] schedule_alignment samples=5 adj_idx=25 desired=20 predictive=0 frac_delay=-0.000954521 peak_ratio=91.3082 confirm_was=1
+[INFO ] [sync] [UE] receiver state NORMAL; downlink and uplink payload traffic may start.
+[INFO ] [sync] [delay_track] alignment_feedback_clear frame_align=5 delay_err=-5 adj_idx=15 peak_ratio=84.8219 predictive=0 allow_align=1
+[INFO ] [sync] [delay_track] confirm_wait delay_err=-5 confirm=1 need=2 adj_idx=15 peak_ratio=84.8219
+[INFO ] [sync] [delay_track] schedule_alignment samples=-5 adj_idx=15 desired=20 predictive=0 frac_delay=0.000300923 peak_ratio=101.997 confirm_was=1
+[INFO ] [sync] [UE] receiver state NORMAL; downlink and uplink payload traffic may start.
+[INFO ] [sync] [delay_track] align_blocked delay_err=-5 reasons=sync_in_progress,allow_align=0, hold_frames=1 frame_align=0 peak_ratio=104.806 adj_idx=15
+[INFO ] [sync] [delay_track] alignment_feedback_clear frame_align=-5 delay_err=0 adj_idx=20 peak_ratio=103.108 predictive=0 allow_align=1
+[INFO ] [sync] [delay_track] confirm_wait delay_err=5 confirm=1 need=2 adj_idx=25 peak_ratio=89.8955
+[INFO ] [sync] [delay_track] schedule_alignment samples=5 adj_idx=25 desired=20 predictive=0 frac_delay=0.0035225 peak_ratio=90.743 confirm_was=1
+[INFO ] [sync] [UE] receiver state NORMAL; downlink and uplink payload traffic may start.
+[INFO ] [sync] [delay_track] alignment_feedback_clear frame_align=5 delay_err=-5 adj_idx=15 peak_ratio=90.5583 predictive=0 allow_align=1
+[INFO ] [sync] [delay_track] confirm_wait delay_err=-5 confirm=1 need=2 adj_idx=15 peak_ratio=90.5583
+[INFO ] [sync] [delay_track] schedule_alignment samples=-5 adj_idx=15 desired=20 predictive=0 frac_delay=0.00149413 peak_ratio=100.865 confirm_was=1
+[INFO ] [sync] [UE] receiver state NORMAL; downlink and uplink payload traffic may start.
+[INFO ] [sync] [delay_track] align_blocked delay_err=-5 reasons=sync_in_progress, hold_frames=1 frame_align=0 peak_ratio=105.242 adj_idx=15
+[INFO ] [sync] [delay_track] alignment_feedback_clear frame_align=-5 delay_err=0 adj_idx=20 peak_ratio=105.499 predictive=0 allow_align=1
+[INFO ] [sync] [delay_track] confirm_wait delay_err=5 confirm=1 need=2 adj_idx=25 peak_ratio=90.5176
+[INFO ] [sync] [delay_track] confirm_wait delay_err=5 confirm=1 need=2 adj_idx=25 peak_ratio=90.0696
+[INFO ] [sync] [delay_track] confirm_wait delay_err=5 confirm=1 need=2 adj_idx=25 peak_ratio=90.8048
+[INFO ] [sync] [delay_track] confirm_wait delay_err=5 confirm=1 need=2 adj_idx=25 peak_ratio=88.4981
+[INFO ] [sync] [delay_track] schedule_alignment samples=5 adj_idx=25 desired=20 predictive=0 frac_delay=0.00402227 peak_ratio=90.4993 confirm_was=1
+[INFO ] [sync] [UE] receiver state NORMAL; downlink and uplink payload traffic may start.
+[INFO ] [sync] [delay_track] alignment_feedback_clear frame_align=5 delay_err=-5 adj_idx=15 peak_ratio=95.2523 predictive=0 allow_align=1
+[INFO ] [sync] [delay_track] confirm_wait delay_err=-5 confirm=1 need=2 adj_idx=15 peak_ratio=95.2523
+[INFO ] [sync] [delay_track] schedule_alignment samples=-5 adj_idx=15 desired=20 predictive=0 frac_delay=-0.000131354 peak_ratio=99.2698 confirm_was=1
+[INFO ] [sync] [UE] receiver state NORMAL; downlink and uplink payload traffic may start.
+[INFO ] [sync] [delay_track] align_blocked delay_err=-5 reasons=sync_in_progress, hold_frames=1 frame_align=0 peak_ratio=103.986 adj_idx=15
+[INFO ] [sync] [delay_track] alignment_feedback_clear frame_align=-5 delay_err=0 adj_idx=20 peak_ratio=104.841 predictive=0 allow_align=1
+[INFO ] [sync] [delay_track] confirm_wait delay_err=5 confirm=1 need=2 adj_idx=25 peak_ratio=91.9382
+[INFO ] [sync] [delay_track] schedule_alignment samples=5 adj_idx=25 desired=20 predictive=0 frac_delay=-0.000571877 peak_ratio=89.7047 confirm_was=1
+[INFO ] [sync] [UE] receiver state NORMAL; downlink and uplink payload traffic may start.
+[INFO ] [sync] [delay_track] alignment_feedback_clear frame_align=5 delay_err=-5 adj_idx=15 peak_ratio=83.6507 predictive=0 allow_align=1
+[INFO ] [sync] [delay_track] confirm_wait delay_err=-5 confirm=1 need=2 adj_idx=15 peak_ratio=83.6507
+[INFO ] [sync] [delay_track] schedule_alignment samples=-5 adj_idx=15 desired=20 predictive=0 frac_delay=-0.000935606 peak_ratio=100.332 confirm_was=1
+[INFO ] [sync] [UE] receiver state NORMAL; downlink and uplink payload traffic may start.
+[INFO ] [sync] [delay_track] align_blocked delay_err=-5 reasons=sync_in_progress,allow_align=0, hold_frames=1 frame_align=0 peak_ratio=104.247 adj_idx=15
+[INFO ] [sync] [delay_track] alignment_feedback_clear frame_align=-5 delay_err=0 adj_idx=20 peak_ratio=103.831 predictive=0 allow_align=1
+[INFO ] [sync] [delay_track] confirm_wait delay_err=5 confirm=1 need=2 adj_idx=25 peak_ratio=91.2678
+[INFO ] [sync] [delay_track] schedule_alignment samples=5 adj_idx=25 desired=20 predictive=0 frac_delay=0.000266105 peak_ratio=91.1105 confirm_was=1
+[INFO ] [sync] [UE] receiver state NORMAL; downlink and uplink payload traffic may start.
+[INFO ] [sync] [delay_track] alignment_feedback_clear frame_align=5 delay_err=-5 adj_idx=15 peak_ratio=93.7769 predictive=0 allow_align=1
+[INFO ] [sync] [delay_track] confirm_wait delay_err=-5 confirm=1 need=2 adj_idx=15 peak_ratio=93.7769
+[INFO ] [sync] [delay_track] schedule_alignment samples=-5 adj_idx=15 desired=20 predictive=0 frac_delay=0.000561933 peak_ratio=99.3876 confirm_was=1
+[INFO ] [sync] [UE] receiver state NORMAL; downlink and uplink payload traffic may start.
+[INFO ] [sync] [delay_track] align_blocked delay_err=-5 reasons=sync_in_progress, hold_frames=1 frame_align=0 peak_ratio=104.125 adj_idx=15
+[INFO ] [sync] [delay_track] alignment_feedback_clear frame_align=-5 delay_err=0 adj_idx=20 peak_ratio=105.093 predictive=0 allow_align=1
+[INFO ] [sync] [delay_track] confirm_wait delay_err=5 confirm=1 need=2 adj_idx=25 peak_ratio=90.5519
+[INFO ] [sync] [delay_track] schedule_alignment samples=5 adj_idx=25 desired=20 predictive=0 frac_delay=-0.00065586 peak_ratio=89.2896 confirm_was=1
+[INFO ] [sync] [UE] receiver state NORMAL; downlink and uplink payload traffic may start.
+[INFO ] [sync] [delay_track] alignment_feedback_clear frame_align=5 delay_err=-5 adj_idx=15 peak_ratio=95.1977 predictive=0 allow_align=1
+[INFO ] [sync] [delay_track] confirm_wait delay_err=-5 confirm=1 need=2 adj_idx=15 peak_ratio=95.1977
+[INFO ] [sync] [delay_track] schedule_alignment samples=-5 adj_idx=15 desired=20 predictive=0 frac_delay=0.00140574 peak_ratio=101.918 confirm_was=1
+[INFO ] [sync] [UE] receiver state NORMAL; downlink and uplink payload traffic may start.
+[INFO ] [sync] [delay_track] align_blocked delay_err=-5 reasons=sync_in_progress, hold_frames=1 frame_align=0 peak_ratio=104.88 adj_idx=15
+[INFO ] [sync] [delay_track] alignment_feedback_clear frame_align=-5 delay_err=0 adj_idx=20 peak_ratio=105.288 predictive=0 allow_align=1
+[INFO ] [sync] [delay_track] confirm_wait delay_err=5 confirm=1 need=2 adj_idx=25 peak_ratio=91.2309
+[WARN ] [demod] [Power_Control_Phase4] unknown plan tag=143, seq=514
+[INFO ] [sync] [delay_track] confirm_wait delay_err=5 confirm=1 need=2 adj_idx=25 peak_ratio=90.8433
+[INFO ] [sync] [delay_track] confirm_wait delay_err=5 confirm=1 need=2 adj_idx=25 peak_ratio=89.4319
+[INFO ] [sync] [delay_track] schedule_alignment samples=5 adj_idx=25 desired=20 predictive=0 frac_delay=0.000144992 peak_ratio=90.8383 confirm_was=1
+[INFO ] [sync] [UE] receiver state NORMAL; downlink and uplink payload traffic may start.
+[INFO ] [sync] [delay_track] alignment_feedback_clear frame_align=5 delay_err=-5 adj_idx=15 peak_ratio=95.0436 predictive=0 allow_align=1
+[INFO ] [sync] [delay_track] confirm_wait delay_err=-5 confirm=1 need=2 adj_idx=15 peak_ratio=95.0436
+[INFO ] [sync] [delay_track] schedule_alignment samples=-5 adj_idx=15 desired=20 predictive=0 frac_delay=-0.000244012 peak_ratio=99.5851 confirm_was=1
+[INFO ] [sync] [UE] receiver state NORMAL; downlink and uplink payload traffic may start.
+[INFO ] [sync] [delay_track] align_blocked delay_err=-5 reasons=sync_in_progress, hold_frames=1 frame_align=0 peak_ratio=103.037 adj_idx=15
+[INFO ] [sync] [delay_track] alignment_feedback_clear frame_align=-5 delay_err=0 adj_idx=20 peak_ratio=106.099 predictive=0 allow_align=1
+[INFO ] [sync] [delay_track] confirm_wait delay_err=5 confirm=1 need=2 adj_idx=25 peak_ratio=91.3406
+[INFO ] [sync] [delay_track] schedule_alignment samples=5 adj_idx=25 desired=20 predictive=0 frac_delay=-0.00203296 peak_ratio=90.4142 confirm_was=1
+[INFO ] [sync] [UE] receiver state NORMAL; downlink and uplink payload traffic may start.
+[INFO ] [sync] [delay_track] alignment_feedback_clear frame_align=5 delay_err=-5 adj_idx=15 peak_ratio=87.3792 predictive=0 allow_align=1
+[INFO ] [sync] [delay_track] confirm_wait delay_err=-5 confirm=1 need=2 adj_idx=15 peak_ratio=87.3792
+[INFO ] [sync] [delay_track] schedule_alignment samples=-5 adj_idx=15 desired=20 predictive=0 frac_delay=0.000211065 peak_ratio=98.8146 confirm_was=1
+[INFO ] [sync] [UE] receiver state NORMAL; downlink and uplink payload traffic may start.
+[INFO ] [sync] [delay_track] align_blocked delay_err=-5 reasons=sync_in_progress, hold_frames=1 frame_align=0 peak_ratio=102.53 adj_idx=15
+[INFO ] [sync] [delay_track] alignment_feedback_clear frame_align=-5 delay_err=0 adj_idx=20 peak_ratio=103.618 predictive=0 allow_align=1
+[INFO ] [sync] [delay_track] confirm_wait delay_err=5 confirm=1 need=2 adj_idx=25 peak_ratio=90.0177
+[INFO ] [sync] [delay_track] schedule_alignment samples=5 adj_idx=25 desired=20 predictive=0 frac_delay=-0.000531915 peak_ratio=91.5393 confirm_was=1
+[INFO ] [sync] [UE] receiver state NORMAL; downlink and uplink payload traffic may start.
+[INFO ] [sync] [delay_track] alignment_feedback_clear frame_align=5 delay_err=-5 adj_idx=15 peak_ratio=93.2303 predictive=0 allow_align=1
+[INFO ] [sync] [delay_track] confirm_wait delay_err=-5 confirm=1 need=2 adj_idx=15 peak_ratio=93.2303
+[INFO ] [sync] [delay_track] schedule_alignment samples=-5 adj_idx=15 desired=20 predictive=0 frac_delay=-0.000162919 peak_ratio=100.905 confirm_was=1
+[INFO ] [sync] [UE] receiver state NORMAL; downlink and uplink payload traffic may start.
+[INFO ] [sync] [delay_track] align_blocked delay_err=-5 reasons=sync_in_progress, hold_frames=1 frame_align=0 peak_ratio=103.631 adj_idx=15
+[INFO ] [sync] [delay_track] alignment_feedback_clear frame_align=-5 delay_err=0 adj_idx=20 peak_ratio=103.71 predictive=0 allow_align=1
+[INFO ] [sync] [delay_track] confirm_wait delay_err=5 confirm=1 need=2 adj_idx=25 peak_ratio=90.2801
+[INFO ] [sync] [delay_track] schedule_alignment samples=5 adj_idx=25 desired=20 predictive=0 frac_delay=0.000841764 peak_ratio=90.9852 confirm_was=1
+[INFO ] [sync] [UE] receiver state NORMAL; downlink and uplink payload traffic may start.
+[WARN ] [demod] [Power_Control_Phase4] unknown plan tag=67, seq=623
+[INFO ] [sync] [delay_track] alignment_feedback_clear frame_align=5 delay_err=-5 adj_idx=15 peak_ratio=96.0787 predictive=0 allow_align=1
+[INFO ] [sync] [delay_track] confirm_wait delay_err=-5 confirm=1 need=2 adj_idx=15 peak_ratio=96.0787
+[INFO ] [sync] [delay_track] schedule_alignment samples=-5 adj_idx=15 desired=20 predictive=0 frac_delay=0.00228385 peak_ratio=100.694 confirm_was=1
+[INFO ] [sync] [UE] receiver state NORMAL; downlink and uplink payload traffic may start.
+[INFO ] [sync] [delay_track] align_blocked delay_err=-5 reasons=sync_in_progress, hold_frames=1 frame_align=0 peak_ratio=104.481 adj_idx=15
+[INFO ] [sync] [delay_track] alignment_feedback_clear frame_align=-5 delay_err=0 adj_idx=20 peak_ratio=104.701 predictive=0 allow_align=1
+[INFO ] [sync] [delay_track] confirm_wait delay_err=5 confirm=1 need=2 adj_idx=25 peak_ratio=90.9754
+[INFO ] [sync] [delay_track] confirm_wait delay_err=5 confirm=1 need=2 adj_idx=25 peak_ratio=91.1882
+[INFO ] [sync] [delay_track] confirm_wait delay_err=5 confirm=1 need=2 adj_idx=25 peak_ratio=89.1112
+[INFO ] [sync] [delay_track] schedule_alignment samples=5 adj_idx=25 desired=20 predictive=0 frac_delay=0.00171503 peak_ratio=90.5521 confirm_was=1
+[INFO ] [sync] [UE] receiver state NORMAL; downlink and uplink payload traffic may start.
+[INFO ] [sync] [delay_track] alignment_feedback_clear frame_align=5 delay_err=-5 adj_idx=15 peak_ratio=94.1307 predictive=0 allow_align=1
+[INFO ] [sync] [delay_track] confirm_wait delay_err=-5 confirm=1 need=2 adj_idx=15 peak_ratio=94.1307
+[INFO ] [sync] [delay_track] schedule_alignment samples=-5 adj_idx=15 desired=20 predictive=0 frac_delay=-0.00101449 peak_ratio=98.9179 confirm_was=1
+[INFO ] [sync] [UE] receiver state NORMAL; downlink and uplink payload traffic may start.
+[INFO ] [sync] [delay_track] align_blocked delay_err=-5 reasons=sync_in_progress, hold_frames=1 frame_align=0 peak_ratio=102.352 adj_idx=15
+[INFO ] [sync] [delay_track] alignment_feedback_clear frame_align=-5 delay_err=0 adj_idx=20 peak_ratio=103.911 predictive=0 allow_align=1
+[INFO ] [sync] [delay_track] confirm_wait delay_err=5 confirm=1 need=2 adj_idx=25 peak_ratio=91.0516
+[INFO ] [sync] [delay_track] schedule_alignment samples=5 adj_idx=25 desired=20 predictive=0 frac_delay=0.000334068 peak_ratio=90.6022 confirm_was=1
+[INFO ] [sync] [UE] receiver state NORMAL; downlink and uplink payload traffic may start.
+[INFO ] [sync] [delay_track] alignment_feedback_clear frame_align=5 delay_err=-5 adj_idx=15 peak_ratio=83.6655 predictive=0 allow_align=1
+[INFO ] [sync] [delay_track] confirm_wait delay_err=-5 confirm=1 need=2 adj_idx=15 peak_ratio=83.6655
+[INFO ] [sync] [delay_track] schedule_alignment samples=-5 adj_idx=15 desired=20 predictive=0 frac_delay=0.00161795 peak_ratio=100.317 confirm_was=1
+[INFO ] [sync] [UE] receiver state NORMAL; downlink and uplink payload traffic may start.
+[INFO ] [sync] [delay_track] align_blocked delay_err=-5 reasons=sync_in_progress,allow_align=0, hold_frames=1 frame_align=0 peak_ratio=103.535 adj_idx=15
+[INFO ] [sync] [delay_track] alignment_feedback_clear frame_align=-5 delay_err=0 adj_idx=20 peak_ratio=104.454 predictive=0 allow_align=1
+[INFO ] [sync] [delay_track] confirm_wait delay_err=5 confirm=1 need=2 adj_idx=25 peak_ratio=89.3535
+[INFO ] [sync] [delay_track] schedule_alignment samples=5 adj_idx=25 desired=20 predictive=0 frac_delay=-0.000477196 peak_ratio=90.6069 confirm_was=1
+[INFO ] [sync] [UE] receiver state NORMAL; downlink and uplink payload traffic may start.
+[INFO ] [sync] [delay_track] alignment_feedback_clear frame_align=5 delay_err=-5 adj_idx=15 peak_ratio=93.5668 predictive=0 allow_align=1
+[INFO ] [sync] [delay_track] confirm_wait delay_err=-5 confirm=1 need=2 adj_idx=15 peak_ratio=93.5668
+[INFO ] [sync] [delay_track] schedule_alignment samples=-5 adj_idx=15 desired=20 predictive=0 frac_delay=-0.000372983 peak_ratio=100.422 confirm_was=1
+[INFO ] [sync] [UE] receiver state NORMAL; downlink and uplink payload traffic may start.
+[INFO ] [sync] [delay_track] align_blocked delay_err=-5 reasons=sync_in_progress, hold_frames=1 frame_align=0 peak_ratio=104.381 adj_idx=15
+[INFO ] [sync] [delay_track] alignment_feedback_clear frame_align=-5 delay_err=0 adj_idx=20 peak_ratio=105.138 predictive=0 allow_align=1
+[INFO ] [sync] [delay_track] confirm_wait delay_err=5 confirm=1 need=2 adj_idx=25 peak_ratio=89.8187
+[INFO ] [sync] [delay_track] schedule_alignment samples=5 adj_idx=25 desired=20 predictive=0 frac_delay=-0.00163112 peak_ratio=90.346 confirm_was=1
+[INFO ] [sync] [UE] receiver state NORMAL; downlink and uplink payload traffic may start.
+[INFO ] [sync] [delay_track] alignment_feedback_clear frame_align=5 delay_err=-5 adj_idx=15 peak_ratio=95.6608 predictive=0 allow_align=1
+[INFO ] [sync] [delay_track] confirm_wait delay_err=-5 confirm=1 need=2 adj_idx=15 peak_ratio=95.6608
+[INFO ] [sync] [delay_track] schedule_alignment samples=-5 adj_idx=15 desired=20 predictive=0 frac_delay=0.00152154 peak_ratio=100.818 confirm_was=1
+[INFO ] [sync] [UE] receiver state NORMAL; downlink and uplink payload traffic may start.
+[INFO ] [sync] [delay_track] align_blocked delay_err=-5 reasons=sync_in_progress,allow_align=0, hold_frames=1 frame_align=0 peak_ratio=105.473 adj_idx=15
+[INFO ] [sync] [delay_track] alignment_feedback_clear frame_align=-5 delay_err=0 adj_idx=20 peak_ratio=104.428 predictive=0 allow_align=1
+[INFO ] [sync] Adjusting RX frequency by: 4.74057 Hz
+[INFO ] [sync] [delay_track] confirm_wait delay_err=5 confirm=1 need=2 adj_idx=25 peak_ratio=89.5045
+[INFO ] [sync] [delay_track] confirm_wait delay_err=5 confirm=1 need=2 adj_idx=25 peak_ratio=89.4858
+[INFO ] [sync] [delay_track] confirm_wait delay_err=5 confirm=1 need=2 adj_idx=25 peak_ratio=89.4913
+[INFO ] [sync] [delay_track] schedule_alignment samples=5 adj_idx=25 desired=20 predictive=0 frac_delay=0.00155807 peak_ratio=90.9063 confirm_was=1
+[INFO ] [sync] [UE] receiver state NORMAL; downlink and uplink payload traffic may start.
+[INFO ] [sync] [delay_track] alignment_feedback_clear frame_align=5 delay_err=-5 adj_idx=15 peak_ratio=93.3771 predictive=0 allow_align=1
+[INFO ] [sync] [delay_track] confirm_wait delay_err=-5 confirm=1 need=2 adj_idx=15 peak_ratio=93.3771
+[INFO ] [sync] [delay_track] schedule_alignment samples=-5 adj_idx=15 desired=20 predictive=0 frac_delay=0.00129222 peak_ratio=98.5349 confirm_was=1
+[INFO ] [sync] [UE] receiver state NORMAL; downlink and uplink payload traffic may start.
+[INFO ] [sync] [delay_track] align_blocked delay_err=-5 reasons=sync_in_progress, hold_frames=1 frame_align=0 peak_ratio=104.11 adj_idx=15
+[INFO ] [sync] [delay_track] alignment_feedback_clear frame_align=-5 delay_err=0 adj_idx=20 peak_ratio=105.49 predictive=0 allow_align=1
+[INFO ] [sync] [delay_track] confirm_wait delay_err=5 confirm=1 need=2 adj_idx=25 peak_ratio=90.6851
+[INFO ] [sync] [delay_track] schedule_alignment samples=5 adj_idx=25 desired=20 predictive=0 frac_delay=0.000153202 peak_ratio=91.1125 confirm_was=1
+[INFO ] [sync] [UE] receiver state NORMAL; downlink and uplink payload traffic may start.
+[INFO ] [sync] [delay_track] alignment_feedback_clear frame_align=5 delay_err=-5 adj_idx=15 peak_ratio=85.0978 predictive=0 allow_align=1
+[INFO ] [sync] [delay_track] confirm_wait delay_err=-5 confirm=1 need=2 adj_idx=15 peak_ratio=85.0978
+[INFO ] [sync] [delay_track] schedule_alignment samples=-5 adj_idx=15 desired=20 predictive=0 frac_delay=0.000898295 peak_ratio=99.6574 confirm_was=1
+[INFO ] [sync] [UE] receiver state NORMAL; downlink and uplink payload traffic may start.
+[INFO ] [sync] [delay_track] align_blocked delay_err=-5 reasons=sync_in_progress,allow_align=0, hold_frames=1 frame_align=0 peak_ratio=103.728 adj_idx=15
+[INFO ] [sync] [delay_track] alignment_feedback_clear frame_align=-5 delay_err=0 adj_idx=20 peak_ratio=103.986 predictive=0 allow_align=1
+[INFO ] [sync] [delay_track] confirm_wait delay_err=5 confirm=1 need=2 adj_idx=25 peak_ratio=90.319
+[INFO ] [sync] [delay_track] schedule_alignment samples=5 adj_idx=25 desired=20 predictive=0 frac_delay=0.00129286 peak_ratio=90.0722 confirm_was=1
+[INFO ] [sync] [UE] receiver state NORMAL; downlink and uplink payload traffic may start.
+[INFO ] [sync] [delay_track] alignment_feedback_clear frame_align=5 delay_err=-5 adj_idx=15 peak_ratio=93.2376 predictive=0 allow_align=1
+[INFO ] [sync] [delay_track] confirm_wait delay_err=-5 confirm=1 need=2 adj_idx=15 peak_ratio=93.2376
+[INFO ] [sync] [delay_track] schedule_alignment samples=-5 adj_idx=15 desired=20 predictive=0 frac_delay=-0.00025983 peak_ratio=100.097 confirm_was=1
+[INFO ] [sync] [UE] receiver state NORMAL; downlink and uplink payload traffic may start.
+[INFO ] [sync] [delay_track] align_blocked delay_err=-5 reasons=sync_in_progress, hold_frames=1 frame_align=0 peak_ratio=104.521 adj_idx=15
+[INFO ] [sync] [delay_track] alignment_feedback_clear frame_align=-5 delay_err=0 adj_idx=20 peak_ratio=105.672 predictive=0 allow_align=1
+[INFO ] [sync] [delay_track] confirm_wait delay_err=5 confirm=1 need=2 adj_idx=25 peak_ratio=90.4441
+[INFO ] [sync] [delay_track] schedule_alignment samples=5 adj_idx=25 desired=20 predictive=0 frac_delay=-0.000374014 peak_ratio=90.3529 confirm_was=1

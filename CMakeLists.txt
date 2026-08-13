@@ -36,6 +36,35 @@ option(
 
 find_package(Threads REQUIRED)
 
+add_library(OpenISACPowerControl STATIC
+    src/power_control/Constellation.cpp
+    src/power_control/AllocationPlan.cpp
+    src/power_control/Phase1Modem.cpp
+    src/power_control/Phase2Optimizer.cpp
+    src/power_control/Phase3BsController.cpp
+    src/power_control/Phase4PlanProtocol.cpp
+)
+target_include_directories(OpenISACPowerControl PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/include
+)
+target_compile_features(OpenISACPowerControl PUBLIC cxx_std_17)
+if(MSVC)
+    target_compile_options(OpenISACPowerControl PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(OpenISACPowerControl PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+
+add_executable(
+    PowerControlCase2Report
+    tools/power_control_case2_report.cpp
+)
+target_link_libraries(PowerControlCase2Report PRIVATE OpenISACPowerControl)
+if(MSVC)
+    target_compile_options(PowerControlCase2Report PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(PowerControlCase2Report PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+
 add_library(OpenISACOfflineIO STATIC
     src/offline/BinaryWriter.cpp
     src/offline/NpyWriter.cpp
@@ -45,7 +74,7 @@ target_include_directories(OpenISACOfflineIO PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/include
 )
 target_compile_features(OpenISACOfflineIO PUBLIC cxx_std_17)
-target_link_libraries(OpenISACOfflineIO PUBLIC Threads::Threads)
+target_link_libraries(OpenISACOfflineIO PUBLIC OpenISACPowerControl Threads::Threads)
 if(MSVC)
     target_compile_options(OpenISACOfflineIO PRIVATE /W4 /permissive-)
 else()
@@ -68,6 +97,60 @@ if(OPENISAC_BUILD_OFFLINE_TESTS)
     set_tests_properties(
         OfflinePythonUnit
         PROPERTIES WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+    )
+
+    add_executable(PowerControlPhase0Tests tests/power_control_phase0_tests.cpp)
+    target_link_libraries(PowerControlPhase0Tests PRIVATE OpenISACPowerControl)
+    if(MSVC)
+        target_compile_options(PowerControlPhase0Tests PRIVATE /W4 /permissive-)
+    else()
+        target_compile_options(PowerControlPhase0Tests PRIVATE -Wall -Wextra -Wpedantic)
+    endif()
+    add_test(NAME Power_Control_Phase0_CppUnit COMMAND PowerControlPhase0Tests)
+
+    add_executable(PowerControlPhase1Tests tests/power_control_phase1_tests.cpp)
+    target_link_libraries(PowerControlPhase1Tests PRIVATE OpenISACPowerControl)
+    if(MSVC)
+        target_compile_options(PowerControlPhase1Tests PRIVATE /W4 /permissive-)
+    else()
+        target_compile_options(PowerControlPhase1Tests PRIVATE -Wall -Wextra -Wpedantic)
+    endif()
+    add_test(NAME Power_Control_Phase1_CppUnit COMMAND PowerControlPhase1Tests)
+
+    add_executable(PowerControlPhase2Tests tests/power_control_phase2_tests.cpp)
+    target_link_libraries(PowerControlPhase2Tests PRIVATE OpenISACPowerControl)
+    if(MSVC)
+        target_compile_options(PowerControlPhase2Tests PRIVATE /W4 /permissive-)
+    else()
+        target_compile_options(PowerControlPhase2Tests PRIVATE -Wall -Wextra -Wpedantic)
+    endif()
+    add_test(
+        NAME Power_Control_Phase2_CppSimulation
+        COMMAND PowerControlPhase2Tests
+    )
+
+    add_executable(PowerControlPhase3Tests tests/power_control_phase3_tests.cpp)
+    target_link_libraries(PowerControlPhase3Tests PRIVATE OpenISACPowerControl)
+    if(MSVC)
+        target_compile_options(PowerControlPhase3Tests PRIVATE /W4 /permissive-)
+    else()
+        target_compile_options(PowerControlPhase3Tests PRIVATE -Wall -Wextra -Wpedantic)
+    endif()
+    add_test(
+        NAME Power_Control_Phase3_BsPipeline
+        COMMAND PowerControlPhase3Tests
+    )
+
+    add_executable(PowerControlPhase4Tests tests/power_control_phase4_tests.cpp)
+    target_link_libraries(PowerControlPhase4Tests PRIVATE OpenISACPowerControl)
+    if(MSVC)
+        target_compile_options(PowerControlPhase4Tests PRIVATE /W4 /permissive-)
+    else()
+        target_compile_options(PowerControlPhase4Tests PRIVATE -Wall -Wextra -Wpedantic)
+    endif()
+    add_test(
+        NAME Power_Control_Phase4_PlanHandshake
+        COMMAND PowerControlPhase4Tests
     )
 
     # Phase 4 has an explicit target/test in addition to discovery so CMake
@@ -540,6 +623,7 @@ target_include_directories(ChannelSimulator PRIVATE
 )
 
 target_link_libraries(ChannelSimulator PRIVATE
+    OpenISACPowerControl
     ${UHD_LIBRARIES}
     Threads::Threads
     OpenMP::OpenMP_CXX
@@ -588,6 +672,10 @@ if(OPENISAC_BUILD_OFFLINE_TESTS)
             ${CMAKE_CURRENT_SOURCE_DIR}/config/BS_N310_Monostatic.yaml
             ${CMAKE_CURRENT_SOURCE_DIR}/config/BS_N310_Bistatic.yaml
             ${CMAKE_CURRENT_SOURCE_DIR}/config/UE_N310_Bistatic.yaml
+            ${CMAKE_CURRENT_SOURCE_DIR}/docs/Power_Control/config/Power_Control_Phase1_256QAM.yaml
+            ${CMAKE_CURRENT_SOURCE_DIR}/docs/Power_Control/config/Power_Control_Phase1_Mixed7.yaml
+            ${CMAKE_CURRENT_SOURCE_DIR}/docs/Power_Control/config/Power_Control_Phase3_BS_Optimizer.yaml
+            ${CMAKE_CURRENT_SOURCE_DIR}/docs/Power_Control/config/Power_Control_Phase4_BS_Dynamic.yaml
     )
 
     add_executable(SensingRdFixture tests/sensing_rd_fixture.cpp)

@@ -1,0 +1,63 @@
+{
+  "validation": "Power Control full-ISAC communication capture",
+  "mode": "communication",
+  "valid": true,
+  "errors": [],
+  "requirements": {
+    "UE downlink communication": true,
+    "BS uplink communication": true,
+    "BS downlink TX safety source": true,
+    "UE uplink TX safety source": true,
+    "downlink packet-sequence ground truth": true,
+    "uplink packet-sequence ground truth": true
+  },
+  "role_frame_counts": {
+    "bs_downlink_tx": 160,
+    "bs_uplink_rx": 160,
+    "ue_downlink_rx": 80,
+    "ue_uplink_tx": 80
+  },
+  "dynamic_plan_frames": 30,
+  "dynamic_plan_frames_by_role": {
+    "bs_downlink_tx": 27,
+    "ue_downlink_rx": 3
+  },
+  "dynamic_constellation_counts_by_role": {
+    "bs_downlink_tx": {
+      "64QAM": 27648
+    },
+    "ue_downlink_rx": {
+      "64QAM": 3072
+    }
+  },
+  "packet_sequence_summary": {
+    "bs_downlink_tx": {
+      "count": 69,
+      "minimum": 0,
+      "maximum": 68,
+      "unique": 69
+    },
+    "bs_uplink_rx": {
+      "count": 88,
+      "minimum": 9,
+      "maximum": 96,
+      "unique": 88
+    },
+    "ue_downlink_rx": {
+      "count": 25,
+      "minimum": 1,
+      "maximum": 25,
+      "unique": 25
+    },
+    "ue_uplink_tx": {
+      "count": 53,
+      "minimum": 0,
+      "maximum": 52,
+      "unique": 53
+    }
+  },
+  "packet_sequence_overlap": {
+    "downlink": 25,
+    "uplink": 44
+  }
+}

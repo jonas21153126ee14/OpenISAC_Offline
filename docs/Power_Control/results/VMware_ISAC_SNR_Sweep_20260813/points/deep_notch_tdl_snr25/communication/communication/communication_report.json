@@ -1,0 +1,2045 @@
+{
+  "analysis": "OpenISAC communication recording",
+  "measurement_paths": {
+    "downlink": "DL: BS → UE",
+    "uplink": "UL: UE → BS"
+  },
+  "selected_path": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication",
+  "output_dir": "/mnt/hgfs/SDR/OpenISAC_Different_Ver/OpenISAC_Offline_Power_Control/docs/Power_Control/results/VMware_ISAC_SNR_Sweep_20260813/points/deep_notch_tdl_snr25/communication/communication",
+  "datasets": [
+    {
+      "root": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs",
+      "dataset_id": "deep_notch_tdl_snr25_bs",
+      "status": "complete_with_drops",
+      "profile": "communication_full",
+      "start_trigger": "first_payload",
+      "nodes": [
+        "bs0"
+      ],
+      "radio_backends": [
+        "sim"
+      ],
+      "roles": {
+        "bs_downlink_tx": 160,
+        "bs_uplink_rx": 160
+      },
+      "frame_count": 320,
+      "artifact_coverage": {
+        "channel_anchor_symbols": {
+          "frames": 160,
+          "coverage": 0.5
+        },
+        "channel_est": {
+          "frames": 160,
+          "coverage": 0.5
+        },
+        "decoded_payload": {
+          "frames": 47,
+          "coverage": 0.146875
+        },
+        "llr": {
+          "frames": 160,
+          "coverage": 0.5
+        },
+        "rx_equalized_grid": {
+          "frames": 160,
+          "coverage": 0.5
+        },
+        "rx_raw_iq": {
+          "frames": 160,
+          "coverage": 0.5
+        },
+        "rx_symbol_grid": {
+          "frames": 160,
+          "coverage": 0.5
+        },
+        "tx_bits": {
+          "frames": 53,
+          "coverage": 0.165625
+        },
+        "tx_coded_bits": {
+          "frames": 53,
+          "coverage": 0.165625
+        },
+        "tx_payload": {
+          "frames": 53,
+          "coverage": 0.165625
+        },
+        "tx_qpsk_indices": {
+          "frames": 39,
+          "coverage": 0.121875
+        },
+        "tx_raw_iq": {
+          "frames": 160,
+          "coverage": 0.5
+        },
+        "tx_resource_type": {
+          "frames": 160,
+          "coverage": 0.5
+        },
+        "tx_symbol_grid": {
+          "frames": 160,
+          "coverage": 0.5
+        }
+      },
+      "validation_issues": [],
+      "gaps": [
+        {
+          "type": "event",
+          "event": "tx_partial_send",
+          "node_id": "bs0",
+          "detail": "sent_samples=31744, expected_samples=115200",
+          "local_capture_index": null,
+          "air_frame_seq": 1773,
+          "generation": 0,
+          "host_time_ns": 1786608592830494283
+        }
+      ],
+      "recorder_stats": {
+        "frames_considered": 3552,
+        "frames_selected": 320,
+        "frames_accepted": 320,
+        "frames_not_submitted": 0,
+        "frames_committed": 320,
+        "frames_dropped_queue_full": 0,
+        "frames_rejected_filter": 3232,
+        "writer_failures": 0,
+        "events_dropped_queue_full": 2,
+        "bytes_written": 492376831,
+        "max_queue_depth": 2,
+        "average_write_latency_ms": 1.31195049375,
+        "maximum_write_latency_ms": 2.612405
+      }
+    },
+    {
+      "root": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_ue",
+      "dataset_id": "deep_notch_tdl_snr25_ue",
+      "status": "complete",
+      "profile": "communication_full",
+      "start_trigger": "first_payload",
+      "nodes": [
+        "ue0"
+      ],
+      "radio_backends": [
+        "sim"
+      ],
+      "roles": {
+        "ue_downlink_rx": 80,
+        "ue_uplink_tx": 80
+      },
+      "frame_count": 160,
+      "artifact_coverage": {
+        "channel_anchor_symbols": {
+          "frames": 80,
+          "coverage": 0.5
+        },
+        "channel_est": {
+          "frames": 80,
+          "coverage": 0.5
+        },
+        "decoded_payload": {
+          "frames": 20,
+          "coverage": 0.125
+        },
+        "llr": {
+          "frames": 20,
+          "coverage": 0.125
+        },
+        "rx_equalized_grid": {
+          "frames": 80,
+          "coverage": 0.5
+        },
+        "rx_raw_iq": {
+          "frames": 80,
+          "coverage": 0.5
+        },
+        "rx_symbol_grid": {
+          "frames": 80,
+          "coverage": 0.5
+        },
+        "tx_bits": {
+          "frames": 25,
+          "coverage": 0.15625
+        },
+        "tx_coded_bits": {
+          "frames": 25,
+          "coverage": 0.15625
+        },
+        "tx_payload": {
+          "frames": 25,
+          "coverage": 0.15625
+        },
+        "tx_qpsk_indices": {
+          "frames": 80,
+          "coverage": 0.5
+        },
+        "tx_raw_iq": {
+          "frames": 80,
+          "coverage": 0.5
+        },
+        "tx_resource_type": {
+          "frames": 80,
+          "coverage": 0.5
+        },
+        "tx_symbol_grid": {
+          "frames": 80,
+          "coverage": 0.5
+        }
+      },
+      "validation_issues": [],
+      "gaps": [],
+      "recorder_stats": {
+        "frames_considered": 3517,
+        "frames_selected": 160,
+        "frames_accepted": 160,
+        "frames_not_submitted": 0,
+        "frames_committed": 160,
+        "frames_dropped_queue_full": 0,
+        "frames_rejected_filter": 3357,
+        "writer_failures": 0,
+        "events_dropped_queue_full": 0,
+        "bytes_written": 295967931,
+        "max_queue_depth": 2,
+        "average_write_latency_ms": 1.29428084375,
+        "maximum_write_latency_ms": 2.397253
+      }
+    }
+  ],
+  "role_frame_counts": {
+    "bs_downlink_tx": 160,
+    "bs_uplink_rx": 160,
+    "ue_downlink_rx": 80,
+    "ue_uplink_tx": 80
+  },
+  "links": {
+    "downlink": {
+      "tx_frames": 160,
+      "rx_frames": 80,
+      "matched_frames": 20,
+      "matched_packets": 23,
+      "ground_truth_valid": true,
+      "ground_truth_requirement": "common packet_sequence",
+      "time_aligned_frames": 80,
+      "diagnostic_time_aligned_frames": 80,
+      "diagnostic_time_alignment_only": true,
+      "matching_key": "packet_sequence",
+      "timestamp_alignment": {
+        "accepted": true,
+        "median_offset_ns": -400.0,
+        "maximum_jitter_ns": 100.0,
+        "jitter_limit_ns": 23040.0,
+        "offset_limit_ns": 23040000.0
+      },
+      "ser": 0.007792950513538749,
+      "ser_source": "payload_grid",
+      "symbol_errors": 13354,
+      "symbols": 1713600,
+      "evm_rms": 0.19717188300458136,
+      "evm_db": -14.103100320003023,
+      "coded_ber": 0.0037369472227464303,
+      "coded_bit_errors": 5703,
+      "coded_bits": 1526112,
+      "bler": 0.6961690885072656,
+      "block_errors": 1054,
+      "blocks": 1514,
+      "information_ber": 2.640919462520071e-06,
+      "information_bit_errors": 2,
+      "information_bits": 757312,
+      "per": 0.043478260869565216,
+      "packet_errors": 1,
+      "packets": 23,
+      "unavailable_reasons": []
+    },
+    "uplink": {
+      "tx_frames": 80,
+      "rx_frames": 160,
+      "matched_frames": 24,
+      "matched_packets": 46,
+      "ground_truth_valid": true,
+      "ground_truth_requirement": "common packet_sequence",
+      "time_aligned_frames": 80,
+      "diagnostic_time_aligned_frames": 80,
+      "diagnostic_time_alignment_only": true,
+      "matching_key": "packet_sequence",
+      "timestamp_alignment": {
+        "accepted": true,
+        "median_offset_ns": 2304000.0,
+        "maximum_jitter_ns": 100.0,
+        "jitter_limit_ns": 2304.0,
+        "offset_limit_ns": 2304000.0
+      },
+      "ser": 0.004712301587301587,
+      "ser_source": "payload_grid",
+      "symbol_errors": 912,
+      "symbols": 193536,
+      "evm_rms": 0.21550966574433453,
+      "evm_db": -13.330664933703966,
+      "coded_ber": 0.002904301817345296,
+      "coded_bit_errors": 404,
+      "coded_bits": 139104,
+      "bler": 0.6811594202898551,
+      "block_errors": 94,
+      "blocks": 138,
+      "information_ber": 0.0,
+      "information_bit_errors": 0,
+      "information_bits": 51520,
+      "per": 0.0,
+      "packet_errors": 0,
+      "packets": 46,
+      "unavailable_reasons": []
+    }
+  },
+  "receiver_diagnostics": {
+    "ue_downlink_rx": {
+      "frames": 80,
+      "capture_span_s": 0.182016,
+      "decoded_payload_bytes": 94664,
+      "decoded_goodput_bps": 4160689.170182841,
+      "llr_values": 1537040,
+      "llr_all_finite": true,
+      "decision_directed_qpsk_evm_rms": 0.18935561584926527,
+      "decision_directed_qpsk_evm_db": -14.454436203661597,
+      "decision_directed_qpsk_snr_db_approx": 14.454436203661597,
+      "decision_directed_note": "uses nearest ideal QPSK point on payload resources; does not replace ground-truth SER/BER",
+      "replay_compared_frames": 80,
+      "replay_allclose_frames": 80,
+      "replay_failed_frames": 0,
+      "replay_max_abs_error": 4.16500117164066e-09,
+      "replay_max_rms_error": 6.563752906437419e-10
+    },
+    "bs_uplink_rx": {
+      "frames": 160,
+      "capture_span_s": 0.366336,
+      "decoded_payload_bytes": 12808,
+      "decoded_goodput_bps": 279699.5108315863,
+      "llr_values": 2580480,
+      "llr_all_finite": true,
+      "decision_directed_qpsk_evm_rms": 0.21884026584811517,
+      "decision_directed_qpsk_evm_db": -13.197455326228113,
+      "decision_directed_qpsk_snr_db_approx": 13.197455326228113,
+      "decision_directed_note": "uses nearest ideal QPSK point on payload resources; does not replace ground-truth SER/BER",
+      "replay_compared_frames": 160,
+      "replay_allclose_frames": 160,
+      "replay_failed_frames": 0,
+      "replay_max_abs_error": 3.123750878730495e-09,
+      "replay_max_rms_error": 7.761373502570976e-10
+    }
+  },
+  "replay_frames": [
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000000",
+      "allclose": true,
+      "max_abs_error": 2.823521577668121e-09,
+      "rms_error": 6.563752906437419e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000001",
+      "allclose": true,
+      "max_abs_error": 2.430823284413328e-09,
+      "rms_error": 6.526848682266231e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000002",
+      "allclose": true,
+      "max_abs_error": 2.8539566956766095e-09,
+      "rms_error": 6.508705522720464e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000003",
+      "allclose": true,
+      "max_abs_error": 2.8325070302459497e-09,
+      "rms_error": 6.507860970827255e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000004",
+      "allclose": true,
+      "max_abs_error": 2.430823284413328e-09,
+      "rms_error": 6.529013502050842e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000005",
+      "allclose": true,
+      "max_abs_error": 2.796391991308032e-09,
+      "rms_error": 6.50998734689511e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000006",
+      "allclose": true,
+      "max_abs_error": 2.796391991308032e-09,
+      "rms_error": 6.514912409904441e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000007",
+      "allclose": true,
+      "max_abs_error": 2.7939677238464355e-09,
+      "rms_error": 6.526847656837659e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000008",
+      "allclose": true,
+      "max_abs_error": 2.5076627764545864e-09,
+      "rms_error": 6.520363209834769e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000009",
+      "allclose": true,
+      "max_abs_error": 2.399963341663627e-09,
+      "rms_error": 6.510351795116949e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000010",
+      "allclose": true,
+      "max_abs_error": 2.803652216399157e-09,
+      "rms_error": 6.520428259443118e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000011",
+      "allclose": true,
+      "max_abs_error": 2.803652216399157e-09,
+      "rms_error": 6.520652920828178e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000012",
+      "allclose": true,
+      "max_abs_error": 2.715248565583164e-09,
+      "rms_error": 6.520727491086172e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000013",
+      "allclose": true,
+      "max_abs_error": 2.8539566956766095e-09,
+      "rms_error": 6.507333343254435e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000014",
+      "allclose": true,
+      "max_abs_error": 2.8325070302459497e-09,
+      "rms_error": 6.5201373871648e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000015",
+      "allclose": true,
+      "max_abs_error": 2.879956009996352e-09,
+      "rms_error": 6.52479253674661e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000016",
+      "allclose": true,
+      "max_abs_error": 2.363689768156846e-09,
+      "rms_error": 6.530431490342552e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000017",
+      "allclose": true,
+      "max_abs_error": 2.8325070302459497e-09,
+      "rms_error": 6.542160645122488e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000018",
+      "allclose": true,
+      "max_abs_error": 2.879956009996352e-09,
+      "rms_error": 6.536278581195389e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000019",
+      "allclose": true,
+      "max_abs_error": 2.8325070302459497e-09,
+      "rms_error": 6.534618415404224e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000020",
+      "allclose": true,
+      "max_abs_error": 2.879956009996352e-09,
+      "rms_error": 6.53760977578606e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000021",
+      "allclose": true,
+      "max_abs_error": 2.879956009996352e-09,
+      "rms_error": 6.47802027823694e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000022",
+      "allclose": true,
+      "max_abs_error": 2.801385417308924e-09,
+      "rms_error": 6.524058497523771e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000023",
+      "allclose": true,
+      "max_abs_error": 3.004891215623428e-09,
+      "rms_error": 6.522013106470192e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000024",
+      "allclose": true,
+      "max_abs_error": 2.6031257322754127e-09,
+      "rms_error": 6.529866821060094e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000025",
+      "allclose": true,
+      "max_abs_error": 2.879956009996352e-09,
+      "rms_error": 6.512693254055146e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000026",
+      "allclose": true,
+      "max_abs_error": 2.842656207986823e-09,
+      "rms_error": 6.518571129271431e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000027",
+      "allclose": true,
+      "max_abs_error": 2.8325070302459497e-09,
+      "rms_error": 6.495404106016773e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000028",
+      "allclose": true,
+      "max_abs_error": 2.430823284413328e-09,
+      "rms_error": 6.500531678846988e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000029",
+      "allclose": true,
+      "max_abs_error": 2.7941193021850167e-09,
+      "rms_error": 6.526639305815099e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000030",
+      "allclose": true,
+      "max_abs_error": 2.8325070302459497e-09,
+      "rms_error": 6.524217074065559e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000031",
+      "allclose": true,
+      "max_abs_error": 2.8325070302459497e-09,
+      "rms_error": 6.527952976200027e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000032",
+      "allclose": true,
+      "max_abs_error": 2.486632364254192e-09,
+      "rms_error": 6.538106296698909e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000033",
+      "allclose": true,
+      "max_abs_error": 2.8325070302459497e-09,
+      "rms_error": 6.522817812070223e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000034",
+      "allclose": true,
+      "max_abs_error": 2.6031257322754127e-09,
+      "rms_error": 6.562386027805172e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000035",
+      "allclose": true,
+      "max_abs_error": 2.4750236917134956e-09,
+      "rms_error": 6.538250666890992e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000036",
+      "allclose": true,
+      "max_abs_error": 2.8325070302459497e-09,
+      "rms_error": 6.531695772719279e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000037",
+      "allclose": true,
+      "max_abs_error": 2.8325070302459497e-09,
+      "rms_error": 6.523282743342928e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000038",
+      "allclose": true,
+      "max_abs_error": 2.4750236917134956e-09,
+      "rms_error": 6.517929017459581e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000039",
+      "allclose": true,
+      "max_abs_error": 2.430823284413328e-09,
+      "rms_error": 6.505338617745977e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000040",
+      "allclose": true,
+      "max_abs_error": 2.804304798759399e-09,
+      "rms_error": 6.506489155571499e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000041",
+      "allclose": true,
+      "max_abs_error": 2.5076627764545864e-09,
+      "rms_error": 6.525823902502123e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000042",
+      "allclose": true,
+      "max_abs_error": 2.5076627764545864e-09,
+      "rms_error": 6.52431153062481e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000043",
+      "allclose": true,
+      "max_abs_error": 2.8157109912596232e-09,
+      "rms_error": 6.495267945802243e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000044",
+      "allclose": true,
+      "max_abs_error": 2.803652216399157e-09,
+      "rms_error": 6.501010177399754e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000045",
+      "allclose": true,
+      "max_abs_error": 2.374415990706899e-09,
+      "rms_error": 6.514590297849955e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000046",
+      "allclose": true,
+      "max_abs_error": 2.879956009996352e-09,
+      "rms_error": 6.498278512939914e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000047",
+      "allclose": true,
+      "max_abs_error": 2.5076627764545864e-09,
+      "rms_error": 6.519571536237207e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000048",
+      "allclose": true,
+      "max_abs_error": 2.803652216399157e-09,
+      "rms_error": 6.525825170795646e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000049",
+      "allclose": true,
+      "max_abs_error": 2.5076627764545864e-09,
+      "rms_error": 6.534789359533836e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000050",
+      "allclose": true,
+      "max_abs_error": 2.399963341663627e-09,
+      "rms_error": 6.508814802671713e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000051",
+      "allclose": true,
+      "max_abs_error": 2.4750236917134956e-09,
+      "rms_error": 6.506828988181495e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000052",
+      "allclose": true,
+      "max_abs_error": 2.9451005721170265e-09,
+      "rms_error": 6.54373512351899e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000053",
+      "allclose": true,
+      "max_abs_error": 2.8157109912596232e-09,
+      "rms_error": 6.544422293336964e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000054",
+      "allclose": true,
+      "max_abs_error": 2.803652216399157e-09,
+      "rms_error": 6.53962348190056e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000055",
+      "allclose": true,
+      "max_abs_error": 2.820454371851806e-09,
+      "rms_error": 6.536428721100949e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000056",
+      "allclose": true,
+      "max_abs_error": 2.5076627764545864e-09,
+      "rms_error": 6.538456527070078e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000057",
+      "allclose": true,
+      "max_abs_error": 2.8090850710900624e-09,
+      "rms_error": 6.539850480409712e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000058",
+      "allclose": true,
+      "max_abs_error": 2.9063420838326478e-09,
+      "rms_error": 6.510734482221631e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000059",
+      "allclose": true,
+      "max_abs_error": 2.8325070302459497e-09,
+      "rms_error": 6.498406567485311e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000060",
+      "allclose": true,
+      "max_abs_error": 2.803652216399157e-09,
+      "rms_error": 6.543271250858504e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000061",
+      "allclose": true,
+      "max_abs_error": 2.399963341663627e-09,
+      "rms_error": 6.489652207284436e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000062",
+      "allclose": true,
+      "max_abs_error": 2.8325070302459497e-09,
+      "rms_error": 6.493573377885698e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000063",
+      "allclose": true,
+      "max_abs_error": 2.374415990706899e-09,
+      "rms_error": 6.533442215058418e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000064",
+      "allclose": true,
+      "max_abs_error": 2.8157109912596232e-09,
+      "rms_error": 6.525234141828206e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000065",
+      "allclose": true,
+      "max_abs_error": 2.9451005721170265e-09,
+      "rms_error": 6.535642755025528e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000066",
+      "allclose": true,
+      "max_abs_error": 2.4750236917134956e-09,
+      "rms_error": 6.526281961422053e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000067",
+      "allclose": true,
+      "max_abs_error": 2.4667964433805425e-09,
+      "rms_error": 6.515223315185852e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000068",
+      "allclose": true,
+      "max_abs_error": 2.8325070302459497e-09,
+      "rms_error": 6.517524864328869e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000069",
+      "allclose": true,
+      "max_abs_error": 2.803652216399157e-09,
+      "rms_error": 6.512208259450302e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000070",
+      "allclose": true,
+      "max_abs_error": 2.803652216399157e-09,
+      "rms_error": 6.535141131275372e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000071",
+      "allclose": true,
+      "max_abs_error": 2.879956009996352e-09,
+      "rms_error": 6.51165459435415e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000072",
+      "allclose": true,
+      "max_abs_error": 2.430823284413328e-09,
+      "rms_error": 6.526309806665255e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000073",
+      "allclose": true,
+      "max_abs_error": 2.8157109912596232e-09,
+      "rms_error": 6.528194345852293e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000074",
+      "allclose": true,
+      "max_abs_error": 2.803652216399157e-09,
+      "rms_error": 6.485513279744058e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000075",
+      "allclose": true,
+      "max_abs_error": 2.8325070302459497e-09,
+      "rms_error": 6.533854842908038e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000076",
+      "allclose": true,
+      "max_abs_error": 2.7939677238464355e-09,
+      "rms_error": 6.520459698527442e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000077",
+      "allclose": true,
+      "max_abs_error": 4.16500117164066e-09,
+      "rms_error": 6.517953345664853e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000078",
+      "allclose": true,
+      "max_abs_error": 2.803652216399157e-09,
+      "rms_error": 6.521293515525991e-10
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000079",
+      "allclose": true,
+      "max_abs_error": 2.8325070302459497e-09,
+      "rms_error": 6.521332867246792e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000000",
+      "allclose": true,
+      "max_abs_error": 2.3283064365386963e-09,
+      "rms_error": 6.885332995086805e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000001",
+      "allclose": true,
+      "max_abs_error": 2.803652216399157e-09,
+      "rms_error": 7.148966523939635e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000002",
+      "allclose": true,
+      "max_abs_error": 2.346425826049686e-09,
+      "rms_error": 7.521935192716098e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000003",
+      "allclose": true,
+      "max_abs_error": 2.3283064365386963e-09,
+      "rms_error": 7.644771017680189e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000004",
+      "allclose": true,
+      "max_abs_error": 2.7939677238464355e-09,
+      "rms_error": 7.54884176621367e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000005",
+      "allclose": true,
+      "max_abs_error": 2.3283064365386963e-09,
+      "rms_error": 7.374426296283975e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000006",
+      "allclose": true,
+      "max_abs_error": 2.08250058582033e-09,
+      "rms_error": 7.091727368057715e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000007",
+      "allclose": true,
+      "max_abs_error": 2.08250058582033e-09,
+      "rms_error": 6.716919073723959e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000008",
+      "allclose": true,
+      "max_abs_error": 2.3283064365386963e-09,
+      "rms_error": 6.508024821894026e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000009",
+      "allclose": true,
+      "max_abs_error": 2.146592470186969e-09,
+      "rms_error": 6.412459796227239e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000010",
+      "allclose": true,
+      "max_abs_error": 2.1282424770720478e-09,
+      "rms_error": 6.642043028170504e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000011",
+      "allclose": true,
+      "max_abs_error": 2.146592470186969e-09,
+      "rms_error": 6.878078174176963e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000012",
+      "allclose": true,
+      "max_abs_error": 2.634178031930877e-09,
+      "rms_error": 7.201982719144403e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000013",
+      "allclose": true,
+      "max_abs_error": 2.8157109912596232e-09,
+      "rms_error": 7.586108912834765e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000014",
+      "allclose": true,
+      "max_abs_error": 2.3283064365386963e-09,
+      "rms_error": 7.644367990498156e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000015",
+      "allclose": true,
+      "max_abs_error": 2.8157109912596232e-09,
+      "rms_error": 7.619058510749045e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000016",
+      "allclose": true,
+      "max_abs_error": 2.374415990706899e-09,
+      "rms_error": 7.407483177816445e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000017",
+      "allclose": true,
+      "max_abs_error": 2.1872453191382735e-09,
+      "rms_error": 7.043126693145167e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000018",
+      "allclose": true,
+      "max_abs_error": 2.08250058582033e-09,
+      "rms_error": 6.640583761892071e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000019",
+      "allclose": true,
+      "max_abs_error": 2.5076627764545864e-09,
+      "rms_error": 6.421216259994404e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000020",
+      "allclose": true,
+      "max_abs_error": 2.0954757928848267e-09,
+      "rms_error": 6.526262100552927e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000021",
+      "allclose": true,
+      "max_abs_error": 2.1965198991952006e-09,
+      "rms_error": 6.668930042696381e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000022",
+      "allclose": true,
+      "max_abs_error": 2.3283064365386963e-09,
+      "rms_error": 6.982297217606024e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000023",
+      "allclose": true,
+      "max_abs_error": 2.0954757928848267e-09,
+      "rms_error": 7.262525322160307e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000024",
+      "allclose": true,
+      "max_abs_error": 2.5076627764545864e-09,
+      "rms_error": 7.602749319009051e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000025",
+      "allclose": true,
+      "max_abs_error": 2.374415990706899e-09,
+      "rms_error": 7.761373502570976e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000026",
+      "allclose": true,
+      "max_abs_error": 2.7939677238464355e-09,
+      "rms_error": 7.566932586870862e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000027",
+      "allclose": true,
+      "max_abs_error": 2.7929064451328926e-09,
+      "rms_error": 7.276546456199308e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000028",
+      "allclose": true,
+      "max_abs_error": 2.08250058582033e-09,
+      "rms_error": 6.939170214621104e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000029",
+      "allclose": true,
+      "max_abs_error": 1.975633523948158e-09,
+      "rms_error": 6.650498257040347e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000030",
+      "allclose": true,
+      "max_abs_error": 1.9893058914033534e-09,
+      "rms_error": 6.407744550311751e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000031",
+      "allclose": true,
+      "max_abs_error": 1.975633523948158e-09,
+      "rms_error": 6.417834191343545e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000032",
+      "allclose": true,
+      "max_abs_error": 1.951476397719259e-09,
+      "rms_error": 6.553576856975475e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000033",
+      "allclose": true,
+      "max_abs_error": 2.08250058582033e-09,
+      "rms_error": 6.993353071298449e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000034",
+      "allclose": true,
+      "max_abs_error": 2.5076627764545864e-09,
+      "rms_error": 7.395462725233464e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000035",
+      "allclose": true,
+      "max_abs_error": 2.2483533150316177e-09,
+      "rms_error": 7.567979890972679e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000036",
+      "allclose": true,
+      "max_abs_error": 2.8325070302459497e-09,
+      "rms_error": 7.682729677911834e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000037",
+      "allclose": true,
+      "max_abs_error": 2.879956009996352e-09,
+      "rms_error": 7.551530495617802e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000038",
+      "allclose": true,
+      "max_abs_error": 2.3283064365386963e-09,
+      "rms_error": 7.386545517427889e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000039",
+      "allclose": true,
+      "max_abs_error": 2.0954757928848267e-09,
+      "rms_error": 6.928485971172972e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000040",
+      "allclose": true,
+      "max_abs_error": 1.9893058914033534e-09,
+      "rms_error": 6.608669143791466e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000041",
+      "allclose": true,
+      "max_abs_error": 2.1965198991952006e-09,
+      "rms_error": 6.444042285488061e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000042",
+      "allclose": true,
+      "max_abs_error": 1.9199706733309015e-09,
+      "rms_error": 6.419718481198619e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000043",
+      "allclose": true,
+      "max_abs_error": 2.3283064365386963e-09,
+      "rms_error": 6.679034050618247e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000044",
+      "allclose": true,
+      "max_abs_error": 3.123750878730495e-09,
+      "rms_error": 7.032581903267492e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000045",
+      "allclose": true,
+      "max_abs_error": 2.3283064365386963e-09,
+      "rms_error": 7.522001680798559e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000046",
+      "allclose": true,
+      "max_abs_error": 2.8946243131431648e-09,
+      "rms_error": 7.691340827814854e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000047",
+      "allclose": true,
+      "max_abs_error": 2.7939677238464355e-09,
+      "rms_error": 7.75395904612479e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000048",
+      "allclose": true,
+      "max_abs_error": 2.4750236917134956e-09,
+      "rms_error": 7.588898392380568e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000049",
+      "allclose": true,
+      "max_abs_error": 2.3283064365386963e-09,
+      "rms_error": 7.265148426454172e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000050",
+      "allclose": true,
+      "max_abs_error": 2.08250058582033e-09,
+      "rms_error": 6.835443623871319e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000051",
+      "allclose": true,
+      "max_abs_error": 1.951476397719259e-09,
+      "rms_error": 6.583364769671885e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000052",
+      "allclose": true,
+      "max_abs_error": 2.2241116006093564e-09,
+      "rms_error": 6.452437503451594e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000053",
+      "allclose": true,
+      "max_abs_error": 2.1965198991952006e-09,
+      "rms_error": 6.538809218142423e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000054",
+      "allclose": true,
+      "max_abs_error": 2.08250058582033e-09,
+      "rms_error": 6.779557732504331e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000055",
+      "allclose": true,
+      "max_abs_error": 2.7939677238464355e-09,
+      "rms_error": 7.116933992330109e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000056",
+      "allclose": true,
+      "max_abs_error": 2.7970355841636217e-09,
+      "rms_error": 7.411138692432923e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000057",
+      "allclose": true,
+      "max_abs_error": 2.374415990706899e-09,
+      "rms_error": 7.645931030885997e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000058",
+      "allclose": true,
+      "max_abs_error": 2.8325070302459497e-09,
+      "rms_error": 7.675008890028666e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000059",
+      "allclose": true,
+      "max_abs_error": 2.7939677238464355e-09,
+      "rms_error": 7.575683770982105e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000060",
+      "allclose": true,
+      "max_abs_error": 2.5076627764545864e-09,
+      "rms_error": 7.207087969519095e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000061",
+      "allclose": true,
+      "max_abs_error": 2.3283064365386963e-09,
+      "rms_error": 6.831343692616722e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000062",
+      "allclose": true,
+      "max_abs_error": 2.3399190095069096e-09,
+      "rms_error": 6.53565465275364e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000063",
+      "allclose": true,
+      "max_abs_error": 2.374415990706899e-09,
+      "rms_error": 6.451296416233761e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000064",
+      "allclose": true,
+      "max_abs_error": 1.9893058914033534e-09,
+      "rms_error": 6.515289808386411e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000065",
+      "allclose": true,
+      "max_abs_error": 2.1965198991952006e-09,
+      "rms_error": 6.851038704253168e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000066",
+      "allclose": true,
+      "max_abs_error": 2.08250058582033e-09,
+      "rms_error": 7.074139511277208e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000067",
+      "allclose": true,
+      "max_abs_error": 2.08250058582033e-09,
+      "rms_error": 7.51161824510871e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000068",
+      "allclose": true,
+      "max_abs_error": 2.5076627764545864e-09,
+      "rms_error": 7.721943147648476e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000069",
+      "allclose": true,
+      "max_abs_error": 2.7939677238464355e-09,
+      "rms_error": 7.561726272291074e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000070",
+      "allclose": true,
+      "max_abs_error": 2.8325070302459497e-09,
+      "rms_error": 7.475064447206005e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000071",
+      "allclose": true,
+      "max_abs_error": 2.374415990706899e-09,
+      "rms_error": 7.130666205649539e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000072",
+      "allclose": true,
+      "max_abs_error": 2.08250058582033e-09,
+      "rms_error": 6.765699315510842e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000073",
+      "allclose": true,
+      "max_abs_error": 2.3283064365386963e-09,
+      "rms_error": 6.507699605665388e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000074",
+      "allclose": true,
+      "max_abs_error": 2.1965198991952006e-09,
+      "rms_error": 6.419115331585582e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000075",
+      "allclose": true,
+      "max_abs_error": 2.363689768156846e-09,
+      "rms_error": 6.632328311046058e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000076",
+      "allclose": true,
+      "max_abs_error": 2.08250058582033e-09,
+      "rms_error": 6.899015408824407e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000077",
+      "allclose": true,
+      "max_abs_error": 2.8325070302459497e-09,
+      "rms_error": 7.238595891934323e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000078",
+      "allclose": true,
+      "max_abs_error": 2.98395883710503e-09,
+      "rms_error": 7.473084442601308e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000079",
+      "allclose": true,
+      "max_abs_error": 2.803652216399157e-09,
+      "rms_error": 7.680775963273929e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000080",
+      "allclose": true,
+      "max_abs_error": 2.374415990706899e-09,
+      "rms_error": 7.555539524072889e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000081",
+      "allclose": true,
+      "max_abs_error": 2.803652216399157e-09,
+      "rms_error": 7.409555449957047e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000082",
+      "allclose": true,
+      "max_abs_error": 2.5531873339160002e-09,
+      "rms_error": 7.045722064527057e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000083",
+      "allclose": true,
+      "max_abs_error": 2.3283064365386963e-09,
+      "rms_error": 6.703633318970361e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000084",
+      "allclose": true,
+      "max_abs_error": 2.033106190684831e-09,
+      "rms_error": 6.543223872988906e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000085",
+      "allclose": true,
+      "max_abs_error": 2.0216166724930816e-09,
+      "rms_error": 6.473376199295096e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000086",
+      "allclose": true,
+      "max_abs_error": 2.1465924701869695e-09,
+      "rms_error": 6.680338925208283e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000087",
+      "allclose": true,
+      "max_abs_error": 2.1465924701869695e-09,
+      "rms_error": 6.881941193610576e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000088",
+      "allclose": true,
+      "max_abs_error": 2.2468458704672267e-09,
+      "rms_error": 7.270750232971366e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000089",
+      "allclose": true,
+      "max_abs_error": 2.796391991308032e-09,
+      "rms_error": 7.505844458792567e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000090",
+      "allclose": true,
+      "max_abs_error": 2.4667964433805425e-09,
+      "rms_error": 7.604512844954609e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000091",
+      "allclose": true,
+      "max_abs_error": 2.9451005721170265e-09,
+      "rms_error": 7.614460579420173e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000092",
+      "allclose": true,
+      "max_abs_error": 2.3283064365386963e-09,
+      "rms_error": 7.285160086444031e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000093",
+      "allclose": true,
+      "max_abs_error": 2.374415990706899e-09,
+      "rms_error": 7.050633161826189e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000094",
+      "allclose": true,
+      "max_abs_error": 2.08250058582033e-09,
+      "rms_error": 6.654504809537647e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000095",
+      "allclose": true,
+      "max_abs_error": 2.1748176883288433e-09,
+      "rms_error": 6.509360019855157e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000096",
+      "allclose": true,
+      "max_abs_error": 2.08250058582033e-09,
+      "rms_error": 6.499374121658255e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000097",
+      "allclose": true,
+      "max_abs_error": 2.137101226333275e-09,
+      "rms_error": 6.571753113561515e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000098",
+      "allclose": true,
+      "max_abs_error": 2.1872453191382735e-09,
+      "rms_error": 6.855185530587003e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000099",
+      "allclose": true,
+      "max_abs_error": 2.3348456155661936e-09,
+      "rms_error": 7.246539420659697e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000100",
+      "allclose": true,
+      "max_abs_error": 2.803652216399157e-09,
+      "rms_error": 7.483883867905559e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000101",
+      "allclose": true,
+      "max_abs_error": 2.5076627764545864e-09,
+      "rms_error": 7.581352250386146e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000102",
+      "allclose": true,
+      "max_abs_error": 2.374415990706899e-09,
+      "rms_error": 7.517030068271323e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000103",
+      "allclose": true,
+      "max_abs_error": 2.803652216399157e-09,
+      "rms_error": 7.31478129143184e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000104",
+      "allclose": true,
+      "max_abs_error": 2.137101226333275e-09,
+      "rms_error": 7.035107467764633e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000105",
+      "allclose": true,
+      "max_abs_error": 2.1181910965741567e-09,
+      "rms_error": 6.609643019995705e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000106",
+      "allclose": true,
+      "max_abs_error": 2.08250058582033e-09,
+      "rms_error": 6.477909409627642e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000107",
+      "allclose": true,
+      "max_abs_error": 2.3283064365386963e-09,
+      "rms_error": 6.510822397869544e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000108",
+      "allclose": true,
+      "max_abs_error": 2.3283064365386963e-09,
+      "rms_error": 6.718445031950702e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000109",
+      "allclose": true,
+      "max_abs_error": 2.348275163787734e-09,
+      "rms_error": 6.939757559170556e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000110",
+      "allclose": true,
+      "max_abs_error": 2.634178031930877e-09,
+      "rms_error": 7.34427869674618e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000111",
+      "allclose": true,
+      "max_abs_error": 2.634178031930877e-09,
+      "rms_error": 7.599505361062006e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000112",
+      "allclose": true,
+      "max_abs_error": 2.3283064365386963e-09,
+      "rms_error": 7.634893361455343e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000113",
+      "allclose": true,
+      "max_abs_error": 2.803652216399157e-09,
+      "rms_error": 7.530293209902449e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000114",
+      "allclose": true,
+      "max_abs_error": 2.399963341663627e-09,
+      "rms_error": 7.215858457614989e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000115",
+      "allclose": true,
+      "max_abs_error": 2.927214596578888e-09,
+      "rms_error": 6.933577111669721e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000116",
+      "allclose": true,
+      "max_abs_error": 2.116040622819667e-09,
+      "rms_error": 6.641745914617295e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000117",
+      "allclose": true,
+      "max_abs_error": 2.08250058582033e-09,
+      "rms_error": 6.442741856518193e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000118",
+      "allclose": true,
+      "max_abs_error": 1.9893058914033534e-09,
+      "rms_error": 6.548344281880013e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000119",
+      "allclose": true,
+      "max_abs_error": 2.08250058582033e-09,
+      "rms_error": 6.74293325324654e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000120",
+      "allclose": true,
+      "max_abs_error": 2.399963341663627e-09,
+      "rms_error": 7.060671639349928e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000121",
+      "allclose": true,
+      "max_abs_error": 2.8325070302459497e-09,
+      "rms_error": 7.362177680683709e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000122",
+      "allclose": true,
+      "max_abs_error": 2.8090850710900624e-09,
+      "rms_error": 7.493651297402701e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000123",
+      "allclose": true,
+      "max_abs_error": 2.823521577668121e-09,
+      "rms_error": 7.66827488776548e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000124",
+      "allclose": true,
+      "max_abs_error": 2.3399190095069096e-09,
+      "rms_error": 7.517683050259235e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000125",
+      "allclose": true,
+      "max_abs_error": 2.8325070302459497e-09,
+      "rms_error": 7.143067394847958e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000126",
+      "allclose": true,
+      "max_abs_error": 2.3383467837438005e-09,
+      "rms_error": 6.868437869913907e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000127",
+      "allclose": true,
+      "max_abs_error": 2.430823284413328e-09,
+      "rms_error": 6.644275188670351e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000128",
+      "allclose": true,
+      "max_abs_error": 2.08250058582033e-09,
+      "rms_error": 6.448038303442444e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000129",
+      "allclose": true,
+      "max_abs_error": 2.0028849288454807e-09,
+      "rms_error": 6.598675937331899e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000130",
+      "allclose": true,
+      "max_abs_error": 2.146592470186969e-09,
+      "rms_error": 6.827424979147177e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000131",
+      "allclose": true,
+      "max_abs_error": 2.3283064365386963e-09,
+      "rms_error": 7.08948880371331e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000132",
+      "allclose": true,
+      "max_abs_error": 2.8325070302459497e-09,
+      "rms_error": 7.451718199495394e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000133",
+      "allclose": true,
+      "max_abs_error": 2.4667964433805425e-09,
+      "rms_error": 7.599461447274369e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000134",
+      "allclose": true,
+      "max_abs_error": 2.8325070302459497e-09,
+      "rms_error": 7.607559227504e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000135",
+      "allclose": true,
+      "max_abs_error": 2.8325070302459497e-09,
+      "rms_error": 7.460621655323233e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000136",
+      "allclose": true,
+      "max_abs_error": 2.1965198991952006e-09,
+      "rms_error": 7.074898016174277e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000137",
+      "allclose": true,
+      "max_abs_error": 2.146592470186969e-09,
+      "rms_error": 6.761197106479413e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000138",
+      "allclose": true,
+      "max_abs_error": 2.08250058582033e-09,
+      "rms_error": 6.537355278439172e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000139",
+      "allclose": true,
+      "max_abs_error": 1.9349123046960055e-09,
+      "rms_error": 6.474080318973635e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000140",
+      "allclose": true,
+      "max_abs_error": 2.033106190684831e-09,
+      "rms_error": 6.581206150717969e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000141",
+      "allclose": true,
+      "max_abs_error": 2.803652216399157e-09,
+      "rms_error": 6.845786496358035e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000142",
+      "allclose": true,
+      "max_abs_error": 2.803652216399157e-09,
+      "rms_error": 7.084284798841876e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000143",
+      "allclose": true,
+      "max_abs_error": 2.3283064365386963e-09,
+      "rms_error": 7.431321775011802e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000144",
+      "allclose": true,
+      "max_abs_error": 2.374415990706899e-09,
+      "rms_error": 7.491774958540438e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000145",
+      "allclose": true,
+      "max_abs_error": 2.277967425824315e-09,
+      "rms_error": 7.472832412534719e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000146",
+      "allclose": true,
+      "max_abs_error": 2.3312150028651566e-09,
+      "rms_error": 7.452368056716325e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000147",
+      "allclose": true,
+      "max_abs_error": 2.374415990706899e-09,
+      "rms_error": 7.067432912880219e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000148",
+      "allclose": true,
+      "max_abs_error": 2.7939677238464355e-09,
+      "rms_error": 6.740620752858362e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000149",
+      "allclose": true,
+      "max_abs_error": 2.08250058582033e-09,
+      "rms_error": 6.587031832216126e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000150",
+      "allclose": true,
+      "max_abs_error": 2.137101226333275e-09,
+      "rms_error": 6.504020036888207e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000151",
+      "allclose": true,
+      "max_abs_error": 2.3283064365386963e-09,
+      "rms_error": 6.650654192691502e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000152",
+      "allclose": true,
+      "max_abs_error": 2.3283064365386963e-09,
+      "rms_error": 6.865083214682199e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000153",
+      "allclose": true,
+      "max_abs_error": 2.430823284413328e-09,
+      "rms_error": 7.256257394663793e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000154",
+      "allclose": true,
+      "max_abs_error": 2.9103830456733704e-09,
+      "rms_error": 7.530264764134729e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000155",
+      "allclose": true,
+      "max_abs_error": 2.1965198991952006e-09,
+      "rms_error": 7.62884621942536e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000156",
+      "allclose": true,
+      "max_abs_error": 2.7939677238464355e-09,
+      "rms_error": 7.470383540154882e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000157",
+      "allclose": true,
+      "max_abs_error": 2.4750236917134956e-09,
+      "rms_error": 7.284190160291831e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000158",
+      "allclose": true,
+      "max_abs_error": 2.08250058582033e-09,
+      "rms_error": 7.073728485468378e-10
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/deep_notch_tdl_snr25/communication/deep_notch_tdl_snr25_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000159",
+      "allclose": true,
+      "max_abs_error": 2.374415990706899e-09,
+      "rms_error": 6.702568524448182e-10
+    }
+  ],
+  "plots": [],
+  "node_reports": {
+    "bs": "/mnt/hgfs/SDR/OpenISAC_Different_Ver/OpenISAC_Offline_Power_Control/docs/Power_Control/results/VMware_ISAC_SNR_Sweep_20260813/points/deep_notch_tdl_snr25/communication/communication/bs_communication_report.json",
+    "ue": "/mnt/hgfs/SDR/OpenISAC_Different_Ver/OpenISAC_Offline_Power_Control/docs/Power_Control/results/VMware_ISAC_SNR_Sweep_20260813/points/deep_notch_tdl_snr25/communication/communication/ue_communication_report.json"
+  },
+  "anomalies": [
+    {
+      "severity": "error",
+      "code": "dataset_not_complete",
+      "message": "deep_notch_tdl_snr25_bs status='complete_with_drops'，不是 complete"
+    },
+    {
+      "severity": "error",
+      "code": "recorder_drop_or_failure",
+      "message": "deep_notch_tdl_snr25_bs events_dropped_queue_full=2，本次資料不可視為無損紀錄"
+    },
+    {
+      "severity": "error",
+      "code": "low_match_ratio",
+      "message": "downlink 配對比例 25.0% 低於門檻 80.0% (20/80)"
+    },
+    {
+      "severity": "error",
+      "code": "low_match_ratio",
+      "message": "uplink 配對比例 30.0% 低於門檻 80.0% (24/80)"
+    }
+  ],
+  "health_ok": false,
+  "metric_policy": {
+    "ground_truth_matching": "common decoded packet_sequence is required; radio_time_ns and air_frame_seq are diagnostic only; folder order is never used",
+    "maximum_ber": 0.1,
+    "maximum_ser": 0.1,
+    "no_order_guessing": true,
+    "unavailable_value": null
+  }
+}

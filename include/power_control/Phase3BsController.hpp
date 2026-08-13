@@ -1,0 +1,89 @@
+#pragma once
+
+#include "power_control/Phase2Optimizer.hpp"
+
+#include <complex>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace openisac::power_control {
+
+inline constexpr const char* kPowerControlPhase3Contract =
+    "Power_Control_Phase3";
+
+struct Phase3BsConfig {
+    bool enabled = false;
+    SensingFilterMode sensing_mode = SensingFilterMode::MatchedFilter;
+    Phase2OptimizerConfig optimizer;
+    double csi_ewma_alpha = 0.25;
+    std::size_t csi_min_observations = 8;
+    std::size_t update_interval_frames = 128;
+    bool normalize_mean_gain = true;
+    double target_mean_gain = 1.0;
+    double channel_gain_floor = 1.0e-6;
+    std::uint64_t activation_lead_frames = 32;
+    std::uint64_t plan_id_base = 3000;
+};
+
+void require_valid_phase3_bs_config(
+    const Phase3BsConfig& config,
+    std::size_t fft_size);
+
+struct Phase3CsiSnapshot {
+    std::vector<double> channel_power_gains;
+    std::uint64_t source_air_frame = 0;
+    std::uint64_t observation_count = 0;
+    std::uint64_t update_sequence = 0;
+    double raw_mean_gain = 0.0;
+    double normalized_mean_gain = 0.0;
+    double minimum_gain = 0.0;
+    double maximum_gain = 0.0;
+};
+
+/**
+ * Low-cost, single-writer CSI front end for the BS uplink estimator.
+ *
+ * It keeps an EWMA of |H[k]|^2 and only emits a full snapshot after the
+ * configured warm-up and update interval.  The expensive Phase 2 optimizer
+ * is intentionally not called here so the BS can run it on a background
+ * worker instead of the uplink signal-processing thread.
+ */
+class Phase3CsiAccumulator {
+public:
+    Phase3CsiAccumulator(Phase3BsConfig config, std::size_t fft_size);
+
+    std::optional<Phase3CsiSnapshot> ingest_channel_estimate(
+        const std::complex<float>* channel_estimate,
+        std::size_t count,
+        std::uint64_t source_air_frame);
+
+    void reset();
+    std::uint64_t observation_count() const noexcept {
+        return observation_count_;
+    }
+
+private:
+    Phase3BsConfig config_;
+    std::size_t fft_size_ = 0;
+    std::vector<double> smoothed_power_gains_;
+    std::uint64_t observation_count_ = 0;
+    std::uint64_t last_emitted_observation_ = 0;
+    std::uint64_t update_sequence_ = 0;
+};
+
+struct Phase3PlanCandidate {
+    Phase2OptimizationResult optimization;
+    Phase3CsiSnapshot csi;
+    double matched_filter_metric = 0.0;
+    double reciprocal_filter_metric = 0.0;
+    std::string status{"candidate_not_applied"};
+};
+
+Phase3PlanCandidate generate_phase3_plan_candidate(
+    const Phase3CsiSnapshot& csi,
+    const Phase3BsConfig& config);
+
+}  // namespace openisac::power_control

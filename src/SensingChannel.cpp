@@ -1478,8 +1478,13 @@ bool SensingChannel::enqueue_tx_symbols(
             const double frame_duration_s =
                 static_cast<double>(_cfg.samples_per_frame()) /
                 std::max(1.0, _cfg.rf_sampling.sample_rate);
-            const uint64_t lead_frames = static_cast<uint64_t>(std::ceil(
-                1.0 / std::max(frame_duration_s, 1.0e-9)));
+            // Hardware needs a generous future command time. The simulator is
+            // processing-limited rather than wall-clock-paced, so a one-second
+            // frame lead can be unreachable in short deterministic tests.
+            const uint64_t lead_frames = radio_is_sim(_cfg)
+                ? 8U
+                : static_cast<uint64_t>(std::ceil(
+                      1.0 / std::max(frame_duration_s, 1.0e-9)));
             const uint64_t restart_frame_seq = frame_seq + lead_frames;
             const radio::TimeSpec restart_time(
                 _rx_io.stream_start_time.get_real_secs() +

@@ -33,7 +33,7 @@ def main() -> int:
 
         estimated, valid = estimate_channel(rx, tx)
         if not valid.all():
-            raise AssertionError("unit-power fixture unexpectedly produced invalid RE")
+            raise AssertionError("non-constant-power fixture unexpectedly produced invalid RE")
         expected_pre = np.zeros_like(runtime_pre)
         expected_pre[:, : estimated.shape[1]] = estimated
         np.testing.assert_allclose(runtime_pre, expected_pre, rtol=2e-6, atol=2e-6)

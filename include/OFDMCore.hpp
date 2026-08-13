@@ -269,6 +269,7 @@ struct LdpcMiniHeader {
     uint16_t payload_len = 0;
     uint8_t payload_blocks = 0;
     uint16_t seq = 0;
+    uint8_t plan_tag = 0;
 };
 
 struct ErtmTimingPayloadView {
@@ -460,13 +461,16 @@ public:
     static constexpr size_t kLdpcCodeBitsPerBlock = 1008;
     static constexpr size_t kLdpcQpskSymbolsPerBlock = kLdpcCodeBitsPerBlock / 2;
     static constexpr uint8_t kVersion = 1;
+    static constexpr uint8_t kPowerControlVersion = 2;
     static constexpr uint8_t kFlags = 0;
     // Mini-header flag bits (4-bit field). Data frames use 0; control/internal
     // frames set a dedicated flag so receivers classify them by header, not by
     // sniffing payload bytes. Unknown flag bits are rejected on decode.
     static constexpr uint8_t kFlagArqFeedback = 0x01;
     static constexpr uint8_t kFlagErtmTiming = 0x02;
-    static constexpr uint8_t kKnownFlagsMask = 0x03;
+    static constexpr uint8_t kFlagPowerControl = 0x04;
+    static constexpr uint8_t kFlagPowerControlUpdate = 0x08;
+    static constexpr uint8_t kKnownFlagsMask = 0x0F;
     static constexpr uint8_t kPayloadBlocksExtended = std::numeric_limits<uint8_t>::max();
 
     static bool flags_are_known(uint8_t flags) {
@@ -487,6 +491,23 @@ public:
 
     static bool is_ertm_timing(const LdpcMiniHeader& header) {
         return is_ertm_timing_flags(header.flags);
+    }
+
+    static bool is_power_control_flags(uint8_t flags) {
+        return (flags & kFlagPowerControl) != 0;
+    }
+
+    static bool is_power_control(const LdpcMiniHeader& header) {
+        return header.version == kPowerControlVersion &&
+               is_power_control_flags(header.flags);
+    }
+
+    static bool is_power_control_update_flags(uint8_t flags) {
+        return (flags & kFlagPowerControlUpdate) != 0;
+    }
+
+    static bool is_power_control_update(const LdpcMiniHeader& header) {
+        return is_power_control_update_flags(header.flags);
     }
     static constexpr float kMarkerMetricThreshold = 0.50f;
 
@@ -602,13 +623,22 @@ public:
     }
 
     static uint64_t pack_header(const LdpcMiniHeader& header) {
-        if (header.version != kVersion || !flags_are_known(header.flags)) {
+        if ((header.version != kVersion &&
+             header.version != kPowerControlVersion) ||
+            !flags_are_known(header.flags)) {
             throw std::runtime_error("LDPC mini-header version/flags mismatch.");
+        }
+        if ((header.version == kPowerControlVersion) !=
+            is_power_control_flags(header.flags)) {
+            throw std::runtime_error(
+                "LDPC mini-header power-control version/flag mismatch.");
         }
         if (!payload_len_fits(header.payload_len)) {
             throw std::runtime_error("LDPC mini-header payload length is too large.");
         }
-        if (!payload_blocks_field_matches(header.payload_len, header.payload_blocks)) {
+        if (header.version == kVersion &&
+            !payload_blocks_field_matches(
+                header.payload_len, header.payload_blocks)) {
             throw std::runtime_error("LDPC mini-header payload block count mismatch.");
         }
 
@@ -616,7 +646,11 @@ public:
         prefix |= (static_cast<uint64_t>(header.version & 0x0F) << 44);
         prefix |= (static_cast<uint64_t>(header.flags & 0x0F) << 40);
         prefix |= (static_cast<uint64_t>(header.payload_len) << 24);
-        prefix |= (static_cast<uint64_t>(header.payload_blocks) << 16);
+        const uint8_t blocks_or_plan_tag =
+            header.version == kPowerControlVersion
+            ? header.plan_tag
+            : header.payload_blocks;
+        prefix |= (static_cast<uint64_t>(blocks_or_plan_tag) << 16);
         prefix |= static_cast<uint64_t>(header.seq);
 
         uint8_t bytes[6] = {};
@@ -643,17 +677,33 @@ public:
         parsed.version = static_cast<uint8_t>((prefix >> 44) & 0x0Fu);
         parsed.flags = static_cast<uint8_t>((prefix >> 40) & 0x0Fu);
         parsed.payload_len = static_cast<uint16_t>((prefix >> 24) & 0xFFFFu);
-        parsed.payload_blocks = static_cast<uint8_t>((prefix >> 16) & 0xFFu);
+        const uint8_t blocks_or_plan_tag =
+            static_cast<uint8_t>((prefix >> 16) & 0xFFu);
+        parsed.payload_blocks = blocks_or_plan_tag;
         parsed.seq = static_cast<uint16_t>(prefix & 0xFFFFu);
 
-        if (parsed.version != kVersion || !flags_are_known(parsed.flags)) {
+        if ((parsed.version != kVersion &&
+             parsed.version != kPowerControlVersion) ||
+            !flags_are_known(parsed.flags)) {
+            return false;
+        }
+        if ((parsed.version == kPowerControlVersion) !=
+            is_power_control_flags(parsed.flags)) {
             return false;
         }
         if (!payload_len_fits(parsed.payload_len)) {
             return false;
         }
-        if (!payload_blocks_field_matches(parsed.payload_len, parsed.payload_blocks)) {
-            return false;
+        if (parsed.version == kPowerControlVersion) {
+            parsed.plan_tag = blocks_or_plan_tag;
+            parsed.payload_blocks =
+                payload_blocks_field_for_len(parsed.payload_len);
+        } else {
+            if (!payload_blocks_field_matches(
+                    parsed.payload_len, parsed.payload_blocks)) {
+                return false;
+            }
+            parsed.plan_tag = 0;
         }
 
         header_out = parsed;
@@ -3931,8 +3981,8 @@ public:
     }
 
     /**
-     * @brief Channel estimation with conjugate multiplication and in-place FFT shift.
-     * For mono-static sensing where TX symbols have unit magnitude.
+     * @brief Channel estimation by safe complex division with in-place FFT shift.
+     * Supports non-constant-modulus QAM/APSK and per-subcarrier power control.
      * Operates on internal channel buffer.
      */
     void channel_estimate_with_shift(const std::vector<AlignedVector>& tx_symbols, size_t symbol_count = 0) {
@@ -3945,7 +3995,9 @@ public:
             auto* __restrict__ ch_data = _channel_buffer.data() + i * _params.range_fft_size;
             const auto* __restrict__ tx_data = tx_symbols[i].data();
             
-            // Combined: channel estimation with multiplication + FFT shift
+            // Combined: RX/TX channel estimation with FFT shift. A zero TX RE
+            // is invalid for sensing and is mapped to zero instead of emitting
+            // NaN/Inf into the downstream MTI/RD pipeline.
             #pragma omp simd simdlen(16) aligned(ch_data, tx_data: 64)
             for (size_t k = 0; k < half_size; ++k) {
                 // First half
@@ -3954,19 +4006,34 @@ public:
                 float tx_real = tx_data[k].real();
                 float tx_imag = tx_data[k].imag();
                 
-                float est_real = ch_real * tx_real + ch_imag * tx_imag;
-                float est_imag = ch_imag * tx_real - ch_real * tx_imag;
+                const float denom = tx_real * tx_real + tx_imag * tx_imag;
+                const float inv_denom =
+                    (denom > 1.0e-12f && std::isfinite(denom))
+                        ? 1.0f / denom
+                        : 0.0f;
+                float est_real =
+                    (ch_real * tx_real + ch_imag * tx_imag) * inv_denom;
+                float est_imag =
+                    (ch_imag * tx_real - ch_real * tx_imag) * inv_denom;
                 
                 // Second half
                 float ch2_real = ch_data[k + half_size].real();
                 float ch2_imag = ch_data[k + half_size].imag();
                 float tx2_real = tx_data[k + half_size].real();
                 float tx2_imag = tx_data[k + half_size].imag();
+                const float denom2 =
+                    tx2_real * tx2_real + tx2_imag * tx2_imag;
+                const float inv_denom2 =
+                    (denom2 > 1.0e-12f && std::isfinite(denom2))
+                        ? 1.0f / denom2
+                        : 0.0f;
                 
                 // FFT shift: swap halves
                 ch_data[k] = std::complex<float>(
-                    ch2_real * tx2_real + ch2_imag * tx2_imag,
-                    ch2_imag * tx2_real - ch2_real * tx2_imag
+                    (ch2_real * tx2_real + ch2_imag * tx2_imag) *
+                        inv_denom2,
+                    (ch2_imag * tx2_real - ch2_real * tx2_imag) *
+                        inv_denom2
                 );
                 ch_data[k + half_size] = std::complex<float>(est_real, est_imag);
             }

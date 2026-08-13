@@ -94,6 +94,84 @@ offline_recorder:
 `isac_full`。設定完成後應先執行 `scripts/preflight_recording.py`，由容量估算反映實際 profile 與
 `save_*` 組合。
 
+### 2.2 Power Control 與 APSK 架構
+
+Power Control 只作用於通訊 payload RE；同步、header、comb pilot、sensing pilot 與 guard RE
+仍使用原本的固定格式。完整閉迴路如下：
+
+```text
+UE uplink pilot -> BS per-subcarrier CSI -> EWMA/floor/normalization
+                -> Phase2 MF/RF optimizer
+                -> constellation[k] + power_linear[k]
+                -> Phase4 announcement/ACK/activation
+                -> BS mapper / UE plan-aware max-log demapper
+                -> Offline metadata, events, BER/EVM and safety analysis
+```
+
+目前星座目錄包含 QPSK、16QAM、64QAM、256QAM、8APSK、16APSK 與 32APSK。每個星座皆
+零均值、單位平均符號能量，實際子載波符號為
+`sqrt(power_linear[k]) * constellation[k][label]`。固定 APSK 幾何為：
+
+| 星座 | bits/symbol | ring 點數 | 正規化前半徑比例 |
+| --- | ---: | --- | --- |
+| 8APSK | 3 | `[4, 4]` | `[1, 2.85]` |
+| 16APSK | 4 | `[4, 12]` | `[1, 1.90]` |
+| 32APSK | 5 | `[8, 8, 16]` | `[1, 1.50, 2.00]` |
+
+第二篇論文提出的「新型 APSK」則是可調的 `2^m`-APSK family：以 ring 數 `K_m`、各 ring
+點數 `N_k`、半徑 `r_k` 與相位 `phi_k` 控制通訊與感測取捨。較大的 minimum Euclidean
+distance 有利於通訊；較小的符號能量變異 `Var(|X|^2)` 有利於感測，單 ring PSK 是其
+constant-modulus 感測端點。論文 Fig. 2 的 A-C 是 64APSK、Fig. 3 的 D-F 是 16APSK 參數點。
+
+**目前能力邊界：第二篇論文的 parametric family 與 A-F 星座尚未加入程式。** 現行的
+8/16/32APSK 是第一篇論文 Case 2 release 的固定候選，不能稱為 A-F 新型 APSK；目前也沒有
+`novel_apsk_enabled` 開關。後續實作 A-F 時必須同步擴充 C++ constellation ID/catalog、wire
+plan、Python schema、BS/UE mapper/demapper、BER threshold 與測試，否則舊版 UE 與
+DatasetLoader 會拒絕未知 ID。
+
+#### 2.2.1 開啟與關閉模式
+
+| 模式 | BS `power_control` | UE `power_control` | uplink | 行為 |
+| --- | --- | --- | --- | --- |
+| 完全關閉／legacy | `enabled: false`, `optimizer_enabled: false`, `dynamic_enabled: false` | `enabled: false`, `dynamic_enabled: false` | 可關 | 不使用逐子載波 plan |
+| 靜態 plan | `enabled: true`, optimizer/dynamic 關閉 | `enabled: true`, dynamic 關閉 | 非必要 | BS/UE 必須放入完全相同的 plan |
+| Phase3 候選觀察 | `enabled: false`, `optimizer_enabled: true`, `dynamic_enabled: false` | optimizer/dynamic 關閉 | BS/UE 都開 | 產生並記錄 candidate，但不套用 |
+| Phase4 動態閉迴路 | `enabled: false`, `optimizer_enabled: true`, `dynamic_enabled: true` | `enabled: false`, `dynamic_enabled: true` | BS/UE 都開 | BS 發布、UE ACK，雙方於相同 frame 啟用 plan |
+
+靜態 APSK 測試是在 **BS.yaml 與 UE.yaml 同時**放入相同 section，例如：
+
+```yaml
+power_control:
+  enabled: true
+  optimizer_enabled: false   # UE 必須維持 false
+  dynamic_enabled: false
+  plan_id: 1101
+  activation_frame: 0
+  default_constellation: 16APSK
+  default_power_linear: 1.0
+  minimum_average_rate: 0.0
+  ber_threshold: 1.0e-4
+  coherent_symbols: 16
+  allocations:
+    - {first_subcarrier: 0, last_subcarrier: 1023, constellation: 16APSK, power_linear: 1.0}
+```
+
+混合七星座可使用
+[`Power_Control_Phase1_Mixed7.yaml`](Power_Control/config/Power_Control_Phase1_Mixed7.yaml)，
+全 256QAM 可使用
+[`Power_Control_Phase1_256QAM.yaml`](Power_Control/config/Power_Control_Phase1_256QAM.yaml)。
+動態 BS 參數參考
+[`Power_Control_Phase4_BS_Dynamic.yaml`](Power_Control/config/Power_Control_Phase4_BS_Dynamic.yaml)；
+UE 只能設定 `optimizer_enabled: false`。Phase3/4 需要 reciprocal uplink CSI，因此 BS 與 UE
+的 `uplink.enabled` 都必須是 `true`。
+
+APSK 沒有獨立布林開關：靜態模式以 plan 中是否出現 `8APSK`、`16APSK`、`32APSK` 決定；
+動態 optimizer 目前固定搜尋全部七種星座，尚不能只用 YAML 排除 APSK。要完全關閉 Power
+Control，必須同時關閉 BS 的 `enabled/optimizer_enabled/dynamic_enabled` 與 UE 的
+`enabled/dynamic_enabled`，不能只改其中一端。
+
+更完整的 Phase0-4 契約與測試請看 [Power Control 索引](Power_Control/README.md)。
+
 ## 3. Ubuntu 從零安裝
 
 建議 Ubuntu 24.04。Terminal 位置不限：
@@ -388,6 +466,50 @@ sequence 才能證明 TX/RX 描述同一個封包。frame 一對一限制也避�
 和 coded BER、SER、matched coverage 一起看。`*_all_re.png` 包含 sync、pilot、guard 與 zero RE，
 不會只有四群；QPSK payload 請看 `*_payload_only.png`。
 
+### 7.2 Power Control／APSK 分析應看到什麼
+
+先執行一般錄製與通訊分析，再做 Power Control 安全檢查：
+
+```bash
+python3 -B scripts/check_recording.py \
+  build-release/data/sim_record_run001
+python3 -B scripts/analyze_communication_recording.py \
+  build-release/data/sim_record_run001 --no-open-plots
+python3 -B scripts/analyze_power_control_safety.py \
+  build-release/data/sim_record_run001 \
+  --output build-release/data/sim_record_run001/analysis/power_control
+```
+
+正確結果必須同時符合：
+
+- `recording_check.json`：`health_ok: true`，Dataset complete，沒有 queue drop、writer failure 或
+  event drop；
+- 啟用 plan 的 BS TX／UE RX frame metadata：存在 `power_control`，且 `plan_id`、
+  `activation_frame`、`constellation_names[]`、`bits_per_symbol[]`、`power_linear[]` 長度皆等於
+  `fft_size`；
+- Phase3-only：BS metadata 存在 `power_control_candidate`，事件有
+  `power_control_candidate_generated`，但 TX frame 不應套用 candidate；
+- Phase4：事件順序應可看到 `power_control_plan_staged`、`power_control_plan_announced`、
+  `power_control_plan_acknowledged`、`power_control_plan_activated_bs` 與
+  `power_control_plan_activated_ue`，啟用後 BS/UE `plan_id` 與 plan tag 必須一致；
+- `communication_report.json`：DL/UL 使用 `packet_sequence` 配對，`ground_truth_valid: true`、
+  `matched_packets > 0`，並提供 coded/information BER、BLER、PER、SER 與 EVM；
+- `power_control_safety.json`：`compliant: true`、`errors: []`，每個 plan 的平均／峰值功率不超過
+  命令列限制，normalized RMS、peak 與 PAPR 也合格。這只是數位輸出檢查，不代表 N310 RF
+  connector power 已安全；
+- APSK-only 的 `*_payload_only.png` 應呈現相對應的 2-ring 或 3-ring 點群；mixed plan 會把不同
+  子載波與功率的星座疊在同一張圖上，因此不應期待單一乾淨星座。all-RE 圖還包含 sync、pilot、
+  guard 與 zero RE，不能用來判定 APSK 幾何；
+- 第二篇論文 A-F 尚未實作，因此現有報告中正確的名稱只會是 QPSK、16/64/256QAM、
+  8/16/32APSK；若出現 A-F 或其他新 ID，現行 Dataset schema 應視為不相容，而不是成功。
+
+若執行完整 SNR/channel sweep，`scripts/summarize_power_control_isac_sweep.py` 另外輸出
+`fig4_allocation_<profile>.csv/png`、`four_direction_snr_sweep.csv/json`、
+`four_direction_performance_vs_snr.png` 與 `four_direction_health.json`。每列 allocation CSV 應有
+native subcarrier、正規化 channel gain、星座名稱與 `power_linear`；全選 64QAM 仍可能是合法
+最佳化結果，不能只因沒有 mixed constellation 就判定失敗。圖中的紅色 channel-gain 曲線是
+事後由 BS uplink capture 重算，並非產生該 plan 時的完整 Phase3 EWMA/floor snapshot。
+
 ## 8. 感測效能分析、RD 圖與慢放影片
 
 Terminal：`~/workarea/OpenISAC_Offline`
@@ -477,10 +599,13 @@ post-MTI Replay 成功時 `runtime_offline_correlation >= 0.999` 且 NMSE 接近
 實體模式使用 `radio_backend: uhd`，不啟動 ChannelSimulator。先閱讀以下共同安全要求，再依目的只
 執行 10.2 單站或 10.3 雙站；兩套流程不可混用設定檔。
 
+最新的兩台 N310／兩台 PC／四天線、無 Power Control 到動態 Power Control 待實驗流程，請使用
+[USRP N310 2PC 4Antenna 實驗待辦清單](USRP_N310_2PC_4Antenna_Experiment_Checklist_zh-TW.md)。
+
 ### 10.1 共同硬體、網路與 RF 檢查
 
 1. TX 接天線或經足夠衰減器接入量測路徑；禁止把 TX 無衰減直接接 RX。
-2. OTA 必須使用允許的頻段、功率與天線，第一次測試從 `tx_gain: 30` 或更低開始。
+2. OTA 必須使用允許的頻段、功率與天線；第一次測試先用 `tx_gain: -30`，經 RF 儀器確認後再逐步增加。
 3. N310 SFP1 預設為 `192.168.20.2/24`。直連 PC 的網卡可設 `192.168.20.1/24`，並將雙方 MTU
    設成 9000；若你已更改 N310 位址，必須同步修改 YAML。
 4. 檢查連線與 UHD：

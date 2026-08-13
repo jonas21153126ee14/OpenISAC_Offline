@@ -58,6 +58,9 @@
 #include "AsyncLogger.hpp"
 #include "ZmqTransport.hpp"
 #include "offline/RecorderConfig.hpp"
+#include "power_control/Phase1Modem.hpp"
+#include "power_control/Phase3BsController.hpp"
+#include "power_control/Phase4PlanProtocol.hpp"
 
 /**
  * @brief STL-compliant Aligned Memory Allocator.
@@ -1306,6 +1309,14 @@ struct LdpcDecodeConfig {
     int fixed_point_scale = 16;   // pow2 multiplier applied at the demapper before int16 saturation
 };
 
+struct PowerControlConfig {
+    bool enabled = false;
+    std::uint8_t plan_tag = 0;
+    openisac::power_control::AllocationPlan static_plan;
+    openisac::power_control::Phase3BsConfig phase3;
+    openisac::power_control::Phase4RuntimeConfig phase4;
+};
+
 struct Config {
     RadioConfig radio;
     SimConfig simulation;               // Channel simulator parameters (used when radio.radio_backend == "sim")
@@ -1326,6 +1337,7 @@ struct Config {
     LoggingConfig logging;
     ResourcePreviewConfig resource_preview;
     LdpcDecodeConfig ldpc;
+    PowerControlConfig power_control;
     openisac::offline::RecorderConfig offline_recorder;
 
     // Calculate total samples per frame
@@ -3111,6 +3123,289 @@ inline void load_value(const YAML::Node& section, const char* key, T& value) {
     }
 }
 
+inline bool load_power_control_config(
+    const YAML::Node& section,
+    std::size_t fft_size,
+    PowerControlConfig& power_control)
+{
+    if (!section) {
+        power_control = {};
+        return true;
+    }
+    try {
+        load_value(section, "enabled", power_control.enabled);
+        load_value(
+            section, "optimizer_enabled", power_control.phase3.enabled);
+        if (section["optimizer_sensing_mode"]) {
+            const std::string mode =
+                section["optimizer_sensing_mode"].as<std::string>();
+            if (mode == "MF" || mode == "mf") {
+                power_control.phase3.sensing_mode =
+                    openisac::power_control::SensingFilterMode::MatchedFilter;
+            } else if (mode == "RF" || mode == "rf") {
+                power_control.phase3.sensing_mode =
+                    openisac::power_control::SensingFilterMode::ReciprocalFilter;
+            } else {
+                throw std::invalid_argument(
+                    "optimizer_sensing_mode must be MF or RF");
+            }
+        }
+        auto& optimizer = power_control.phase3.optimizer;
+        load_value(
+            section, "optimizer_average_power", optimizer.average_power);
+        load_value(
+            section, "optimizer_peak_power", optimizer.peak_power);
+        load_value(
+            section,
+            "optimizer_minimum_average_rate",
+            optimizer.minimum_average_rate);
+        load_value(
+            section, "optimizer_ber_threshold", optimizer.ber_threshold);
+        load_value(
+            section,
+            "optimizer_communication_noise",
+            optimizer.communication_noise);
+        load_value(
+            section,
+            "optimizer_coherent_symbols",
+            optimizer.coherent_symbols);
+        load_value(
+            section,
+            "optimizer_clutter_power_other",
+            optimizer.clutter_power_other);
+        load_value(
+            section,
+            "optimizer_bilevel_max_iterations",
+            optimizer.bilevel_max_iterations);
+        load_value(
+            section,
+            "optimizer_bilevel_step_power",
+            optimizer.bilevel_step_power);
+        load_value(
+            section,
+            "optimizer_bilevel_step_rate",
+            optimizer.bilevel_step_rate);
+        load_value(
+            section,
+            "optimizer_dual_search_rate_samples",
+            optimizer.dual_search_rate_samples);
+        load_value(
+            section,
+            "optimizer_dual_search_power_samples",
+            optimizer.dual_search_power_samples);
+        load_value(
+            section,
+            "optimizer_dual_search_mf_rate_max",
+            optimizer.dual_search_mf_rate_max);
+        load_value(
+            section,
+            "optimizer_dual_search_rf_rate_max",
+            optimizer.dual_search_rf_rate_max);
+        load_value(
+            section,
+            "csi_ewma_alpha",
+            power_control.phase3.csi_ewma_alpha);
+        load_value(
+            section,
+            "csi_min_observations",
+            power_control.phase3.csi_min_observations);
+        load_value(
+            section,
+            "optimizer_update_interval_frames",
+            power_control.phase3.update_interval_frames);
+        load_value(
+            section,
+            "csi_normalize_mean_gain",
+            power_control.phase3.normalize_mean_gain);
+        load_value(
+            section,
+            "csi_target_mean_gain",
+            power_control.phase3.target_mean_gain);
+        load_value(
+            section,
+            "csi_channel_gain_floor",
+            power_control.phase3.channel_gain_floor);
+        load_value(
+            section,
+            "optimizer_activation_lead_frames",
+            power_control.phase3.activation_lead_frames);
+        load_value(
+            section,
+            "optimizer_plan_id_base",
+            power_control.phase3.plan_id_base);
+        load_value(
+            section, "dynamic_enabled", power_control.phase4.enabled);
+        load_value(
+            section,
+            "dynamic_announcement_interval_frames",
+            power_control.phase4.announcement_interval_frames);
+        load_value(
+            section,
+            "dynamic_maximum_announcement_retries",
+            power_control.phase4.maximum_announcement_retries);
+        if (power_control.phase4.enabled) {
+            openisac::power_control::require_valid_phase4_runtime_config(
+                power_control.phase4);
+        }
+        if (power_control.phase3.enabled) {
+            openisac::power_control::require_valid_phase3_bs_config(
+                power_control.phase3, fft_size);
+        }
+        if (!power_control.enabled) {
+            power_control.plan_tag = 0;
+            power_control.static_plan = {};
+            return true;
+        }
+        if (fft_size == 0) {
+            throw std::invalid_argument("ofdm_frame.fft_size must be positive");
+        }
+
+        using openisac::power_control::AllocationPlan;
+        AllocationPlan plan;
+        load_value(section, "plan_id", plan.plan_id);
+        load_value(section, "activation_frame", plan.activation_frame);
+        load_value(
+            section, "minimum_average_rate", plan.minimum_average_rate);
+        load_value(section, "ber_threshold", plan.ber_threshold);
+        load_value(section, "coherent_symbols", plan.coherent_symbols);
+        if (plan.activation_frame != 0) {
+            throw std::invalid_argument(
+                "Power_Control_Phase1 static plans require activation_frame=0");
+        }
+
+        std::string default_name = "QPSK";
+        double default_power = 1.0;
+        load_value(section, "default_constellation", default_name);
+        load_value(section, "default_power_linear", default_power);
+        const auto default_id =
+            openisac::power_control::constellation_id_from_name(default_name);
+        if (!default_id.has_value()) {
+            throw std::invalid_argument(
+                "unknown default_constellation '" + default_name + "'");
+        }
+        if (!(default_power > 0.0) || !std::isfinite(default_power)) {
+            throw std::invalid_argument(
+                "default_power_linear must be finite and positive");
+        }
+        plan.constellation_ids.assign(fft_size, *default_id);
+        plan.power_linear.assign(fft_size, default_power);
+
+        if (section["constellations"]) {
+            const YAML::Node values = section["constellations"];
+            if (!values.IsSequence() || values.size() != fft_size) {
+                throw std::invalid_argument(
+                    "constellations must contain exactly fft_size entries");
+            }
+            for (std::size_t index = 0; index < fft_size; ++index) {
+                const std::string name = values[index].as<std::string>();
+                const auto id =
+                    openisac::power_control::constellation_id_from_name(name);
+                if (!id.has_value()) {
+                    throw std::invalid_argument(
+                        "unknown constellations[" + std::to_string(index) +
+                        "] '" + name + "'");
+                }
+                plan.constellation_ids[index] = *id;
+            }
+        }
+        if (section["power_linear"]) {
+            plan.power_linear =
+                section["power_linear"].as<std::vector<double>>();
+            if (plan.power_linear.size() != fft_size) {
+                throw std::invalid_argument(
+                    "power_linear must contain exactly fft_size entries");
+            }
+        }
+
+        const YAML::Node allocations = section["allocations"];
+        if (allocations) {
+            if (!allocations.IsSequence()) {
+                throw std::invalid_argument("allocations must be a sequence");
+            }
+            for (std::size_t row = 0; row < allocations.size(); ++row) {
+                const YAML::Node allocation = allocations[row];
+                if (!allocation.IsMap() || !allocation["constellation"] ||
+                    !allocation["power_linear"]) {
+                    throw std::invalid_argument(
+                        "each allocation needs constellation and power_linear");
+                }
+                const std::string name =
+                    allocation["constellation"].as<std::string>();
+                const auto id =
+                    openisac::power_control::constellation_id_from_name(name);
+                if (!id.has_value()) {
+                    throw std::invalid_argument(
+                        "unknown allocations[" + std::to_string(row) +
+                        "].constellation '" + name + "'");
+                }
+                const double power =
+                    allocation["power_linear"].as<double>();
+                if (!(power > 0.0) || !std::isfinite(power)) {
+                    throw std::invalid_argument(
+                        "allocation power_linear must be finite and positive");
+                }
+
+                std::vector<std::size_t> subcarriers;
+                if (allocation["subcarriers"]) {
+                    subcarriers =
+                        allocation["subcarriers"]
+                            .as<std::vector<std::size_t>>();
+                } else if (
+                    allocation["first_subcarrier"] &&
+                    allocation["last_subcarrier"]) {
+                    const std::size_t first =
+                        allocation["first_subcarrier"].as<std::size_t>();
+                    const std::size_t last =
+                        allocation["last_subcarrier"].as<std::size_t>();
+                    if (last < first) {
+                        throw std::invalid_argument(
+                            "allocation last_subcarrier is below first_subcarrier");
+                    }
+                    if (first >= fft_size || last >= fft_size) {
+                        throw std::out_of_range(
+                            "allocation range is outside ofdm_frame.fft_size");
+                    }
+                    subcarriers.reserve(last - first + 1);
+                    for (std::size_t subcarrier = first;
+                         subcarrier <= last;
+                         ++subcarrier) {
+                        subcarriers.push_back(subcarrier);
+                    }
+                } else {
+                    throw std::invalid_argument(
+                        "allocation needs subcarriers or "
+                        "first_subcarrier/last_subcarrier");
+                }
+                for (const std::size_t subcarrier : subcarriers) {
+                    if (subcarrier >= fft_size) {
+                        throw std::out_of_range(
+                            "allocation subcarrier is outside "
+                            "ofdm_frame.fft_size");
+                    }
+                    plan.constellation_ids[subcarrier] = *id;
+                    plan.power_linear[subcarrier] = power;
+                }
+            }
+        }
+
+        plan.average_power =
+            openisac::power_control::allocation_average_power(plan);
+        plan.peak_power = *std::max_element(
+            plan.power_linear.begin(), plan.power_linear.end());
+        openisac::power_control::require_valid_allocation_plan(
+            plan, fft_size);
+        power_control.static_plan = std::move(plan);
+        power_control.plan_tag =
+            openisac::power_control::allocation_plan_tag(
+                power_control.static_plan);
+        return true;
+    } catch (const std::exception& error) {
+        LOG_G_ERROR_M(Config)
+            << "Invalid power_control config: " << error.what();
+        return false;
+    }
+}
+
 inline bool load_offline_recorder_config(
     const YAML::Node& section,
     openisac::offline::RecorderConfig& recorder)
@@ -3484,6 +3779,8 @@ inline bool load_bs_config_from_yaml(Config& cfg, const std::string& filepath) {
         const YAML::Node runtime = config_detail::section_node(config, "runtime");
         const YAML::Node resource_preview = config_detail::section_node(config, "resource_preview");
         const YAML::Node ldpc = config_detail::section_node(config, "ldpc");
+        const YAML::Node power_control =
+            config_detail::section_node(config, "power_control");
         const YAML::Node offline_recorder =
             config_detail::section_node(config, "offline_recorder");
 
@@ -3505,6 +3802,10 @@ inline bool load_bs_config_from_yaml(Config& cfg, const std::string& filepath) {
         config_detail::load_value(ofdm, "zc_root", cfg.ofdm.zc_root);
         config_detail::load_value(ofdm, "num_symbols", cfg.ofdm.num_symbols);
         config_detail::load_value(ofdm, "sensing_symbol_num", cfg.ofdm.sensing_symbol_num);
+        if (!config_detail::load_power_control_config(
+                power_control, cfg.ofdm.fft_size, cfg.power_control)) {
+            return false;
+        }
         if (ofdm["pilot_positions"]) {
             cfg.ofdm.pilot_positions = ofdm["pilot_positions"].as<std::vector<size_t>>();
         }
@@ -3666,6 +3967,19 @@ inline bool load_bs_config_from_yaml(Config& cfg, const std::string& filepath) {
         }
         if (!config_detail::load_sensing_mask_blocks_from_yaml(
                 cfg, resource_preview, "BS config")) {
+            return false;
+        }
+        if (cfg.power_control.phase3.enabled && !cfg.uplink.enabled) {
+            LOG_G_ERROR_M(Config)
+                << "Power_Control_Phase3 requires BS uplink.enabled=true "
+                   "to obtain reciprocal CSI.";
+            return false;
+        }
+        if (cfg.power_control.phase4.enabled &&
+            (!cfg.power_control.phase3.enabled || !cfg.uplink.enabled)) {
+            LOG_G_ERROR_M(Config)
+                << "Power_Control_Phase4 on BS requires "
+                   "optimizer_enabled=true and uplink.enabled=true.";
             return false;
         }
         normalize_udp_egress_pacer_config(cfg.network_output.udp_egress_pacer);
@@ -3909,6 +4223,8 @@ inline bool load_ue_config_from_yaml(Config& cfg, const std::string& filepath) {
         const YAML::Node runtime = config_detail::section_node(config, "runtime");
         const YAML::Node resource_preview = config_detail::section_node(config, "resource_preview");
         const YAML::Node ldpc = config_detail::section_node(config, "ldpc");
+        const YAML::Node power_control =
+            config_detail::section_node(config, "power_control");
         const YAML::Node offline_recorder =
             config_detail::section_node(config, "offline_recorder");
 
@@ -3929,6 +4245,16 @@ inline bool load_ue_config_from_yaml(Config& cfg, const std::string& filepath) {
             ofdm, "cfo_training_period_samples", cfg.ofdm.cfo_training_period_samples);
         config_detail::load_value(ofdm, "num_symbols", cfg.ofdm.num_symbols);
         config_detail::load_value(ofdm, "sensing_symbol_num", cfg.ofdm.sensing_symbol_num);
+        if (!config_detail::load_power_control_config(
+                power_control, cfg.ofdm.fft_size, cfg.power_control)) {
+            return false;
+        }
+        if (cfg.power_control.phase3.enabled) {
+            LOG_G_ERROR_M(Config)
+                << "Power_Control_Phase3 optimizer is BS-only; "
+                   "optimizer_enabled must be false in UE.yaml.";
+            return false;
+        }
         config_detail::load_value(ofdm, "frame_queue_size", cfg.ofdm.frame_queue_size);
         config_detail::load_value(ofdm, "zc_root", cfg.ofdm.zc_root);
         if (ofdm["pilot_positions"]) {
@@ -4131,6 +4457,12 @@ inline bool load_ue_config_from_yaml(Config& cfg, const std::string& filepath) {
         }
         if (!config_detail::load_sensing_mask_blocks_from_yaml(
                 cfg, resource_preview, "UE config")) {
+            return false;
+        }
+        if (cfg.power_control.phase4.enabled && !cfg.uplink.enabled) {
+            LOG_G_ERROR_M(Config)
+                << "Power_Control_Phase4 on UE requires uplink.enabled=true "
+                   "for plan acknowledgement.";
             return false;
         }
         normalize_udp_egress_pacer_config(cfg.network_output.udp_egress_pacer);

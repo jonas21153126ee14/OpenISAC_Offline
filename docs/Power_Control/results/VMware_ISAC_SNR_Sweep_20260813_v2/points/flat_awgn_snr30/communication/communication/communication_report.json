@@ -1,0 +1,2024 @@
+{
+  "analysis": "OpenISAC communication recording",
+  "measurement_paths": {
+    "downlink": "DL: BS → UE",
+    "uplink": "UL: UE → BS"
+  },
+  "selected_path": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication",
+  "output_dir": "/mnt/hgfs/SDR/OpenISAC_Different_Ver/OpenISAC_Offline_Power_Control/docs/Power_Control/results/VMware_ISAC_SNR_Sweep_20260813/points/flat_awgn_snr30/communication/communication",
+  "datasets": [
+    {
+      "root": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs",
+      "dataset_id": "flat_awgn_snr30_bs",
+      "status": "complete",
+      "profile": "communication_full",
+      "start_trigger": "first_payload",
+      "nodes": [
+        "bs0"
+      ],
+      "radio_backends": [
+        "sim"
+      ],
+      "roles": {
+        "bs_downlink_tx": 160,
+        "bs_uplink_rx": 160
+      },
+      "frame_count": 320,
+      "artifact_coverage": {
+        "channel_anchor_symbols": {
+          "frames": 160,
+          "coverage": 0.5
+        },
+        "channel_est": {
+          "frames": 160,
+          "coverage": 0.5
+        },
+        "decoded_payload": {
+          "frames": 48,
+          "coverage": 0.15
+        },
+        "llr": {
+          "frames": 160,
+          "coverage": 0.5
+        },
+        "rx_equalized_grid": {
+          "frames": 160,
+          "coverage": 0.5
+        },
+        "rx_raw_iq": {
+          "frames": 160,
+          "coverage": 0.5
+        },
+        "rx_symbol_grid": {
+          "frames": 160,
+          "coverage": 0.5
+        },
+        "tx_bits": {
+          "frames": 61,
+          "coverage": 0.190625
+        },
+        "tx_coded_bits": {
+          "frames": 61,
+          "coverage": 0.190625
+        },
+        "tx_payload": {
+          "frames": 61,
+          "coverage": 0.190625
+        },
+        "tx_qpsk_indices": {
+          "frames": 40,
+          "coverage": 0.125
+        },
+        "tx_raw_iq": {
+          "frames": 160,
+          "coverage": 0.5
+        },
+        "tx_resource_type": {
+          "frames": 160,
+          "coverage": 0.5
+        },
+        "tx_symbol_grid": {
+          "frames": 160,
+          "coverage": 0.5
+        }
+      },
+      "validation_issues": [],
+      "gaps": [],
+      "recorder_stats": {
+        "frames_considered": 3465,
+        "frames_selected": 320,
+        "frames_accepted": 320,
+        "frames_not_submitted": 0,
+        "frames_committed": 320,
+        "frames_dropped_queue_full": 0,
+        "frames_rejected_filter": 3145,
+        "writer_failures": 0,
+        "events_dropped_queue_full": 0,
+        "bytes_written": 492335213,
+        "max_queue_depth": 2,
+        "average_write_latency_ms": 1.54923311875,
+        "maximum_write_latency_ms": 5.312488
+      }
+    },
+    {
+      "root": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_ue",
+      "dataset_id": "flat_awgn_snr30_ue",
+      "status": "complete",
+      "profile": "communication_full",
+      "start_trigger": "first_payload",
+      "nodes": [
+        "ue0"
+      ],
+      "radio_backends": [
+        "sim"
+      ],
+      "roles": {
+        "ue_downlink_rx": 80,
+        "ue_uplink_tx": 80
+      },
+      "frame_count": 160,
+      "artifact_coverage": {
+        "channel_anchor_symbols": {
+          "frames": 80,
+          "coverage": 0.5
+        },
+        "channel_est": {
+          "frames": 80,
+          "coverage": 0.5
+        },
+        "decoded_payload": {
+          "frames": 23,
+          "coverage": 0.14375
+        },
+        "llr": {
+          "frames": 23,
+          "coverage": 0.14375
+        },
+        "rx_equalized_grid": {
+          "frames": 80,
+          "coverage": 0.5
+        },
+        "rx_raw_iq": {
+          "frames": 80,
+          "coverage": 0.5
+        },
+        "rx_symbol_grid": {
+          "frames": 80,
+          "coverage": 0.5
+        },
+        "tx_bits": {
+          "frames": 25,
+          "coverage": 0.15625
+        },
+        "tx_coded_bits": {
+          "frames": 25,
+          "coverage": 0.15625
+        },
+        "tx_payload": {
+          "frames": 25,
+          "coverage": 0.15625
+        },
+        "tx_qpsk_indices": {
+          "frames": 80,
+          "coverage": 0.5
+        },
+        "tx_raw_iq": {
+          "frames": 80,
+          "coverage": 0.5
+        },
+        "tx_resource_type": {
+          "frames": 80,
+          "coverage": 0.5
+        },
+        "tx_symbol_grid": {
+          "frames": 80,
+          "coverage": 0.5
+        }
+      },
+      "validation_issues": [],
+      "gaps": [],
+      "recorder_stats": {
+        "frames_considered": 3442,
+        "frames_selected": 160,
+        "frames_accepted": 160,
+        "frames_not_submitted": 0,
+        "frames_committed": 160,
+        "frames_dropped_queue_full": 0,
+        "frames_rejected_filter": 3282,
+        "writer_failures": 0,
+        "events_dropped_queue_full": 0,
+        "bytes_written": 296042005,
+        "max_queue_depth": 1,
+        "average_write_latency_ms": 1.48705213125,
+        "maximum_write_latency_ms": 3.297092
+      }
+    }
+  ],
+  "role_frame_counts": {
+    "bs_downlink_tx": 160,
+    "bs_uplink_rx": 160,
+    "ue_downlink_rx": 80,
+    "ue_uplink_tx": 80
+  },
+  "links": {
+    "downlink": {
+      "tx_frames": 160,
+      "rx_frames": 80,
+      "matched_frames": 23,
+      "matched_packets": 25,
+      "ground_truth_valid": true,
+      "ground_truth_requirement": "common packet_sequence",
+      "time_aligned_frames": 80,
+      "diagnostic_time_aligned_frames": 80,
+      "diagnostic_time_alignment_only": true,
+      "matching_key": "packet_sequence",
+      "timestamp_alignment": {
+        "accepted": true,
+        "median_offset_ns": -400.0,
+        "maximum_jitter_ns": 0.0,
+        "jitter_limit_ns": 23040.0,
+        "offset_limit_ns": 23040000.0
+      },
+      "ser": 0.0,
+      "ser_source": "payload_grid",
+      "symbol_errors": 0,
+      "symbols": 1970640,
+      "evm_rms": 0.04036287010509064,
+      "evm_db": -27.88035919434895,
+      "coded_ber": 0.0,
+      "coded_bit_errors": 0,
+      "coded_bits": 1442448,
+      "bler": 0.0,
+      "block_errors": 0,
+      "blocks": 1431,
+      "information_ber": 0.0,
+      "information_bit_errors": 0,
+      "information_bits": 761408,
+      "per": 0.0,
+      "packet_errors": 0,
+      "packets": 25,
+      "unavailable_reasons": []
+    },
+    "uplink": {
+      "tx_frames": 80,
+      "rx_frames": 160,
+      "matched_frames": 24,
+      "matched_packets": 43,
+      "ground_truth_valid": true,
+      "ground_truth_requirement": "common packet_sequence",
+      "time_aligned_frames": 80,
+      "diagnostic_time_aligned_frames": 80,
+      "diagnostic_time_alignment_only": true,
+      "matching_key": "packet_sequence",
+      "timestamp_alignment": {
+        "accepted": true,
+        "median_offset_ns": 2304000.0,
+        "maximum_jitter_ns": 0.0,
+        "jitter_limit_ns": 2304.0,
+        "offset_limit_ns": 2304000.0
+      },
+      "ser": 0.0,
+      "ser_source": "payload_grid",
+      "symbol_errors": 0,
+      "symbols": 193536,
+      "evm_rms": 0.035585083821581584,
+      "evm_db": -28.974640136880232,
+      "coded_ber": 0.0,
+      "coded_bit_errors": 0,
+      "coded_bits": 136080,
+      "bler": 0.0,
+      "block_errors": 0,
+      "blocks": 135,
+      "information_ber": 0.0,
+      "information_bit_errors": 0,
+      "information_bits": 50944,
+      "per": 0.0,
+      "packet_errors": 0,
+      "packets": 43,
+      "unavailable_reasons": []
+    }
+  },
+  "receiver_diagnostics": {
+    "ue_downlink_rx": {
+      "frames": 80,
+      "capture_span_s": 0.182016,
+      "decoded_payload_bytes": 95176,
+      "decoded_goodput_bps": 4183192.686357243,
+      "llr_values": 1547632,
+      "llr_all_finite": true,
+      "decision_directed_qpsk_evm_rms": 0.05151808514104302,
+      "decision_directed_qpsk_evm_db": -25.7608057499732,
+      "decision_directed_qpsk_snr_db_approx": 25.7608057499732,
+      "decision_directed_note": "uses nearest ideal QPSK point on payload resources; does not replace ground-truth SER/BER",
+      "replay_compared_frames": 80,
+      "replay_allclose_frames": 80,
+      "replay_failed_frames": 0,
+      "replay_max_abs_error": 8.33000234328132e-09,
+      "replay_max_rms_error": 1.1729647432320681e-09
+    },
+    "bs_uplink_rx": {
+      "frames": 160,
+      "capture_span_s": 0.366336,
+      "decoded_payload_bytes": 12968,
+      "decoded_goodput_bps": 283193.57092942,
+      "llr_values": 2580480,
+      "llr_all_finite": true,
+      "decision_directed_qpsk_evm_rms": 0.03542461355570016,
+      "decision_directed_qpsk_evm_db": -29.01389757477442,
+      "decision_directed_qpsk_snr_db_approx": 29.01389757477442,
+      "decision_directed_note": "uses nearest ideal QPSK point on payload resources; does not replace ground-truth SER/BER",
+      "replay_compared_frames": 160,
+      "replay_allclose_frames": 160,
+      "replay_failed_frames": 0,
+      "replay_max_abs_error": 5.592783982616064e-09,
+      "replay_max_rms_error": 1.2672935787774985e-09
+    }
+  },
+  "replay_frames": [
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000000",
+      "allclose": true,
+      "max_abs_error": 3.978611782806707e-09,
+      "rms_error": 1.1610435577340567e-09
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000001",
+      "allclose": true,
+      "max_abs_error": 4.669691231132387e-09,
+      "rms_error": 1.1653051679583933e-09
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000002",
+      "allclose": true,
+      "max_abs_error": 4.16500117164066e-09,
+      "rms_error": 1.1661150037610165e-09
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000003",
+      "allclose": true,
+      "max_abs_error": 4.16500117164066e-09,
+      "rms_error": 1.1661950035976771e-09
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000004",
+      "allclose": true,
+      "max_abs_error": 4.16500117164066e-09,
+      "rms_error": 1.1609306041985602e-09
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000005",
+      "allclose": true,
+      "max_abs_error": 4.393039798390401e-09,
+      "rms_error": 1.166717372459926e-09
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000006",
+      "allclose": true,
+      "max_abs_error": 4.27420245266655e-09,
+      "rms_error": 1.1639474374825313e-09
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000007",
+      "allclose": true,
+      "max_abs_error": 4.669691231132387e-09,
+      "rms_error": 1.1668955194587154e-09
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000008",
+      "allclose": true,
+      "max_abs_error": 4.659885903733185e-09,
+      "rms_error": 1.1683232001204782e-09
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000009",
+      "allclose": true,
+      "max_abs_error": 4.16500117164066e-09,
+      "rms_error": 1.1649448615197445e-09
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000010",
+      "allclose": true,
+      "max_abs_error": 4.16500117164066e-09,
+      "rms_error": 1.1655195463853076e-09
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000011",
+      "allclose": true,
+      "max_abs_error": 4.393039798390401e-09,
+      "rms_error": 1.1634348882315065e-09
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000012",
+      "allclose": true,
+      "max_abs_error": 3.978611782806707e-09,
+      "rms_error": 1.1642101019999166e-09
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000013",
+      "allclose": true,
+      "max_abs_error": 4.708708360827687e-09,
+      "rms_error": 1.1619569946035594e-09
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000014",
+      "allclose": true,
+      "max_abs_error": 4.748831981413798e-09,
+      "rms_error": 1.1695155186380569e-09
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000015",
+      "allclose": true,
+      "max_abs_error": 4.066212381369662e-09,
+      "rms_error": 1.1640378154985888e-09
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000016",
+      "allclose": true,
+      "max_abs_error": 4.293184940373938e-09,
+      "rms_error": 1.1610904818248318e-09
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000017",
+      "allclose": true,
+      "max_abs_error": 4.190951585769653e-09,
+      "rms_error": 1.1662210234485626e-09
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000018",
+      "allclose": true,
+      "max_abs_error": 4.27420245266655e-09,
+      "rms_error": 1.1634438560705805e-09
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000019",
+      "allclose": true,
+      "max_abs_error": 4.16500117164066e-09,
+      "rms_error": 1.1621807120834412e-09
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000020",
+      "allclose": true,
+      "max_abs_error": 5.015325552909173e-09,
+      "rms_error": 1.1626226481942408e-09
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000021",
+      "allclose": true,
+      "max_abs_error": 4.16500117164066e-09,
+      "rms_error": 1.165435146975524e-09
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000022",
+      "allclose": true,
+      "max_abs_error": 4.27420245266655e-09,
+      "rms_error": 1.1676004420736654e-09
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000023",
+      "allclose": true,
+      "max_abs_error": 4.679838019013819e-09,
+      "rms_error": 1.1664347210972326e-09
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000024",
+      "allclose": true,
+      "max_abs_error": 4.679838019013819e-09,
+      "rms_error": 1.1647582472399498e-09
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000025",
+      "allclose": true,
+      "max_abs_error": 4.16500117164066e-09,
+      "rms_error": 1.1666318081201896e-09
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000026",
+      "allclose": true,
+      "max_abs_error": 4.16500117164066e-09,
+      "rms_error": 1.1660809441458065e-09
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000027",
+      "allclose": true,
+      "max_abs_error": 4.16500117164066e-09,
+      "rms_error": 1.1651454733226343e-09
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000028",
+      "allclose": true,
+      "max_abs_error": 4.16500117164066e-09,
+      "rms_error": 1.1654936029402418e-09
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000029",
+      "allclose": true,
+      "max_abs_error": 4.293184940373938e-09,
+      "rms_error": 1.1729647432320681e-09
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000030",
+      "allclose": true,
+      "max_abs_error": 3.978611782806707e-09,
+      "rms_error": 1.1689713673544436e-09
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000031",
+      "allclose": true,
+      "max_abs_error": 3.951267047896316e-09,
+      "rms_error": 1.1610193354094778e-09
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000032",
+      "allclose": true,
+      "max_abs_error": 4.16500117164066e-09,
+      "rms_error": 1.164925183183701e-09
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000033",
+      "allclose": true,
+      "max_abs_error": 4.658255358212973e-09,
+      "rms_error": 1.1680131748306999e-09
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000034",
+      "allclose": true,
+      "max_abs_error": 4.16500117164066e-09,
+      "rms_error": 1.167968043049794e-09
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000035",
+      "allclose": true,
+      "max_abs_error": 4.794276385096368e-09,
+      "rms_error": 1.1631804431272998e-09
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000036",
+      "allclose": true,
+      "max_abs_error": 4.16500117164066e-09,
+      "rms_error": 1.1677668709809271e-09
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000037",
+      "allclose": true,
+      "max_abs_error": 4.1191945813955114e-09,
+      "rms_error": 1.1625475893717928e-09
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000038",
+      "allclose": true,
+      "max_abs_error": 4.066212381369662e-09,
+      "rms_error": 1.1671410176491005e-09
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000039",
+      "allclose": true,
+      "max_abs_error": 4.16500117164066e-09,
+      "rms_error": 1.1682597560233549e-09
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000040",
+      "allclose": true,
+      "max_abs_error": 4.679838019013819e-09,
+      "rms_error": 1.1655512173388438e-09
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000041",
+      "allclose": true,
+      "max_abs_error": 4.658067837297581e-09,
+      "rms_error": 1.1672521105129032e-09
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000042",
+      "allclose": true,
+      "max_abs_error": 4.293184940373939e-09,
+      "rms_error": 1.1653555439030658e-09
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000043",
+      "allclose": true,
+      "max_abs_error": 3.978611782806707e-09,
+      "rms_error": 1.1634626023447589e-09
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000044",
+      "allclose": true,
+      "max_abs_error": 4.16500117164066e-09,
+      "rms_error": 1.1650650063180786e-09
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000045",
+      "allclose": true,
+      "max_abs_error": 4.6566128730773926e-09,
+      "rms_error": 1.1654317952445944e-09
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000046",
+      "allclose": true,
+      "max_abs_error": 3.978611782806707e-09,
+      "rms_error": 1.1631119760847117e-09
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000047",
+      "allclose": true,
+      "max_abs_error": 4.861646568826656e-09,
+      "rms_error": 1.1655239326126368e-09
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000048",
+      "allclose": true,
+      "max_abs_error": 4.748831981413798e-09,
+      "rms_error": 1.1661267708973715e-09
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000049",
+      "allclose": true,
+      "max_abs_error": 4.16500117164066e-09,
+      "rms_error": 1.162682662849086e-09
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000050",
+      "allclose": true,
+      "max_abs_error": 4.374490638276547e-09,
+      "rms_error": 1.1663596590861195e-09
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000051",
+      "allclose": true,
+      "max_abs_error": 4.16500117164066e-09,
+      "rms_error": 1.1611133343305088e-09
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000052",
+      "allclose": true,
+      "max_abs_error": 4.16500117164066e-09,
+      "rms_error": 1.1604993687434636e-09
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000053",
+      "allclose": true,
+      "max_abs_error": 4.16500117164066e-09,
+      "rms_error": 1.1645297437633117e-09
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000054",
+      "allclose": true,
+      "max_abs_error": 4.066212381369662e-09,
+      "rms_error": 1.1664417732170944e-09
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000055",
+      "allclose": true,
+      "max_abs_error": 4.16500117164066e-09,
+      "rms_error": 1.1657882331965069e-09
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000056",
+      "allclose": true,
+      "max_abs_error": 4.16500117164066e-09,
+      "rms_error": 1.1622441837961762e-09
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000057",
+      "allclose": true,
+      "max_abs_error": 4.685987849388908e-09,
+      "rms_error": 1.1605945477879623e-09
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000058",
+      "allclose": true,
+      "max_abs_error": 4.27420245266655e-09,
+      "rms_error": 1.1656593467225351e-09
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000059",
+      "allclose": true,
+      "max_abs_error": 4.6566128730773926e-09,
+      "rms_error": 1.1653150367508028e-09
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000060",
+      "allclose": true,
+      "max_abs_error": 4.6566128730773926e-09,
+      "rms_error": 1.1664154694235104e-09
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000061",
+      "allclose": true,
+      "max_abs_error": 4.19135578614536e-09,
+      "rms_error": 1.1673783528698833e-09
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000062",
+      "allclose": true,
+      "max_abs_error": 4.321894324581737e-09,
+      "rms_error": 1.1653686891121054e-09
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000063",
+      "allclose": true,
+      "max_abs_error": 4.293184940373938e-09,
+      "rms_error": 1.1681194764936096e-09
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000064",
+      "allclose": true,
+      "max_abs_error": 4.16500117164066e-09,
+      "rms_error": 1.1656566948140355e-09
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000065",
+      "allclose": true,
+      "max_abs_error": 3.978611782806707e-09,
+      "rms_error": 1.1652025070731584e-09
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000066",
+      "allclose": true,
+      "max_abs_error": 4.679838019013819e-09,
+      "rms_error": 1.163903812858381e-09
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000067",
+      "allclose": true,
+      "max_abs_error": 4.707634540989851e-09,
+      "rms_error": 1.166920825500916e-09
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000068",
+      "allclose": true,
+      "max_abs_error": 4.6566128730773926e-09,
+      "rms_error": 1.1683550898907199e-09
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000069",
+      "allclose": true,
+      "max_abs_error": 4.393039798390401e-09,
+      "rms_error": 1.1656043738471827e-09
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000070",
+      "allclose": true,
+      "max_abs_error": 8.33000234328132e-09,
+      "rms_error": 1.1666166930885137e-09
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000071",
+      "allclose": true,
+      "max_abs_error": 4.708708360827687e-09,
+      "rms_error": 1.1684924290345394e-09
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000072",
+      "allclose": true,
+      "max_abs_error": 4.609811555879035e-09,
+      "rms_error": 1.1672010045410201e-09
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000073",
+      "allclose": true,
+      "max_abs_error": 8.33000234328132e-09,
+      "rms_error": 1.16918350849697e-09
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000074",
+      "allclose": true,
+      "max_abs_error": 4.16500117164066e-09,
+      "rms_error": 1.1689424754979837e-09
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000075",
+      "allclose": true,
+      "max_abs_error": 4.293184940373938e-09,
+      "rms_error": 1.1641895360800857e-09
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000076",
+      "allclose": true,
+      "max_abs_error": 7.450580596923828e-09,
+      "rms_error": 1.1652940699980356e-09
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000077",
+      "allclose": true,
+      "max_abs_error": 4.708708360827687e-09,
+      "rms_error": 1.1639483676764863e-09
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000078",
+      "allclose": true,
+      "max_abs_error": 4.36246905535267e-09,
+      "rms_error": 1.165288802252394e-09
+    },
+    {
+      "role": "ue_downlink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_ue/nodes/ue0/roles/ue_downlink_rx/frames/frame000000079",
+      "allclose": true,
+      "max_abs_error": 4.393039798390401e-09,
+      "rms_error": 1.1621228875121254e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000000",
+      "allclose": true,
+      "max_abs_error": 3.978611782806707e-09,
+      "rms_error": 1.236959532802987e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000001",
+      "allclose": true,
+      "max_abs_error": 3.978611782806707e-09,
+      "rms_error": 1.2393973259410987e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000002",
+      "allclose": true,
+      "max_abs_error": 3.902952795438518e-09,
+      "rms_error": 1.2325062601237992e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000003",
+      "allclose": true,
+      "max_abs_error": 4.066212381369662e-09,
+      "rms_error": 1.2489809807832255e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000004",
+      "allclose": true,
+      "max_abs_error": 3.839941346661803e-09,
+      "rms_error": 1.2401912525851624e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000005",
+      "allclose": true,
+      "max_abs_error": 3.839941346661803e-09,
+      "rms_error": 1.238238756772972e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000006",
+      "allclose": true,
+      "max_abs_error": 3.839941346661803e-09,
+      "rms_error": 1.2429249012981653e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000007",
+      "allclose": true,
+      "max_abs_error": 3.725290298461914e-09,
+      "rms_error": 1.244410581583088e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000008",
+      "allclose": true,
+      "max_abs_error": 3.978611782806707e-09,
+      "rms_error": 1.2527764654272691e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000009",
+      "allclose": true,
+      "max_abs_error": 3.978611782806707e-09,
+      "rms_error": 1.2549311554916381e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000010",
+      "allclose": true,
+      "max_abs_error": 3.951267047896316e-09,
+      "rms_error": 1.2393855431487275e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000011",
+      "allclose": true,
+      "max_abs_error": 4.293184940373938e-09,
+      "rms_error": 1.2265880214442698e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000012",
+      "allclose": true,
+      "max_abs_error": 3.725290298461914e-09,
+      "rms_error": 1.2360999019145843e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000013",
+      "allclose": true,
+      "max_abs_error": 3.754281321679498e-09,
+      "rms_error": 1.2410946487001979e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000014",
+      "allclose": true,
+      "max_abs_error": 3.978611782806707e-09,
+      "rms_error": 1.2344105080318646e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000015",
+      "allclose": true,
+      "max_abs_error": 3.3900653427841696e-09,
+      "rms_error": 1.2288630518280565e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000016",
+      "allclose": true,
+      "max_abs_error": 3.754281321679498e-09,
+      "rms_error": 1.2596085387622471e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000017",
+      "allclose": true,
+      "max_abs_error": 4.16500117164066e-09,
+      "rms_error": 1.2348758670862633e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000018",
+      "allclose": true,
+      "max_abs_error": 4.861646568826656e-09,
+      "rms_error": 1.2548383321856618e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000019",
+      "allclose": true,
+      "max_abs_error": 3.790208277315764e-09,
+      "rms_error": 1.2250492552730557e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000020",
+      "allclose": true,
+      "max_abs_error": 3.951267047896316e-09,
+      "rms_error": 1.2344943260705453e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000021",
+      "allclose": true,
+      "max_abs_error": 4.11425648421801e-09,
+      "rms_error": 1.232232689089933e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000022",
+      "allclose": true,
+      "max_abs_error": 3.839941346661803e-09,
+      "rms_error": 1.2473750278456715e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000023",
+      "allclose": true,
+      "max_abs_error": 3.8133792938103896e-09,
+      "rms_error": 1.2368155910298933e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000024",
+      "allclose": true,
+      "max_abs_error": 4.16500117164066e-09,
+      "rms_error": 1.2451414763936392e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000025",
+      "allclose": true,
+      "max_abs_error": 4.766724117262987e-09,
+      "rms_error": 1.2461966187698558e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000026",
+      "allclose": true,
+      "max_abs_error": 4.020965667248364e-09,
+      "rms_error": 1.2565058100739425e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000027",
+      "allclose": true,
+      "max_abs_error": 3.902952795438518e-09,
+      "rms_error": 1.2242163192281814e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000028",
+      "allclose": true,
+      "max_abs_error": 3.978611782806707e-09,
+      "rms_error": 1.2403710063674075e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000029",
+      "allclose": true,
+      "max_abs_error": 3.839941346661803e-09,
+      "rms_error": 1.2358585395718904e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000030",
+      "allclose": true,
+      "max_abs_error": 3.978611782806707e-09,
+      "rms_error": 1.2338175423713924e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000031",
+      "allclose": true,
+      "max_abs_error": 3.978611782806707e-09,
+      "rms_error": 1.2493468047622652e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000032",
+      "allclose": true,
+      "max_abs_error": 3.754281321679498e-09,
+      "rms_error": 1.2339587712445894e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000033",
+      "allclose": true,
+      "max_abs_error": 4.16500117164066e-09,
+      "rms_error": 1.2469742590359537e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000034",
+      "allclose": true,
+      "max_abs_error": 3.951267047896316e-09,
+      "rms_error": 1.2471228561630734e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000035",
+      "allclose": true,
+      "max_abs_error": 3.978611782806707e-09,
+      "rms_error": 1.2420814585966465e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000036",
+      "allclose": true,
+      "max_abs_error": 3.951267047896316e-09,
+      "rms_error": 1.2416182394337218e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000037",
+      "allclose": true,
+      "max_abs_error": 3.725290298461914e-09,
+      "rms_error": 1.217619086382698e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000038",
+      "allclose": true,
+      "max_abs_error": 3.839941346661803e-09,
+      "rms_error": 1.234334999506817e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000039",
+      "allclose": true,
+      "max_abs_error": 3.839941346661803e-09,
+      "rms_error": 1.2453697677795145e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000040",
+      "allclose": true,
+      "max_abs_error": 3.839941346661803e-09,
+      "rms_error": 1.2402370801057603e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000041",
+      "allclose": true,
+      "max_abs_error": 3.978611782806707e-09,
+      "rms_error": 1.2391541853044142e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000042",
+      "allclose": true,
+      "max_abs_error": 3.839941346661803e-09,
+      "rms_error": 1.230147516847103e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000043",
+      "allclose": true,
+      "max_abs_error": 3.754281321679498e-09,
+      "rms_error": 1.2428302288290685e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000044",
+      "allclose": true,
+      "max_abs_error": 3.839941346661803e-09,
+      "rms_error": 1.2275395087187704e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000045",
+      "allclose": true,
+      "max_abs_error": 3.839941346661803e-09,
+      "rms_error": 1.226360350837012e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000046",
+      "allclose": true,
+      "max_abs_error": 3.839941346661803e-09,
+      "rms_error": 1.2446176582107588e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000047",
+      "allclose": true,
+      "max_abs_error": 3.5635260550803427e-09,
+      "rms_error": 1.2395806449492945e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000048",
+      "allclose": true,
+      "max_abs_error": 3.653661074693132e-09,
+      "rms_error": 1.234973817458614e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000049",
+      "allclose": true,
+      "max_abs_error": 4.332464669348764e-09,
+      "rms_error": 1.24721916325036e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000050",
+      "allclose": true,
+      "max_abs_error": 3.909519018535327e-09,
+      "rms_error": 1.2383800894784014e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000051",
+      "allclose": true,
+      "max_abs_error": 3.839941346661803e-09,
+      "rms_error": 1.2474843784573057e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000052",
+      "allclose": true,
+      "max_abs_error": 3.951267047896316e-09,
+      "rms_error": 1.2475520391758124e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000053",
+      "allclose": true,
+      "max_abs_error": 3.839941346661803e-09,
+      "rms_error": 1.2530329272062272e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000054",
+      "allclose": true,
+      "max_abs_error": 3.754281321679498e-09,
+      "rms_error": 1.2255134469162069e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000055",
+      "allclose": true,
+      "max_abs_error": 3.902952795438518e-09,
+      "rms_error": 1.2473429539979466e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000056",
+      "allclose": true,
+      "max_abs_error": 3.951267047896316e-09,
+      "rms_error": 1.2650855104831439e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000057",
+      "allclose": true,
+      "max_abs_error": 3.869824609392011e-09,
+      "rms_error": 1.259323292262864e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000058",
+      "allclose": true,
+      "max_abs_error": 4.393039798390401e-09,
+      "rms_error": 1.244415849385816e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000059",
+      "allclose": true,
+      "max_abs_error": 3.839941346661803e-09,
+      "rms_error": 1.2526227343054725e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000060",
+      "allclose": true,
+      "max_abs_error": 4.16500117164066e-09,
+      "rms_error": 1.244588915788094e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000061",
+      "allclose": true,
+      "max_abs_error": 4.933592886761085e-09,
+      "rms_error": 1.2347227530684431e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000062",
+      "allclose": true,
+      "max_abs_error": 3.978611782806707e-09,
+      "rms_error": 1.2387838882895325e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000063",
+      "allclose": true,
+      "max_abs_error": 3.790208277315764e-09,
+      "rms_error": 1.2436879465385943e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000064",
+      "allclose": true,
+      "max_abs_error": 4.16500117164066e-09,
+      "rms_error": 1.2354993221919194e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000065",
+      "allclose": true,
+      "max_abs_error": 3.839941346661803e-09,
+      "rms_error": 1.2377367246868945e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000066",
+      "allclose": true,
+      "max_abs_error": 3.978611782806707e-09,
+      "rms_error": 1.2418598967933488e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000067",
+      "allclose": true,
+      "max_abs_error": 3.978611782806707e-09,
+      "rms_error": 1.2420034563210693e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000068",
+      "allclose": true,
+      "max_abs_error": 3.902952795438518e-09,
+      "rms_error": 1.241386295817163e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000069",
+      "allclose": true,
+      "max_abs_error": 3.839941346661803e-09,
+      "rms_error": 1.233833185793679e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000070",
+      "allclose": true,
+      "max_abs_error": 3.839941346661803e-09,
+      "rms_error": 1.2342137717631132e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000071",
+      "allclose": true,
+      "max_abs_error": 3.839941346661803e-09,
+      "rms_error": 1.2445203994686288e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000072",
+      "allclose": true,
+      "max_abs_error": 3.978611782806707e-09,
+      "rms_error": 1.2468667944738093e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000073",
+      "allclose": true,
+      "max_abs_error": 3.885988083312874e-09,
+      "rms_error": 1.2423603330376426e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000074",
+      "allclose": true,
+      "max_abs_error": 4.1780978937746156e-09,
+      "rms_error": 1.2351981837374495e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000075",
+      "allclose": true,
+      "max_abs_error": 3.790208277315764e-09,
+      "rms_error": 1.2572372510886582e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000076",
+      "allclose": true,
+      "max_abs_error": 3.801365817723725e-09,
+      "rms_error": 1.2308227617667265e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000077",
+      "allclose": true,
+      "max_abs_error": 3.754281321679498e-09,
+      "rms_error": 1.2471213159464988e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000078",
+      "allclose": true,
+      "max_abs_error": 3.869824609392011e-09,
+      "rms_error": 1.2359480602370039e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000079",
+      "allclose": true,
+      "max_abs_error": 3.978611782806707e-09,
+      "rms_error": 1.2541948238242249e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000080",
+      "allclose": true,
+      "max_abs_error": 3.790208277315764e-09,
+      "rms_error": 1.2468692075731022e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000081",
+      "allclose": true,
+      "max_abs_error": 4.293184940373938e-09,
+      "rms_error": 1.2393918132540332e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000082",
+      "allclose": true,
+      "max_abs_error": 4.708708360827687e-09,
+      "rms_error": 1.2476643216531869e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000083",
+      "allclose": true,
+      "max_abs_error": 3.978611782806707e-09,
+      "rms_error": 1.2672935787774985e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000084",
+      "allclose": true,
+      "max_abs_error": 3.839941346661803e-09,
+      "rms_error": 1.2576364525859663e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000085",
+      "allclose": true,
+      "max_abs_error": 3.839941346661803e-09,
+      "rms_error": 1.2599830076563752e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000086",
+      "allclose": true,
+      "max_abs_error": 3.951267047896316e-09,
+      "rms_error": 1.2462862405450387e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000087",
+      "allclose": true,
+      "max_abs_error": 3.754281321679498e-09,
+      "rms_error": 1.2331806809668025e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000088",
+      "allclose": true,
+      "max_abs_error": 4.16500117164066e-09,
+      "rms_error": 1.2346151402178309e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000089",
+      "allclose": true,
+      "max_abs_error": 3.839941346661803e-09,
+      "rms_error": 1.2458973115743257e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000090",
+      "allclose": true,
+      "max_abs_error": 3.978611782806707e-09,
+      "rms_error": 1.2402457000859035e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000091",
+      "allclose": true,
+      "max_abs_error": 3.839941346661803e-09,
+      "rms_error": 1.2357423247153256e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000092",
+      "allclose": true,
+      "max_abs_error": 4.817178847892494e-09,
+      "rms_error": 1.2604588901894976e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000093",
+      "allclose": true,
+      "max_abs_error": 3.839941346661803e-09,
+      "rms_error": 1.2528796544610854e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000094",
+      "allclose": true,
+      "max_abs_error": 3.978611782806707e-09,
+      "rms_error": 1.2341647316816073e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000095",
+      "allclose": true,
+      "max_abs_error": 3.81970450643179e-09,
+      "rms_error": 1.228929377027096e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000096",
+      "allclose": true,
+      "max_abs_error": 4.700426299409573e-09,
+      "rms_error": 1.245402630082039e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000097",
+      "allclose": true,
+      "max_abs_error": 4.679838019013819e-09,
+      "rms_error": 1.2368824918086847e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000098",
+      "allclose": true,
+      "max_abs_error": 3.9207083450278526e-09,
+      "rms_error": 1.2317966119324842e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000099",
+      "allclose": true,
+      "max_abs_error": 4.679838019013819e-09,
+      "rms_error": 1.2461390620255841e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000100",
+      "allclose": true,
+      "max_abs_error": 3.978611782806707e-09,
+      "rms_error": 1.2542175919575807e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000101",
+      "allclose": true,
+      "max_abs_error": 4.868496204434304e-09,
+      "rms_error": 1.2382801959105051e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000102",
+      "allclose": true,
+      "max_abs_error": 3.7803904089804494e-09,
+      "rms_error": 1.2336441802452674e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000103",
+      "allclose": true,
+      "max_abs_error": 3.988923904284466e-09,
+      "rms_error": 1.242059342889719e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000104",
+      "allclose": true,
+      "max_abs_error": 3.902952795438518e-09,
+      "rms_error": 1.2347957625715803e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000105",
+      "allclose": true,
+      "max_abs_error": 4.21674230049244e-09,
+      "rms_error": 1.2324600375489343e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000106",
+      "allclose": true,
+      "max_abs_error": 3.839941346661803e-09,
+      "rms_error": 1.2353882178710625e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000107",
+      "allclose": true,
+      "max_abs_error": 4.6566128730773926e-09,
+      "rms_error": 1.229528832100466e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000108",
+      "allclose": true,
+      "max_abs_error": 3.951267047896316e-09,
+      "rms_error": 1.2564526171619835e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000109",
+      "allclose": true,
+      "max_abs_error": 3.902952795438518e-09,
+      "rms_error": 1.2459455802582888e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000110",
+      "allclose": true,
+      "max_abs_error": 3.839941346661803e-09,
+      "rms_error": 1.2533041692686704e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000111",
+      "allclose": true,
+      "max_abs_error": 3.839941346661803e-09,
+      "rms_error": 1.2382138214594025e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000112",
+      "allclose": true,
+      "max_abs_error": 3.978611782806707e-09,
+      "rms_error": 1.2400626722533813e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000113",
+      "allclose": true,
+      "max_abs_error": 3.978611782806707e-09,
+      "rms_error": 1.2180283845799082e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000114",
+      "allclose": true,
+      "max_abs_error": 4.6566128730773926e-09,
+      "rms_error": 1.2318749754463884e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000115",
+      "allclose": true,
+      "max_abs_error": 3.951267047896316e-09,
+      "rms_error": 1.235550074252561e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000116",
+      "allclose": true,
+      "max_abs_error": 3.839941346661803e-09,
+      "rms_error": 1.239687791005355e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000117",
+      "allclose": true,
+      "max_abs_error": 3.951267047896316e-09,
+      "rms_error": 1.2387543705066253e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000118",
+      "allclose": true,
+      "max_abs_error": 4.16500117164066e-09,
+      "rms_error": 1.2450760724897186e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000119",
+      "allclose": true,
+      "max_abs_error": 3.951267047896316e-09,
+      "rms_error": 1.2432136577366308e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000120",
+      "allclose": true,
+      "max_abs_error": 4.066212381369662e-09,
+      "rms_error": 1.2564271234242307e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000121",
+      "allclose": true,
+      "max_abs_error": 3.790208277315764e-09,
+      "rms_error": 1.2266662843176316e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000122",
+      "allclose": true,
+      "max_abs_error": 3.839941346661803e-09,
+      "rms_error": 1.252717003505235e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000123",
+      "allclose": true,
+      "max_abs_error": 3.790208277315764e-09,
+      "rms_error": 1.234496562379765e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000124",
+      "allclose": true,
+      "max_abs_error": 4.1980446947132165e-09,
+      "rms_error": 1.249806587237047e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000125",
+      "allclose": true,
+      "max_abs_error": 4.669691231132387e-09,
+      "rms_error": 1.2363866611008584e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000126",
+      "allclose": true,
+      "max_abs_error": 4.218348984605036e-09,
+      "rms_error": 1.2666058558393855e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000127",
+      "allclose": true,
+      "max_abs_error": 3.958120942115784e-09,
+      "rms_error": 1.2412944456416118e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000128",
+      "allclose": true,
+      "max_abs_error": 3.839941346661803e-09,
+      "rms_error": 1.2334753405949646e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000129",
+      "allclose": true,
+      "max_abs_error": 3.93924403835289e-09,
+      "rms_error": 1.2401444328313726e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000130",
+      "allclose": true,
+      "max_abs_error": 3.790208277315764e-09,
+      "rms_error": 1.2452687030060153e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000131",
+      "allclose": true,
+      "max_abs_error": 3.978611782806707e-09,
+      "rms_error": 1.2388917349882493e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000132",
+      "allclose": true,
+      "max_abs_error": 3.839941346661803e-09,
+      "rms_error": 1.248627090253307e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000133",
+      "allclose": true,
+      "max_abs_error": 3.839941346661803e-09,
+      "rms_error": 1.2438539784238123e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000134",
+      "allclose": true,
+      "max_abs_error": 3.754281321679498e-09,
+      "rms_error": 1.2610813750407978e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000135",
+      "allclose": true,
+      "max_abs_error": 3.978611782806707e-09,
+      "rms_error": 1.2503427011217788e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000136",
+      "allclose": true,
+      "max_abs_error": 3.839941346661803e-09,
+      "rms_error": 1.2507998276932823e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000137",
+      "allclose": true,
+      "max_abs_error": 3.839941346661803e-09,
+      "rms_error": 1.2346925007503589e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000138",
+      "allclose": true,
+      "max_abs_error": 3.725290298461914e-09,
+      "rms_error": 1.2395792578871646e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000139",
+      "allclose": true,
+      "max_abs_error": 3.978611782806707e-09,
+      "rms_error": 1.230946199281289e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000140",
+      "allclose": true,
+      "max_abs_error": 3.839941346661803e-09,
+      "rms_error": 1.236307280261566e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000141",
+      "allclose": true,
+      "max_abs_error": 3.725290298461914e-09,
+      "rms_error": 1.242774926839513e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000142",
+      "allclose": true,
+      "max_abs_error": 3.978611782806707e-09,
+      "rms_error": 1.2531751865164117e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000143",
+      "allclose": true,
+      "max_abs_error": 5.592783982616064e-09,
+      "rms_error": 1.2522852098409261e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000144",
+      "allclose": true,
+      "max_abs_error": 4.393039798390401e-09,
+      "rms_error": 1.2482336018509168e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000145",
+      "allclose": true,
+      "max_abs_error": 3.839941346661803e-09,
+      "rms_error": 1.226981445089175e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000146",
+      "allclose": true,
+      "max_abs_error": 4.066212381369662e-09,
+      "rms_error": 1.2399191651908077e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000147",
+      "allclose": true,
+      "max_abs_error": 3.839941346661803e-09,
+      "rms_error": 1.2559068660621523e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000148",
+      "allclose": true,
+      "max_abs_error": 3.978611782806707e-09,
+      "rms_error": 1.2434867425640194e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000149",
+      "allclose": true,
+      "max_abs_error": 3.929879352764873e-09,
+      "rms_error": 1.2395341399402517e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000150",
+      "allclose": true,
+      "max_abs_error": 3.832986625351808e-09,
+      "rms_error": 1.2446770099538156e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000151",
+      "allclose": true,
+      "max_abs_error": 3.848013506223573e-09,
+      "rms_error": 1.2449848065732758e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000152",
+      "allclose": true,
+      "max_abs_error": 4.708708360827687e-09,
+      "rms_error": 1.2256925718785144e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000153",
+      "allclose": true,
+      "max_abs_error": 3.869824609392011e-09,
+      "rms_error": 1.234639426679234e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000154",
+      "allclose": true,
+      "max_abs_error": 3.978611782806707e-09,
+      "rms_error": 1.2467109581781139e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000155",
+      "allclose": true,
+      "max_abs_error": 4.393039798390401e-09,
+      "rms_error": 1.2328916903467903e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000156",
+      "allclose": true,
+      "max_abs_error": 3.978611782806707e-09,
+      "rms_error": 1.244887044634356e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000157",
+      "allclose": true,
+      "max_abs_error": 4.658067837297581e-09,
+      "rms_error": 1.246639165977807e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000158",
+      "allclose": true,
+      "max_abs_error": 3.839941346661803e-09,
+      "rms_error": 1.2574488998728573e-09
+    },
+    {
+      "role": "bs_uplink_rx",
+      "frame": "/tmp/openisac-pc-isac-sweep-20260813-v1/flat_awgn_snr30/communication/flat_awgn_snr30_bs/nodes/bs0/roles/bs_uplink_rx/frames/frame000000159",
+      "allclose": true,
+      "max_abs_error": 3.902952795438518e-09,
+      "rms_error": 1.2419097789157415e-09
+    }
+  ],
+  "plots": [],
+  "node_reports": {
+    "bs": "/mnt/hgfs/SDR/OpenISAC_Different_Ver/OpenISAC_Offline_Power_Control/docs/Power_Control/results/VMware_ISAC_SNR_Sweep_20260813/points/flat_awgn_snr30/communication/communication/bs_communication_report.json",
+    "ue": "/mnt/hgfs/SDR/OpenISAC_Different_Ver/OpenISAC_Offline_Power_Control/docs/Power_Control/results/VMware_ISAC_SNR_Sweep_20260813/points/flat_awgn_snr30/communication/communication/ue_communication_report.json"
+  },
+  "anomalies": [
+    {
+      "severity": "error",
+      "code": "low_match_ratio",
+      "message": "downlink 配對比例 28.7% 低於門檻 80.0% (23/80)"
+    },
+    {
+      "severity": "error",
+      "code": "low_match_ratio",
+      "message": "uplink 配對比例 30.0% 低於門檻 80.0% (24/80)"
+    }
+  ],
+  "health_ok": false,
+  "metric_policy": {
+    "ground_truth_matching": "common decoded packet_sequence is required; radio_time_ns and air_frame_seq are diagnostic only; folder order is never used",
+    "maximum_ber": 0.1,
+    "maximum_ser": 0.1,
+    "no_order_guessing": true,
+    "unavailable_value": null
+  }
+}

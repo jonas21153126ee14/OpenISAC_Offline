@@ -1,0 +1,121 @@
+{
+  "analysis": "OpenISAC UE communication performance",
+  "roles": {
+    "ue_downlink_rx": 80,
+    "ue_uplink_tx": 80
+  },
+  "downlink": {
+    "tx_frames": 160,
+    "rx_frames": 80,
+    "matched_frames": 34,
+    "matched_packets": 39,
+    "ground_truth_valid": true,
+    "ground_truth_requirement": "common packet_sequence",
+    "time_aligned_frames": 80,
+    "diagnostic_time_aligned_frames": 80,
+    "diagnostic_time_alignment_only": true,
+    "matching_key": "packet_sequence",
+    "timestamp_alignment": {
+      "accepted": true,
+      "median_offset_ns": -400.0,
+      "maximum_jitter_ns": 0.0,
+      "jitter_limit_ns": 23040.0,
+      "offset_limit_ns": 23040000.0
+    },
+    "ser": 0.012843274564727851,
+    "ser_source": "payload_grid",
+    "symbol_errors": 37414,
+    "symbols": 2913120,
+    "evm_rms": 0.25020179641815044,
+    "evm_db": -12.034191529007924,
+    "coded_ber": 0.006295334652159578,
+    "coded_bit_errors": 8554,
+    "coded_bits": 1358784,
+    "bler": 0.8998516320474778,
+    "block_errors": 1213,
+    "blocks": 1348,
+    "information_ber": 0.0015165104347490644,
+    "information_bit_errors": 1258,
+    "information_bits": 829536,
+    "per": 0.41025641025641024,
+    "packet_errors": 16,
+    "packets": 39,
+    "unavailable_reasons": []
+  },
+  "uplink": {
+    "tx_frames": 80,
+    "rx_frames": 160,
+    "matched_frames": 25,
+    "matched_packets": 44,
+    "ground_truth_valid": true,
+    "ground_truth_requirement": "common packet_sequence",
+    "time_aligned_frames": 80,
+    "diagnostic_time_aligned_frames": 80,
+    "diagnostic_time_alignment_only": true,
+    "matching_key": "packet_sequence",
+    "timestamp_alignment": {
+      "accepted": true,
+      "median_offset_ns": 2304000.0,
+      "maximum_jitter_ns": 0.0,
+      "jitter_limit_ns": 2304.0,
+      "offset_limit_ns": 2304000.0
+    },
+    "ser": 0.00890376984126984,
+    "ser_source": "payload_grid",
+    "symbol_errors": 1795,
+    "symbols": 201600,
+    "evm_rms": 0.2820877724373946,
+    "evm_db": -10.992314773032925,
+    "coded_ber": 0.005545910493827161,
+    "coded_bit_errors": 805,
+    "coded_bits": 145152,
+    "bler": 0.8819444444444444,
+    "block_errors": 127,
+    "blocks": 144,
+    "information_ber": 0.0,
+    "information_bit_errors": 0,
+    "information_bits": 54848,
+    "per": 0.0,
+    "packet_errors": 0,
+    "packets": 44,
+    "unavailable_reasons": []
+  },
+  "receiver": {
+    "frames": 80,
+    "capture_span_s": 0.182016,
+    "decoded_payload_bytes": 103692,
+    "decoded_goodput_bps": 4557489.451476793,
+    "llr_values": 1700400,
+    "llr_all_finite": true,
+    "decision_directed_qpsk_evm_rms": 0.25437762831726907,
+    "decision_directed_qpsk_evm_db": -11.890421722547098,
+    "decision_directed_qpsk_snr_db_approx": 11.890421722547098,
+    "decision_directed_note": "uses nearest ideal QPSK point on payload resources; does not replace ground-truth SER/BER",
+    "replay_compared_frames": 80,
+    "replay_allclose_frames": 80,
+    "replay_failed_frames": 0,
+    "replay_max_abs_error": 3.123750878730495e-09,
+    "replay_max_rms_error": 3.7060330536781835e-10
+  },
+  "plots": [],
+  "health_ok": false,
+  "anomalies": [
+    {
+      "severity": "error",
+      "code": "low_match_ratio",
+      "message": "downlink 配對比例 42.5% 低於門檻 80.0% (34/80)"
+    },
+    {
+      "severity": "error",
+      "code": "low_match_ratio",
+      "message": "uplink 配對比例 31.2% 低於門檻 80.0% (25/80)"
+    }
+  ],
+  "metric_policy": {
+    "ground_truth_matching": "common decoded packet_sequence is required; radio_time_ns and air_frame_seq are diagnostic only; folder order is never used",
+    "maximum_ber": 0.1,
+    "maximum_ser": 0.1,
+    "no_order_guessing": true,
+    "unavailable_value": null
+  }
+}

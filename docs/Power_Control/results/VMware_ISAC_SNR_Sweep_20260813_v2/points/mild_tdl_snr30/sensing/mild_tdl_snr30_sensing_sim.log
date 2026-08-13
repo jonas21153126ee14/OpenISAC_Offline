@@ -1,0 +1,21 @@
+[INFO ] [channelsim] [ChannelSim] session=oisac_pc_mild_tdl_snr30 fs=5e+07 Hz, center=2.4e+09 Hz, sample_rate_offset_ppm=0 (UE/BS ratio=1), comm_rx=on, sensing_channels=1, pacing=on, ULA spacing=0.342877 lambda (42.830000 mm @ center_freq), targets=3, bistatic_targets=3 (independent)
+[INFO ] [channelsim] [ChannelSim] uplink enabled (UE ul.tx -> hub -> BS rx.ul), reciprocal comm channel, taps=3, bistatic_targets=3, initial CFO=-0 Hz (opposite/scaled from downlink)
+[INFO ] [channelsim] [ChannelSim] ZMQ control ready on port 10002 (command SNR = dB*100; value INT32_MIN disables scaling)
+[INFO ] [channelsim] [ChannelSim] Shared memory ready. Waiting for transmit samples... (Ctrl-C to stop)
+[INFO ] [channelsim] [ChannelSim] comm RX frequency correction=0 Hz, residual CFO=0 Hz
+[INFO ] [channelsim] [ChannelSim] applying target SNR 30 dB
+[INFO ] [channelsim] [ChannelSim] uplink TX frequency correction=0 Hz, residual CFO=-0 Hz
+[INFO ] [channelsim] [ChannelSim] produced 115200 samples (0.002304 s of air time)
+[INFO ] [channelsim] [ChannelSim] comm RX frequency correction=15.808 Hz, residual CFO=15.808 Hz
+[INFO ] [channelsim] [ChannelSim] uplink TX frequency correction=15.808 Hz, residual CFO=-15.808 Hz
+[INFO ] [channelsim] [ChannelSim] produced 18432000 samples (0.36864 s of air time)
+[INFO ] [channelsim] [ChannelSim] produced 40435200 samples (0.808704 s of air time)
+[INFO ] [channelsim] [ChannelSim] comm RX frequency correction=-0.278 Hz, residual CFO=-0.278 Hz
+[INFO ] [channelsim] [ChannelSim] uplink TX frequency correction=-0.278 Hz, residual CFO=0.278 Hz
+[INFO ] [channelsim] [ChannelSim] produced 60825600 samples (1.21651 s of air time)
+[INFO ] [channelsim] [ChannelSim] produced 82598400 samples (1.65197 s of air time)
+[INFO ] [channelsim] [ChannelSim] produced 105523200 samples (2.11046 s of air time)
+[INFO ] [channelsim] [ChannelSim] produced 125337600 samples (2.50675 s of air time)
+[INFO ] [channelsim] [ChannelSim] produced 147340800 samples (2.94682 s of air time)
+[INFO ] [channelsim] [ChannelSim] produced 162316800 samples (3.24634 s of air time)
+[INFO ] [channelsim] [ChannelSim] Stopping. Cleaning up shared memory.

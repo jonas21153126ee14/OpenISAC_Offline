@@ -1,0 +1,77 @@
+#pragma once
+
+#include "power_control/AllocationPlan.hpp"
+
+#include <cstddef>
+#include <cstdint>
+#include <vector>
+
+namespace openisac::power_control {
+
+inline constexpr const char* kPowerControlPhase2Contract =
+    "Power_Control_Phase2";
+
+struct Phase2OptimizerConfig {
+    double average_power = 6.0;
+    double peak_power = 10.0;
+    double minimum_average_rate = 6.0;
+    double ber_threshold = 1.0e-4;
+    double communication_noise = 0.0094;
+    std::uint32_t coherent_symbols = 16;
+    double clutter_power_other = 1.0;
+    std::size_t bilevel_max_iterations = 5000;
+    double bilevel_step_power = 0.02;
+    double bilevel_step_rate = 8.0;
+    std::size_t dual_search_rate_samples = 201;
+    std::size_t dual_search_power_samples = 301;
+    double dual_search_mf_rate_max = 100.0;
+    double dual_search_rf_rate_max = 1.5;
+    std::uint64_t plan_id = 2002;
+};
+
+struct Phase2OptimizerDiagnostics {
+    std::size_t evaluated_candidates = 0;
+    double best_power_dual = 0.0;
+    double best_rate_dual = 0.0;
+    bool used_dual_refinement = false;
+};
+
+struct Phase2OptimizationResult {
+    AllocationPlan plan;
+    std::vector<double> ber_minimum_power;
+    double achieved_average_rate = 0.0;
+    double total_power = 0.0;
+    double maximum_power = 0.0;
+    double objective = 0.0;
+    double sensing_metric = 0.0;
+    Phase2OptimizerDiagnostics diagnostics;
+};
+
+double required_symbol_snr(
+    ConstellationId constellation,
+    double ber_threshold);
+
+double minimum_power_for_ber(
+    ConstellationId constellation,
+    double channel_power_gain,
+    double ber_threshold,
+    double communication_noise);
+
+double evaluate_phase2_sensing_metric(
+    const Phase2OptimizerConfig& config,
+    const AllocationPlan& plan);
+
+/**
+ * Optimize the paper's frequency-selective Case 2 problem.
+ *
+ * channel_power_gains contains |H_n|^2 in native subcarrier order.  The
+ * returned AllocationPlan keeps that same order and satisfies the exact
+ * average-power equality, BER lower bounds, per-subcarrier peak power, and
+ * minimum average-rate constraint.
+ */
+Phase2OptimizationResult optimize_frequency_selective_allocation(
+    const std::vector<double>& channel_power_gains,
+    SensingFilterMode mode,
+    const Phase2OptimizerConfig& config = {});
+
+}  // namespace openisac::power_control

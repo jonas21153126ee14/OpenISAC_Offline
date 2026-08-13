@@ -1,0 +1,23 @@
+# Copy this section into BS.yaml. The UE uses the same dynamic_* fields but
+# keeps optimizer_enabled=false because the BS is the only plan generator.
+power_control:
+  enabled: false
+  optimizer_enabled: true
+  optimizer_sensing_mode: MF
+  optimizer_average_power: 1.0
+  optimizer_peak_power: 4.0
+  optimizer_minimum_average_rate: 8.0
+  optimizer_ber_threshold: 0.0001
+  optimizer_communication_noise: 0.000001
+  optimizer_coherent_symbols: 16
+  csi_ewma_alpha: 0.5
+  csi_min_observations: 2
+  optimizer_update_interval_frames: 128
+  csi_normalize_mean_gain: true
+  csi_target_mean_gain: 1.0
+  csi_channel_gain_floor: 0.001
+  optimizer_activation_lead_frames: 64
+  optimizer_plan_id_base: 3000
+  dynamic_enabled: true
+  dynamic_announcement_interval_frames: 16
+  dynamic_maximum_announcement_retries: 0
