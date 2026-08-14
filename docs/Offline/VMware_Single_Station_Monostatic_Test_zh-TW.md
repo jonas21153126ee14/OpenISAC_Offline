@@ -15,8 +15,8 @@ RX 路徑，BS 同時產生 OFDM 照射訊號並記錄 `bs_monostatic_rx_ch0` �
 
 ```bash
 bash offline/tests/run_vmware_monostatic_sim_capture.bash \
-  build-release \
-  build-release/data/vmware_monostatic_run001 \
+  build \
+  build/data/vmware_monostatic_run001 \
   6
 ```
 
@@ -52,5 +52,5 @@ bash offline/tests/run_vmware_monostatic_sim_capture.bash \
 輸出報告位於：
 
 ```text
-build-release/data/vmware_monostatic_run001/analysis/sensing/sensing_report.json
+build/data/vmware_monostatic_run001/analysis/sensing/sensing_report.json
 ```

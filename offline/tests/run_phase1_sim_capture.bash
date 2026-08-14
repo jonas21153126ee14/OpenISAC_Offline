@@ -19,6 +19,8 @@ if [[ -e "$OUTPUT_DIR" ]]; then
     exit 2
 fi
 mkdir "$OUTPUT_DIR"
+LOG_DIR="$BUILD_DIR/run/phase1"
+mkdir -p "$LOG_DIR"
 
 cp "$ROOT_DIR/config/BS_Sim_Record.yaml" "$BUILD_DIR/BS.yaml"
 cp "$ROOT_DIR/config/UE_Sim_Record.yaml" "$BUILD_DIR/UE.yaml"
@@ -94,27 +96,27 @@ stop_processes() {
 trap stop_processes EXIT INT TERM
 
 cd "$BUILD_DIR"
-stdbuf -oL -eL ./ChannelSimulator BS.yaml >phase1_sim.log 2>&1 &
+stdbuf -oL -eL ./ChannelSimulator BS.yaml >"$LOG_DIR/phase1_sim.log" 2>&1 &
 sim_pid=$!
 for _ in $(seq 1 20); do
-    if grep -q 'Shared memory ready' phase1_sim.log; then
+    if grep -q 'Shared memory ready' "$LOG_DIR/phase1_sim.log"; then
         break
     fi
     if ! kill -0 "$sim_pid" 2>/dev/null; then
-        echo "ChannelSimulator exited before readiness; inspect phase1_sim.log" >&2
+        echo "ChannelSimulator exited before readiness; inspect $LOG_DIR/phase1_sim.log" >&2
         exit 1
     fi
     sleep 1
 done
-if ! grep -q 'Shared memory ready' phase1_sim.log; then
+if ! grep -q 'Shared memory ready' "$LOG_DIR/phase1_sim.log"; then
     echo "timed out waiting for ChannelSimulator readiness" >&2
     exit 1
 fi
 
-stdbuf -oL -eL ./UE >phase1_ue.log 2>&1 &
+stdbuf -oL -eL ./UE >"$LOG_DIR/phase1_ue.log" 2>&1 &
 ue_pid=$!
 sleep 1
-stdbuf -oL -eL ./BS >phase1_bs.log 2>&1 &
+stdbuf -oL -eL ./BS >"$LOG_DIR/phase1_bs.log" 2>&1 &
 bs_pid=$!
 
 udp_ready=false
@@ -124,7 +126,7 @@ for _ in $(seq 1 120); do
         break
     fi
     if ! kill -0 "$bs_pid" 2>/dev/null; then
-        echo "BS exited before binding UDP port 50000; inspect phase1_bs.log" >&2
+        echo "BS exited before binding UDP port 50000; inspect $LOG_DIR/phase1_bs.log" >&2
         exit 1
     fi
     sleep 0.25
@@ -136,12 +138,12 @@ fi
 
 receiver_ready=false
 for _ in $(seq 1 90); do
-    if grep -q 'receiver state NORMAL' phase1_ue.log; then
+    if grep -q 'receiver state NORMAL' "$LOG_DIR/phase1_ue.log"; then
         receiver_ready=true
         break
     fi
     if ! kill -0 "$ue_pid" 2>/dev/null || ! kill -0 "$bs_pid" 2>/dev/null; then
-        echo "BS or UE exited before receiver readiness; inspect phase1_*.log" >&2
+        echo "BS or UE exited before receiver readiness; inspect $LOG_DIR/phase1_*.log" >&2
         exit 1
     fi
     sleep 1
@@ -151,7 +153,7 @@ if [[ "$receiver_ready" != true ]]; then
     exit 1
 fi
 
-python3 -B "$ROOT_DIR/offline/tests/send_udp_payloads.py" --port 50000 --duration "$((RUN_SECONDS + 3))" --interval 0.005 --payload-bytes 256 >phase1_udp.log 2>&1 &
+python3 -B "$ROOT_DIR/offline/tests/send_udp_payloads.py" --port 50000 --duration "$((RUN_SECONDS + 3))" --interval 0.005 --payload-bytes 256 >"$LOG_DIR/phase1_udp.log" 2>&1 &
 udp_pid=$!
 
 capture_complete=false
@@ -188,8 +190,8 @@ wait "$udp_pid" 2>/dev/null || true
 wait "$sim_pid" 2>/dev/null || true
 trap - EXIT INT TERM
 
-if grep -q '\[ERROR\]' phase1_bs.log phase1_ue.log phase1_sim.log; then
-    echo "Phase 1 simulation emitted an error; inspect phase1_*.log" >&2
+if grep -q '\[ERROR\]' "$LOG_DIR/phase1_bs.log" "$LOG_DIR/phase1_ue.log" "$LOG_DIR/phase1_sim.log"; then
+    echo "Phase 1 simulation emitted an error; inspect $LOG_DIR/phase1_*.log" >&2
     exit 1
 fi
 

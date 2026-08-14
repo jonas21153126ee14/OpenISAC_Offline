@@ -15,11 +15,11 @@ BS role 為 `bs_monostatic_rx_ch<N>`；UE role 為 `ue_bistatic`。感測 batch 
 
 ## 測試
 
-Terminal：專案根目錄；只使用 `build-release`。
+Terminal：專案根目錄；只使用 `build`。
 
 ```bash
 bash offline/tests/run_phase2_sim_capture.bash \
-  ./build-release /tmp/openisac-phase2-run001 4
+  ./build /tmp/openisac-phase2-run001 4
 ```
 
 成功條件：BS/UE 都有 paired frame 與 sensing batch；pre-MTI shape 符合 metadata；release C++ RD

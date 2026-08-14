@@ -20,7 +20,7 @@ This guide assumes the repository is located at:
 
 Use `~/...`, not `/~/...`: a leading tilde expands to the current user's home directory, while `/~/...`
 means a literal directory named `~` under `/`. Each procedure states the Terminal working directory and does
-not depend on a particular host name. From `build-release`, return to the repository root with `cd ..`.
+not depend on a particular host name. From `build`, return to the repository root with `cd ..`.
 
 ## 1. What one recording contains
 
@@ -213,15 +213,15 @@ sudo ldconfig
 Terminal: `~/workarea/OpenISAC_Offline`
 
 ```bash
-cmake -S . -B build-release \
+cmake -S . -B build \
   -DCMAKE_BUILD_TYPE=Release \
   -DOPENISAC_BUILD_OFFLINE_TESTS=ON \
   -DAFF3CT_ROOT=/opt/aff3ct
-cmake --build build-release --parallel
-ctest --test-dir build-release --output-on-failure
+cmake --build build --parallel
+ctest --test-dir build --output-on-failure
 ```
 
-`build-release/BS`, `UE`, and `ChannelSimulator` must exist and CTest must print `100% tests passed`. This guide
+`build/BS`, `build/UE`, and `build/ChannelSimulator` must exist and CTest must print `100% tests passed`. This guide
 does not create Debug, core-only, or `build-phase*` directories.
 
 ## 5. Record simulated data
@@ -231,9 +231,9 @@ does not create Debug, core-only, or `build-phase*` directories.
 Terminal: `~/workarea/OpenISAC_Offline`
 
 ```bash
-cp config/BS_Sim_Record.yaml build-release/BS.yaml
-cp config/UE_Sim_Record.yaml build-release/UE.yaml
-mkdir -p build-release/data/sim_record_run001/runtime_logs
+cp config/BS_Sim_Record.yaml build/BS.yaml
+cp config/UE_Sim_Record.yaml build/UE.yaml
+mkdir -p build/data/sim_record_run001 build/run/sim_record_run001
 ```
 
 For every new Run, update both runtime YAML files together:
@@ -247,8 +247,8 @@ Run the profile-aware capacity and consistency check:
 
 ```bash
 python3 -B scripts/preflight_recording.py \
-  build-release/BS.yaml build-release/UE.yaml \
-  --launch-dir build-release
+  build/BS.yaml build/UE.yaml \
+  --launch-dir build
 ```
 
 Continue only after it prints that the preflight succeeded.
@@ -257,11 +257,11 @@ Continue only after it prints that the preflight succeeded.
 
 #### Terminal 1: ChannelSimulator
 
-Working directory: `~/workarea/OpenISAC_Offline/build-release`
+Working directory: `~/workarea/OpenISAC_Offline/build`
 
 ```bash
 stdbuf -oL -eL ./ChannelSimulator BS.yaml \
-  > data/sim_record_run001/runtime_logs/channelsimulator.log 2>&1
+  > run/sim_record_run001/channelsimulator.log 2>&1
 ```
 
 The screen stays quiet because output goes to the log. Readiness means the log contains:
@@ -272,22 +272,22 @@ The screen stays quiet because output goes to the log. Readiness means the log c
 
 #### Terminal 2: BS
 
-Working directory: `~/workarea/OpenISAC_Offline/build-release`
+Working directory: `~/workarea/OpenISAC_Offline/build`
 
 ```bash
 until grep -q 'Shared memory ready' \
-  data/sim_record_run001/runtime_logs/channelsimulator.log; do
+  run/sim_record_run001/channelsimulator.log; do
   sleep 1
 done
-stdbuf -oL -eL ./BS > data/sim_record_run001/runtime_logs/bs.log 2>&1
+stdbuf -oL -eL ./BS > run/sim_record_run001/bs.log 2>&1
 ```
 
 #### Terminal 3: UE
 
-Working directory: `~/workarea/OpenISAC_Offline/build-release`
+Working directory: `~/workarea/OpenISAC_Offline/build`
 
 ```bash
-stdbuf -oL -eL ./UE > data/sim_record_run001/runtime_logs/ue.log 2>&1
+stdbuf -oL -eL ./UE > run/sim_record_run001/ue.log 2>&1
 ```
 
 #### Terminal 4: wait for UE and send DL plus UL payloads
@@ -296,19 +296,19 @@ Working directory: `~/workarea/OpenISAC_Offline`
 
 ```bash
 until grep -q 'receiver state NORMAL' \
-  build-release/data/sim_record_run001/runtime_logs/ue.log; do
+  build/run/sim_record_run001/ue.log; do
   sleep 1
 done
 
 python3 -B offline/tests/send_udp_payloads.py \
   --host 127.0.0.1 --port 50000 \
   --duration 30 --interval 0.001 --payload-bytes 256 \
-  > build-release/data/sim_record_run001/runtime_logs/downlink_sender.log 2>&1 &
+  > build/run/sim_record_run001/downlink_sender.log 2>&1 &
 dl_pid=$!
 python3 -B offline/tests/send_udp_payloads.py \
   --host 127.0.0.1 --port 50002 \
   --duration 30 --interval 0.001 --payload-bytes 256 \
-  > build-release/data/sim_record_run001/runtime_logs/uplink_sender.log 2>&1 &
+  > build/run/sim_record_run001/uplink_sender.log 2>&1 &
 ul_pid=$!
 wait "$dl_pid"
 wait "$ul_pid"
@@ -323,9 +323,9 @@ Working directory: `~/workarea/OpenISAC_Offline`
 
 ```bash
 tail -F \
-  build-release/data/sim_record_run001/runtime_logs/channelsimulator.log \
-  build-release/data/sim_record_run001/runtime_logs/bs.log \
-  build-release/data/sim_record_run001/runtime_logs/ue.log
+  build/run/sim_record_run001/channelsimulator.log \
+  build/run/sim_record_run001/bs.log \
+  build/run/sim_record_run001/ue.log
 ```
 
 ### 5.3 Stop cleanly
@@ -349,7 +349,7 @@ drops, and not-submitted records. Success is `health_ok=True`; the result is sav
 On a headless host, provide the same directory explicitly:
 
 ```bash
-python3 -B scripts/check_recording.py build-release/data/sim_record_run001
+python3 -B scripts/check_recording.py build/data/sim_record_run001
 ```
 
 ## 7. Communication analysis and matched semantics
@@ -393,12 +393,12 @@ The `*_all_re.png` constellation includes synchronization, pilots, guards, and z
 Run the general validation and communication analysis before the Power Control safety audit:
 
 ```bash
-python3 -B scripts/check_recording.py build-release/data/sim_record_run001
+python3 -B scripts/check_recording.py build/data/sim_record_run001
 python3 -B scripts/analyze_communication_recording.py \
-  build-release/data/sim_record_run001 --no-open-plots
+  build/data/sim_record_run001 --no-open-plots
 python3 -B scripts/analyze_power_control_safety.py \
-  build-release/data/sim_record_run001 \
-  --output build-release/data/sim_record_run001/analysis/power_control
+  build/data/sim_record_run001 \
+  --output build/data/sim_record_run001/analysis/power_control
 ```
 
 A valid result has all of the following:
@@ -460,7 +460,7 @@ IQ Replay starts at raw IQ and repeats active-window extraction, CP removal, FFT
 
 ```bash
 python3 -B scripts/replay_dataset.py \
-  build-release/data/sim_record_run001/sim_record_run001_ue \
+  build/data/sim_record_run001/sim_record_run001_ue \
   --node-id ue0 --role ue_downlink_rx \
   --mode iq --compare-recorded-grid
 ```
@@ -471,7 +471,7 @@ Grid Replay starts after FFT and is useful for channel estimation, equalization,
 
 ```bash
 python3 -B scripts/replay_dataset.py \
-  build-release/data/sim_record_run001/sim_record_run001_ue \
+  build/data/sim_record_run001/sim_record_run001_ue \
   --node-id ue0 --role ue_downlink_rx --mode grid
 ```
 
@@ -499,21 +499,21 @@ Connect RF channel 0 to the TX antenna and channel 1 to the sensing RX antenna. 
 uses internal clock/time, disables the UE/uplink, records `sensing_full`, and starts immediately:
 
 ```bash
-cp config/BS_N310_Monostatic.yaml build-release/BS.yaml
-mkdir -p build-release/data/n310_monostatic_run001/runtime_logs
+cp config/BS_N310_Monostatic.yaml build/BS.yaml
+mkdir -p build/data/n310_monostatic_run001 build/run/n310_monostatic_run001
 python3 -B scripts/preflight_recording.py \
-  build-release/BS.yaml --mode monostatic --launch-dir build-release
-cd build-release
-stdbuf -oL -eL ./BS > data/n310_monostatic_run001/runtime_logs/bs.log 2>&1
+  build/BS.yaml --mode monostatic --launch-dir build
+cd build
+stdbuf -oL -eL ./BS > run/n310_monostatic_run001/bs.log 2>&1
 ```
 
 Stop BS once with Ctrl+C and wait for the Recorder to flush. From the repository root:
 
 ```bash
-python3 -B scripts/check_recording.py build-release/data/n310_monostatic_run001
+python3 -B scripts/check_recording.py build/data/n310_monostatic_run001
 python3 -B scripts/analyze_sensing_recording.py \
-  build-release/data/n310_monostatic_run001 --mode monostatic \
-  --output build-release/data/n310_monostatic_run001/analysis/sensing
+  build/data/n310_monostatic_run001 --mode monostatic \
+  --output build/data/n310_monostatic_run001/analysis/sensing
 ```
 
 The Dataset must be complete and contain `bs_monostatic_rx_ch0`. A `tx_only` Dataset containing only
@@ -526,15 +526,15 @@ frequency reference without shared PPS is not sufficient for time synchronizatio
 both PCs and put both runtime YAMLs in each launch directory:
 
 ```bash
-cp config/BS_N310_Bistatic.yaml build-release/BS.yaml
-cp config/UE_N310_Bistatic.yaml build-release/UE.yaml
-mkdir -p build-release/data/n310_bistatic_run001/runtime_logs
+cp config/BS_N310_Bistatic.yaml build/BS.yaml
+cp config/UE_N310_Bistatic.yaml build/UE.yaml
+mkdir -p build/data/n310_bistatic_run001 build/run/n310_bistatic_run001
 python3 -B scripts/preflight_recording.py \
-  build-release/BS.yaml build-release/UE.yaml \
-  --mode pair --launch-dir build-release
+  build/BS.yaml build/UE.yaml \
+  --mode pair --launch-dir build
 ```
 
-Start `./BS` on PC-A, then `./UE` on PC-B. After UE reaches `receiver state NORMAL`, send downlink payloads to
+Start `./BS > run/n310_bistatic_run001/bs.log 2>&1` on PC-A, then `./UE > run/n310_bistatic_run001/ue.log 2>&1` on PC-B from each `build` directory. After UE reaches `receiver state NORMAL`, send downlink payloads to
 port 50000 on PC-A. Uplink is disabled in this baseline. Stop UE cleanly first, then BS. Copy the complete UE
 Dataset next to the BS Dataset and run `check_recording.py`, followed by `analyze_sensing_recording.py --mode
 auto`. Success requires BS `bs_monostatic_rx_ch0`, UE `ue_bistatic`, processed batches on both sides, and zero
@@ -555,7 +555,7 @@ The 10,000-frame communication stress test is 100 times the normal 100-frame set
 
 ```bash
 bash offline/tests/run_communication_stress_scenario.bash \
-  ./build-release ./build-release/data/long_comm_10000_run001 \
+  ./build ./build/data/long_comm_10000_run001 \
   long_comm_10000_run001 bs-first 3 40 0 10000 60 strict
 ```
 
@@ -580,5 +580,5 @@ A formal Run is successful only when:
 8. simulation truth metrics are reasonable, or physical truth is explicitly marked unavailable;
 9. runtime logs, YAML snapshots, hardware/clock setup, and calibration records are retained.
 
-Keep the complete experiment parent, including `runtime_logs/`, both Datasets, and `analysis/`. For diagnosis,
+Keep the complete experiment parent, both Datasets, `analysis/`, and its matching `build/run/<run_id>/` logs. For diagnosis,
 see [OpenISAC Offline common issues](Offline/Common_Issues_And_Solutions_zh-TW.md).

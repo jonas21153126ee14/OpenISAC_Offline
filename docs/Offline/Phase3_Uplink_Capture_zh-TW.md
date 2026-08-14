@@ -8,14 +8,14 @@ Phase 3 加入 UE uplink TX 與 BS uplink RX：
 
 ## 測試
 
-Terminal：專案根目錄；只使用 `build-release`。
+Terminal：專案根目錄；只使用 `build`。
 
 ```bash
 bash offline/tests/run_phase3_sim_capture.bash \
-  ./build-release /tmp/openisac-phase3-tdd-run001 tdd 8
+  ./build /tmp/openisac-phase3-tdd-run001 tdd 8
 
 bash offline/tests/run_phase3_sim_capture.bash \
-  ./build-release /tmp/openisac-phase3-fdd-run001 fdd 8
+  ./build /tmp/openisac-phase3-fdd-run001 fdd 8
 ```
 
 腳本由統一的 `BS_Sim_Record.yaml`、`UE_Sim_Record.yaml` 產生暫時設定。成功條件是兩種 duplex mode

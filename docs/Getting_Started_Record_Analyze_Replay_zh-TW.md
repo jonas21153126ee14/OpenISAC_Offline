@@ -19,7 +19,7 @@ Sensing
 ```
 
 Linux 的家目錄縮寫必須寫成 `~/...`；`/~/...` 是根目錄下名為 `~` 的資料夾，不會展開成家目錄。
-文件只標示 Terminal 應開啟的資料夾，不依賴特定電腦名稱。若目前在 `build-release`，回專案
+文件只標示 Terminal 應開啟的資料夾，不依賴特定電腦名稱。若目前在 `build`，回專案
 根目錄使用：
 
 ```bash
@@ -231,15 +231,15 @@ sudo ldconfig
 Terminal：`~/workarea/OpenISAC_Offline`
 
 ```bash
-cmake -S . -B build-release \
+cmake -S . -B build \
   -DCMAKE_BUILD_TYPE=Release \
   -DOPENISAC_BUILD_OFFLINE_TESTS=ON \
   -DAFF3CT_ROOT=/opt/aff3ct
-cmake --build build-release --parallel
-ctest --test-dir build-release --output-on-failure
+cmake --build build --parallel
+ctest --test-dir build --output-on-failure
 ```
 
-成功時應存在 `build-release/BS`、`build-release/UE`、`build-release/ChannelSimulator`，且 CTest
+成功時應存在 `build/BS`、`build/UE`、`build/ChannelSimulator`，且 CTest
 顯示 `100% tests passed`。本文件不建立 Debug、core-only 或 `build-phase*` 目錄。
 
 ## 5. 模擬錄製
@@ -249,12 +249,12 @@ ctest --test-dir build-release --output-on-failure
 Terminal：`~/workarea/OpenISAC_Offline`
 
 ```bash
-cp config/BS_Sim_Record.yaml build-release/BS.yaml
-cp config/UE_Sim_Record.yaml build-release/UE.yaml
-mkdir -p build-release/data/sim_record_run001/runtime_logs
+cp config/BS_Sim_Record.yaml build/BS.yaml
+cp config/UE_Sim_Record.yaml build/UE.yaml
+mkdir -p build/data/sim_record_run001 build/run/sim_record_run001
 ```
 
-開始新 Run 時，兩份 `build-release/*.yaml` 要一起修改：
+開始新 Run 時，兩份 `build/*.yaml` 要一起修改：
 
 - `offline_recorder.output_dir` 使用新的共同父資料夾；
 - BS/UE `dataset_id` 使用不同的新名稱；
@@ -278,8 +278,8 @@ mkdir -p build-release/data/sim_record_run001/runtime_logs
 
 ```bash
 python3 -B scripts/preflight_recording.py \
-  build-release/BS.yaml build-release/UE.yaml \
-  --launch-dir build-release
+  build/BS.yaml build/UE.yaml \
+  --launch-dir build
 ```
 
 只有看到「錄製前檢查成功」才繼續。它會驗證 backend、session、UL/TDD、Recorder、YAML 快照、
@@ -292,11 +292,11 @@ python3 -B scripts/preflight_recording.py \
 
 #### Terminal 1：ChannelSimulator
 
-位置：`~/workarea/OpenISAC_Offline/build-release`
+位置：`~/workarea/OpenISAC_Offline/build`
 
 ```bash
 stdbuf -oL -eL ./ChannelSimulator BS.yaml \
-  > data/sim_record_run001/runtime_logs/channelsimulator.log 2>&1
+  > run/sim_record_run001/channelsimulator.log 2>&1
 ```
 
 畫面沒有持續輸出是正常的，因為輸出寫入 log。Ready 的唯一判準是：
@@ -307,25 +307,25 @@ stdbuf -oL -eL ./ChannelSimulator BS.yaml \
 
 #### Terminal 2：BS
 
-位置：`~/workarea/OpenISAC_Offline/build-release`
+位置：`~/workarea/OpenISAC_Offline/build`
 
 ```bash
 until grep -q 'Shared memory ready' \
-  data/sim_record_run001/runtime_logs/channelsimulator.log; do
+  run/sim_record_run001/channelsimulator.log; do
   sleep 1
 done
 
 stdbuf -oL -eL ./BS \
-  > data/sim_record_run001/runtime_logs/bs.log 2>&1
+  > run/sim_record_run001/bs.log 2>&1
 ```
 
 #### Terminal 3：UE
 
-位置：`~/workarea/OpenISAC_Offline/build-release`
+位置：`~/workarea/OpenISAC_Offline/build`
 
 ```bash
 stdbuf -oL -eL ./UE \
-  > data/sim_record_run001/runtime_logs/ue.log 2>&1
+  > run/sim_record_run001/ue.log 2>&1
 ```
 
 #### Terminal 4：等待 UE Ready，送 DL/UL payload
@@ -334,20 +334,20 @@ stdbuf -oL -eL ./UE \
 
 ```bash
 until grep -q 'receiver state NORMAL' \
-  build-release/data/sim_record_run001/runtime_logs/ue.log; do
+  build/run/sim_record_run001/ue.log; do
   sleep 1
 done
 
 python3 -B offline/tests/send_udp_payloads.py \
   --host 127.0.0.1 --port 50000 \
   --duration 30 --interval 0.001 --payload-bytes 256 \
-  > build-release/data/sim_record_run001/runtime_logs/downlink_sender.log 2>&1 &
+  > build/run/sim_record_run001/downlink_sender.log 2>&1 &
 dl_pid=$!
 
 python3 -B offline/tests/send_udp_payloads.py \
   --host 127.0.0.1 --port 50002 \
   --duration 30 --interval 0.001 --payload-bytes 256 \
-  > build-release/data/sim_record_run001/runtime_logs/uplink_sender.log 2>&1 &
+  > build/run/sim_record_run001/uplink_sender.log 2>&1 &
 ul_pid=$!
 
 wait "$dl_pid"
@@ -363,9 +363,9 @@ frame 數；`interval 0.001` 是每 1 ms 嘗試送一個 datagram；`payload-byt
 
 ```bash
 tail -F \
-  build-release/data/sim_record_run001/runtime_logs/channelsimulator.log \
-  build-release/data/sim_record_run001/runtime_logs/bs.log \
-  build-release/data/sim_record_run001/runtime_logs/ue.log
+  build/run/sim_record_run001/channelsimulator.log \
+  build/run/sim_record_run001/bs.log \
+  build/run/sim_record_run001/ue.log
 ```
 
 量測期間不得持續出現 `seq mismatch`、queue full、writer failure 或 TX underflow。
@@ -405,7 +405,7 @@ sim_record_run001/analysis/recording_check.json
 
 ```bash
 python3 -B scripts/check_recording.py \
-  build-release/data/sim_record_run001
+  build/data/sim_record_run001
 ```
 
 ## 7. 通訊效能分析與 matched
@@ -472,12 +472,12 @@ sequence 才能證明 TX/RX 描述同一個封包。frame 一對一限制也避�
 
 ```bash
 python3 -B scripts/check_recording.py \
-  build-release/data/sim_record_run001
+  build/data/sim_record_run001
 python3 -B scripts/analyze_communication_recording.py \
-  build-release/data/sim_record_run001 --no-open-plots
+  build/data/sim_record_run001 --no-open-plots
 python3 -B scripts/analyze_power_control_safety.py \
-  build-release/data/sim_record_run001 \
-  --output build-release/data/sim_record_run001/analysis/power_control
+  build/data/sim_record_run001 \
+  --output build/data/sim_record_run001/analysis/power_control
 ```
 
 正確結果必須同時符合：
@@ -569,7 +569,7 @@ Replay 的目的不是再次發射 RF，而是把 Dataset 保存的接收端中�
 
 ```bash
 python3 -B scripts/replay_dataset.py \
-  build-release/data/sim_record_run001/sim_record_run001_ue \
+  build/data/sim_record_run001/sim_record_run001_ue \
   --node-id ue0 --role ue_downlink_rx \
   --mode iq --compare-recorded-grid
 ```
@@ -582,7 +582,7 @@ adapter，再和錄製時 Grid 比較。`recorded_grid_allclose: true` 表示 Of
 
 ```bash
 python3 -B scripts/replay_dataset.py \
-  build-release/data/sim_record_run001/sim_record_run001_ue \
+  build/data/sim_record_run001/sim_record_run001_ue \
   --node-id ue0 --role ue_downlink_rx --mode grid
 ```
 
@@ -635,28 +635,28 @@ RX；一台裝置共用內部時脈，所以基線是 `clock_source: internal`�
 Terminal：repository root。
 
 ```bash
-cp config/BS_N310_Monostatic.yaml build-release/BS.yaml
-mkdir -p build-release/data/n310_monostatic_run001/runtime_logs
+cp config/BS_N310_Monostatic.yaml build/BS.yaml
+mkdir -p build/data/n310_monostatic_run001 build/run/n310_monostatic_run001
 python3 -B scripts/preflight_recording.py \
-  build-release/BS.yaml \
+  build/BS.yaml \
   --mode monostatic \
-  --launch-dir build-release
+  --launch-dir build
 ```
 
 Preflight 必須通過，並確認 `profile: sensing_full`、`start_trigger: immediate`、一個 sensing RX、
 `yaml_snapshots: [BS.yaml]`。若 PC 沒有 CPU 8/9，先把 YAML 中對應 core 改成 `-1` 或有效 core。
 
-Terminal：`~/workarea/OpenISAC_Offline/build-release`。
+Terminal：`~/workarea/OpenISAC_Offline/build`。
 
 ```bash
 stdbuf -oL -eL ./BS \
-  > data/n310_monostatic_run001/runtime_logs/bs.log 2>&1
+  > run/n310_monostatic_run001/bs.log 2>&1
 ```
 
 另開 Terminal 監看：
 
 ```bash
-tail -F build-release/data/n310_monostatic_run001/runtime_logs/bs.log
+tail -F build/run/n310_monostatic_run001/bs.log
 ```
 
 確認 log 沒有 `UHD overflow`、`RX timeout`、`pairing miss` 或 `[ERROR]`。收集足夠 frames 後在 BS
@@ -666,11 +666,11 @@ Terminal 按一次 `Ctrl+C`，等待 recorder flush 完成，不要直接關閉 
 
 ```bash
 python3 -B scripts/check_recording.py \
-  build-release/data/n310_monostatic_run001
+  build/data/n310_monostatic_run001
 python3 -B scripts/analyze_sensing_recording.py \
-  build-release/data/n310_monostatic_run001 \
+  build/data/n310_monostatic_run001 \
   --mode monostatic \
-  --output build-release/data/n310_monostatic_run001/analysis/sensing
+  --output build/data/n310_monostatic_run001/analysis/sensing
 ```
 
 成功條件：Dataset `complete`、roles 含 `bs_monostatic_rx_ch0`、processed batches 大於 0、recorder
@@ -689,30 +689,30 @@ drops/failures 為 0。若只有 `bs_downlink_tx` 或 profile 是 `tx_only`，�
 兩台 PC 的 repository root 都執行：
 
 ```bash
-cp config/BS_N310_Bistatic.yaml build-release/BS.yaml
-cp config/UE_N310_Bistatic.yaml build-release/UE.yaml
-mkdir -p build-release/data/n310_bistatic_run001/runtime_logs
+cp config/BS_N310_Bistatic.yaml build/BS.yaml
+cp config/UE_N310_Bistatic.yaml build/UE.yaml
+mkdir -p build/data/n310_bistatic_run001 build/run/n310_bistatic_run001
 python3 -B scripts/preflight_recording.py \
-  build-release/BS.yaml build-release/UE.yaml \
+  build/BS.yaml build/UE.yaml \
   --mode pair \
-  --launch-dir build-release
+  --launch-dir build
 ```
 
 兩份 YAML 的 OFDM、51.2 MS/s、2.4 GHz、122.88 MHz MCR 必須一致；clock/time 都必須是
 `external/external`。用 `uhd_usrp_probe` 在兩台 PC 確認 reference/PPS 已鎖定後才可啟動。
 
-PC-A（BS）在 `build-release`：
+PC-A（BS）在 `build`：
 
 ```bash
 stdbuf -oL -eL ./BS \
-  > data/n310_bistatic_run001/runtime_logs/bs.log 2>&1
+  > run/n310_bistatic_run001/bs.log 2>&1
 ```
 
-PC-B（UE）接著在 `build-release`：
+PC-B（UE）接著在 `build`：
 
 ```bash
 stdbuf -oL -eL ./UE \
-  > data/n310_bistatic_run001/runtime_logs/ue.log 2>&1
+  > run/n310_bistatic_run001/ue.log 2>&1
 ```
 
 PC-B 監看 `ue.log`，等到 `receiver state NORMAL`。因雙站 baseline 的 Recorder 使用
@@ -722,7 +722,7 @@ PC-B 監看 `ue.log`，等到 `receiver state NORMAL`。因雙站 baseline 的 R
 python3 -B offline/tests/send_udp_payloads.py \
   --host 127.0.0.1 --port 50000 \
   --duration 30 --interval 0.001 --payload-bytes 256 \
-  > build-release/data/n310_bistatic_run001/runtime_logs/downlink_sender.log 2>&1
+  > build/run/n310_bistatic_run001/downlink_sender.log 2>&1
 ```
 
 本 baseline 已關閉 uplink，不需向 port 50002 送資料。傳送完成後先在 PC-B 正常停止 UE，等待
@@ -732,10 +732,9 @@ Dataset complete；再在 PC-A 正常停止 BS。檢查兩份 log 無 `[ERROR]`�
 結構；每個 Dataset 的 `configs/` 已自包含，搬移後仍可驗證。PC-A 最終應為：
 
 ```text
-build-release/data/n310_bistatic_run001/
+build/data/n310_bistatic_run001/
 ├── n310_bistatic_run001_bs/
 ├── n310_bistatic_run001_ue/
-├── runtime_logs/
 └── analysis/
 ```
 
@@ -743,11 +742,11 @@ PC-A 執行：
 
 ```bash
 python3 -B scripts/check_recording.py \
-  build-release/data/n310_bistatic_run001
+  build/data/n310_bistatic_run001
 python3 -B scripts/analyze_sensing_recording.py \
-  build-release/data/n310_bistatic_run001 \
+  build/data/n310_bistatic_run001 \
   --mode auto \
-  --output build-release/data/n310_bistatic_run001/analysis/sensing
+  --output build/data/n310_bistatic_run001/analysis/sensing
 ```
 
 雙站成功條件是 BS 有 `bs_monostatic_rx_ch0`、UE 有 `ue_bistatic`、兩端 processed batches 大於 0，
@@ -766,7 +765,7 @@ Recorder 啟動時讀取 runtime YAML，並在每個 Dataset 的 `configs/` 各�
 
 ```bash
 bash offline/tests/run_communication_stress_scenario.bash \
-  ./build-release ./build-release/data/long_comm_10000_run001 \
+  ./build ./build/data/long_comm_10000_run001 \
   long_comm_10000_run001 bs-first 3 40 0 10000 60 strict
 ```
 
@@ -782,7 +781,7 @@ python3 -B scripts/verify_communication_noise_sweep.py \
   --point 40 <40dB-report.json> \
   --point 10 <10dB-report.json> \
   --point 5 <5dB-report.json> \
-  --output build-release/data/noise_sweep_downlink
+  --output build/data/noise_sweep_downlink
 ```
 
 `trend_ok=true` 才表示通道品質下降時 coded BER/SER 上升，matched coverage 沒有不合理反向增加。
@@ -801,11 +800,10 @@ python3 -B scripts/verify_communication_noise_sweep.py \
 8. 模擬 ground truth 的 Pd、false detections、range/velocity RMSE 合理；
 9. 實體 Run 的硬體、clock、RF calibration 與場景標註已另外保存。
 
-請保留完整父資料夾：
+請保留完整資料父資料夾與對應的 `build/run/<run_id>/` 日誌：
 
 ```text
 sim_record_run001/
-├── runtime_logs/
 ├── sim_record_run001_bs/
 ├── sim_record_run001_ue/
 └── analysis/

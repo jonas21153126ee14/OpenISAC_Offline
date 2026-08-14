@@ -13,11 +13,11 @@ UE IQ → FFT/EQ/LLR/LDPC → ue_downlink_rx Dataset
 
 ## 測試
 
-Terminal：專案根目錄；只使用 `build-release`。
+Terminal：專案根目錄；只使用 `build`。
 
 ```bash
 bash offline/tests/run_phase1_sim_capture.bash \
-  ./build-release /tmp/openisac-phase1-run001 6
+  ./build /tmp/openisac-phase1-run001 6
 ```
 
 腳本使用 `BS_Sim_Record.yaml`、`UE_Sim_Record.yaml` 產生暫時 runtime YAML，再檢查兩端完整性與

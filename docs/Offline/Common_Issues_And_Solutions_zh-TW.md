@@ -8,11 +8,11 @@ Start Guide 將 stdout/stderr 寫入 log，所以 Terminal 1 保持空白是正�
 
 ```bash
 grep 'Shared memory ready' \
-  build-release/data/sim_record_run001/runtime_logs/channelsimulator.log
+  build/run/sim_record_run001/channelsimulator.log
 ```
 
 Terminal 2 的等待迴圈也會等到這行才啟動 BS。若 log 不存在，先確認 Terminal 1 位於
-`build-release`，且 `BS.yaml` 存在。
+`build`，且 `BS.yaml` 存在。
 
 ## 2. Dataset 一直是 `recording` 或沒有 `recorder_stats.json`
 
@@ -83,7 +83,7 @@ matched_packets > 0
 5. runtime log 沒有 sync reset、sequence mismatch、TX underflow 或 queue drop；
 6. 查看 `*_payload_only.png`：四個 QPSK 群若明顯旋轉或擴散，才是實際同步／等化問題。
 
-正常模擬設定下仍超過 10% 時，保留整個實驗父資料夾與 `runtime_logs`，不要刪除或混入其他 Run，
+正常模擬設定下仍超過 10% 時，保留整個實驗父資料夾與 `build/run/<run_id>/`，不要刪除或混入其他 Run，
 再進行問題分析。不可用 `--allow-anomalies` 把這類結果當作通過。
 
 ## 5. 為什麼 IQ／all-RE 星座圖不只有四點
@@ -156,8 +156,8 @@ failure、not-submitted 都是 0，單獨的 rejected 數值通常不是錯誤�
 
 ```bash
 python3 -B scripts/preflight_recording.py \
-  build-release/BS.yaml build-release/UE.yaml \
-  --launch-dir build-release
+  build/BS.yaml build/UE.yaml \
+  --launch-dir build
 ```
 
 它會估算 paired sensing、pre/post-MTI、runtime RD 與通訊 artifacts。若實際仍 drop：
@@ -184,9 +184,9 @@ python3 -B scripts/preflight_recording.py \
 
 ```bash
 python3 -B scripts/analyze_communication_recording.py \
-  build-release/data/sim_record_run001
+  build/data/sim_record_run001
 python3 -B scripts/analyze_sensing_recording.py \
-  build-release/data/sim_record_run001
+  build/data/sim_record_run001
 ```
 
 必須看到：
@@ -295,7 +295,7 @@ ffmpeg -version
 的靜止反射體。分析後比較檔名相同 frame 的 `*_mti_off_*.png` 與 `*_mti_on_*.png`，並查看：
 
 ```bash
-jq '.mti_summary' build-release/data/<run>/analysis/sensing/sensing_report.json
+jq '.mti_summary' build/data/<run>/analysis/sensing/sensing_report.json
 ```
 
 `median_static_suppression_db` 是同一批 pre/post-MTI RD 在零速度帶的功率差；正值表示 MTI ON 已
@@ -308,7 +308,7 @@ jq '.mti_summary' build-release/data/<run>/analysis/sensing/sensing_report.json
 ## 22. USRP preflight 顯示 snapshot 不存在
 
 Recorder 的 `yaml_snapshots: [BS.yaml, UE.yaml]` 是資料可重現性的一部分。即使 BS、UE 分別跑在兩台
-主機，每台的 `build-release` 都要同時放兩份 YAML，再從該資料夾啟動對應程式。不要刪掉另一端
+主機，每台的 `build` 都要同時放兩份 YAML，再從該資料夾啟動對應程式。不要刪掉另一端
 YAML，也不要把 snapshot 指到日後可能被覆寫的暫存檔。
 
 ## 23. 為什麼文件使用 `~/workarea`，不是 `/~/workarea`

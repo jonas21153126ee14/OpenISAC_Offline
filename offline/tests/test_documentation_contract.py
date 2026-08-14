@@ -43,6 +43,20 @@ RECORDER_PROFILES = (
 
 
 class DocumentationContractTests(unittest.TestCase):
+    def test_manual_power_control_guide_uses_flat_build_layout(self):
+        text = (
+            ROOT / "docs" / "Power_Control" /
+            "Manual_Power_Control_Simulation_zh-TW.md"
+        ).read_text(encoding="utf-8")
+        self.assertIn("./ChannelSimulator BS.yaml", text)
+        self.assertIn("./BS", text)
+        self.assertIn("./UE", text)
+        self.assertIn("build/run/<RUN_ID>", text)
+        self.assertIn("dynamic_constellation_counts_by_role", text)
+        self.assertIn("PowerControlCase2Report", text)
+        self.assertNotIn("build/bin", text)
+        self.assertNotIn("build-release", text)
+
     def test_config_directory_has_only_supported_entrypoints(self):
         actual = {path.name for path in (ROOT / "config").glob("*.yaml")}
         self.assertEqual(actual, RETAINED_CONFIGS)
@@ -56,7 +70,8 @@ class DocumentationContractTests(unittest.TestCase):
             self.assertEqual(text.count("source .venv/bin/activate"), 1)
             self.assertNotRegex(text, r"build-phase\d|build-debug")
             self.assertNotRegex(text, r"(?m)^\s*export\s+")
-            self.assertIn("build-release", text)
+            self.assertIn("cmake -S . -B build", text)
+            self.assertNotIn("OpenISAC_Offline/build-release", text)
             self.assertIn("python3 -B scripts/check_recording.py", text)
             self.assertRegex(text, r"(?mi)^## 6\. .*(?:select|選擇)")
             self.assertIn("packet_sequence", text)

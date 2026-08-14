@@ -19,6 +19,8 @@ if [[ -e "$OUTPUT_DIR" ]]; then
     exit 2
 fi
 mkdir "$OUTPUT_DIR"
+LOG_DIR="$BUILD_DIR/run/phase2"
+mkdir -p "$LOG_DIR"
 
 cp "$ROOT_DIR/config/BS_Sim_Record.yaml" "$BUILD_DIR/BS.yaml"
 cp "$ROOT_DIR/config/UE_Sim_Record.yaml" "$BUILD_DIR/UE.yaml"
@@ -37,13 +39,13 @@ sed -i \
     "$BUILD_DIR/UE.yaml"
 
 cd "$BUILD_DIR"
-./ChannelSimulator BS.yaml >phase2_sim.log 2>&1 &
+./ChannelSimulator BS.yaml >"$LOG_DIR/phase2_sim.log" 2>&1 &
 sim_pid=$!
 sleep 2
-./UE >phase2_ue.log 2>&1 &
+./UE >"$LOG_DIR/phase2_ue.log" 2>&1 &
 ue_pid=$!
 sleep 1
-./BS >phase2_bs.log 2>&1 &
+./BS >"$LOG_DIR/phase2_bs.log" 2>&1 &
 bs_pid=$!
 
 stop_processes() {
@@ -87,8 +89,8 @@ wait "$ue_pid" 2>/dev/null || true
 wait "$sim_pid" 2>/dev/null || true
 trap - EXIT INT TERM
 
-if grep -q '\[ERROR\]' phase2_bs.log phase2_ue.log phase2_sim.log; then
-    echo "Phase 2 simulation emitted an error; inspect phase2_*.log" >&2
+if grep -q '\[ERROR\]' "$LOG_DIR/phase2_bs.log" "$LOG_DIR/phase2_ue.log" "$LOG_DIR/phase2_sim.log"; then
+    echo "Phase 2 simulation emitted an error; inspect $LOG_DIR/phase2_*.log" >&2
     exit 1
 fi
 

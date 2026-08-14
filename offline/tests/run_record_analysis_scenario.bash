@@ -50,7 +50,8 @@ for executable in ChannelSimulator BS UE; do
     fi
 done
 
-mkdir -p "$OUTPUT_DIR/runtime" "$OUTPUT_DIR/runtime_logs" "$OUTPUT_DIR/data"
+LOG_DIR="$BUILD_DIR/run/$SCENARIO"
+mkdir -p "$OUTPUT_DIR/runtime" "$OUTPUT_DIR/data" "$LOG_DIR"
 cp "$ROOT_DIR/config/BS_Sim_Record.yaml" "$OUTPUT_DIR/runtime/BS.yaml"
 cp "$ROOT_DIR/config/UE_Sim_Record.yaml" "$OUTPUT_DIR/runtime/UE.yaml"
 
@@ -122,7 +123,7 @@ python3 -B "$ROOT_DIR/scripts/preflight_recording.py" \
     "$OUTPUT_DIR/runtime/UE.yaml" \
     --launch-dir "$OUTPUT_DIR/runtime" \
     --reserve-gib 0.20 \
-    >"$OUTPUT_DIR/runtime_logs/preflight.log" 2>&1
+    >"$LOG_DIR/preflight.log" 2>&1
 
 sim_pid=""
 bs_pid=""
@@ -165,10 +166,10 @@ trap cleanup EXIT INT TERM
 
 cd "$OUTPUT_DIR/runtime"
 OPENISAC_ASSET_DIR="$ROOT_DIR" stdbuf -oL -eL "$BUILD_DIR/ChannelSimulator" BS.yaml \
-    >"$OUTPUT_DIR/runtime_logs/channelsimulator.log" 2>&1 &
+    >"$LOG_DIR/channelsimulator.log" 2>&1 &
 sim_pid=$!
 for _ in $(seq 1 20); do
-    if grep -q 'Shared memory ready' "$OUTPUT_DIR/runtime_logs/channelsimulator.log"; then
+    if grep -q 'Shared memory ready' "$LOG_DIR/channelsimulator.log"; then
         break
     fi
     if ! kill -0 "$sim_pid" 2>/dev/null; then
@@ -177,16 +178,16 @@ for _ in $(seq 1 20); do
     fi
     sleep 1
 done
-grep -q 'Shared memory ready' "$OUTPUT_DIR/runtime_logs/channelsimulator.log"
+grep -q 'Shared memory ready' "$LOG_DIR/channelsimulator.log"
 
 start_bs() {
     OPENISAC_ASSET_DIR="$ROOT_DIR" stdbuf -oL -eL "$BUILD_DIR/BS" \
-        >"$OUTPUT_DIR/runtime_logs/bs.log" 2>&1 &
+        >"$LOG_DIR/bs.log" 2>&1 &
     bs_pid=$!
 }
 start_ue() {
     OPENISAC_ASSET_DIR="$ROOT_DIR" stdbuf -oL -eL "$BUILD_DIR/UE" \
-        >"$OUTPUT_DIR/runtime_logs/ue.log" 2>&1 &
+        >"$LOG_DIR/ue.log" 2>&1 &
     ue_pid=$!
 }
 
@@ -204,7 +205,7 @@ fi
 # capture epoch. Wait for an explicit receiver state transition instead of
 # guessing a fixed number of seconds; this also covers long process-start gaps.
 for _ in $(seq 1 90); do
-    if grep -q 'receiver state NORMAL' "$OUTPUT_DIR/runtime_logs/ue.log"; then
+    if grep -q 'receiver state NORMAL' "$LOG_DIR/ue.log"; then
         break
     fi
     if ! kill -0 "$ue_pid" 2>/dev/null || ! kill -0 "$bs_pid" 2>/dev/null; then
@@ -213,19 +214,19 @@ for _ in $(seq 1 90); do
     fi
     sleep 1
 done
-if ! grep -q 'receiver state NORMAL' "$OUTPUT_DIR/runtime_logs/ue.log"; then
+if ! grep -q 'receiver state NORMAL' "$LOG_DIR/ue.log"; then
     echo "UE did not reach receiver state NORMAL within 90 seconds" >&2
     exit 1
 fi
 python3 -B "$ROOT_DIR/offline/tests/send_udp_payloads.py" \
     --host 127.0.0.1 --port 50000 --duration "$RUN_SECONDS" \
     --interval 0.001 --payload-bytes 256 \
-    >"$OUTPUT_DIR/runtime_logs/downlink_sender.log" 2>&1 &
+    >"$LOG_DIR/downlink_sender.log" 2>&1 &
 dl_pid=$!
 python3 -B "$ROOT_DIR/offline/tests/send_udp_payloads.py" \
     --host 127.0.0.1 --port 50002 --duration "$RUN_SECONDS" \
     --interval 0.001 --payload-bytes 256 \
-    >"$OUTPUT_DIR/runtime_logs/uplink_sender.log" 2>&1 &
+    >"$LOG_DIR/uplink_sender.log" 2>&1 &
 ul_pid=$!
 wait "$dl_pid"
 dl_pid=""
@@ -253,9 +254,9 @@ for dataset in "$DATA_DIR/$BS_DATASET" "$DATA_DIR/$UE_DATASET"; do
 done
 
 if grep -E '\[ERROR\]|seq mismatch|paired (TX|RX) queue full|writer failure' \
-    "$OUTPUT_DIR/runtime_logs/channelsimulator.log" \
-    "$OUTPUT_DIR/runtime_logs/bs.log" \
-    "$OUTPUT_DIR/runtime_logs/ue.log"; then
+    "$LOG_DIR/channelsimulator.log" \
+    "$LOG_DIR/bs.log" \
+    "$LOG_DIR/ue.log"; then
     echo "runtime log contains a known error" >&2
     exit 1
 fi

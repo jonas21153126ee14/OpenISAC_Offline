@@ -15,7 +15,7 @@ Phase2 MF/RF 最佳化器，產生逐 subcarrier 星座圖與功率候選配置�
 - UE 通訊端：維持既有 Phase1/static 或 legacy QPSK；UE 明確拒絕 `optimizer_enabled: true`。
 - Offline recorder：在 BS TX frame 寫入 `power_control_candidate`，並在 `events.jsonl` 記錄產生或失敗事件。
 
-設定範例：`config/Power_Control_Phase3_BS_Optimizer.yaml`。正式 BS 設定預設皆維持關閉。
+設定範例：`docs/Power_Control/config/Power_Control_Phase3_BS_Optimizer.yaml`。正式 BS 設定預設皆維持關閉。
 
 ## 測試
 
@@ -34,7 +34,7 @@ TDD runtime 模擬：
 
 ```bash
 bash offline/tests/run_power_control_phase3_sim_capture.bash \
-  ./build-release /tmp/openisac-power-control-phase3 8
+  ./build /tmp/openisac-power-control-phase3 8
 ```
 
 此測試同時確認 BS 產生候選 metadata/event，而實際 TX 仍為 QPSK、UE 不接收候選 plan。

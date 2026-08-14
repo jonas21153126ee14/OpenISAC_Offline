@@ -29,6 +29,8 @@ fi
 mkdir "$OUTPUT_DIR"
 RUNTIME_DIR="$OUTPUT_DIR/runtime"
 mkdir "$RUNTIME_DIR"
+LOG_DIR="$BUILD_DIR/run/vmware_monostatic"
+mkdir -p "$LOG_DIR"
 
 # Build a runtime-only BS configuration for one simulated station and one
 # monostatic receive channel. No UE process or UE shared-memory rings are used.
@@ -40,10 +42,10 @@ python3 -B "$ROOT_DIR/offline/tests/prepare_vmware_monostatic_config.py" \
     --max-frames "$MAX_FRAMES"
 
 cd "$RUNTIME_DIR"
-"$BUILD_DIR/ChannelSimulator" BS.yaml >vmware_monostatic_sim.log 2>&1 &
+"$BUILD_DIR/ChannelSimulator" BS.yaml >"$LOG_DIR/vmware_monostatic_sim.log" 2>&1 &
 sim_pid=$!
 sleep 2
-"$BUILD_DIR/BS" >vmware_monostatic_bs.log 2>&1 &
+"$BUILD_DIR/BS" >"$LOG_DIR/vmware_monostatic_bs.log" 2>&1 &
 bs_pid=$!
 
 stop_processes() {
@@ -79,8 +81,8 @@ wait "$bs_pid" 2>/dev/null || true
 wait "$sim_pid" 2>/dev/null || true
 trap - EXIT INT TERM
 
-if grep -q '\[ERROR\]' vmware_monostatic_bs.log vmware_monostatic_sim.log; then
-    echo "VMware monostatic simulation emitted an error; inspect vmware_monostatic_*.log" >&2
+if grep -q '\[ERROR\]' "$LOG_DIR/vmware_monostatic_bs.log" "$LOG_DIR/vmware_monostatic_sim.log"; then
+    echo "VMware monostatic simulation emitted an error; inspect $LOG_DIR/vmware_monostatic_*.log" >&2
     exit 1
 fi
 

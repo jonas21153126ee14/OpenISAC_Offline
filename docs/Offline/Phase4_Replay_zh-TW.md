@@ -10,12 +10,12 @@ Phase 4 讓 Dataset 在不啟動 ChannelSimulator 或 USRP 的情況下重跑接
 
 ## 測試
 
-Terminal：專案根目錄；只使用 `build-release`。
+Terminal：專案根目錄；只使用 `build`。
 
 ```bash
 bash offline/tests/run_phase4_sim_replay.bash \
-  ./build-release /tmp/openisac-phase4-run001 8
-ctest --test-dir build-release --output-on-failure
+  ./build /tmp/openisac-phase4-run001 8
+ctest --test-dir build --output-on-failure
 ```
 
 成功條件：Dataset complete、Replay frames 大於 0、IQ mode 的 `recorded_grid_allclose: true`，且

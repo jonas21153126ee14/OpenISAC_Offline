@@ -100,11 +100,12 @@ delay、phase coherence 與法規安全測試。
 ## 8. 輸出與責任分界
 
 ```text
-Experiment parent
-├── runtime_logs/                 啟動、同步、underflow、queue 診斷
-├── <run>_bs/                     BS Dataset
-├── <run>_ue/                     UE Dataset
-└── analysis/
+build/
+├── run/<run>/                    啟動、同步、underflow、queue 診斷
+└── data/<run>/                   Experiment parent
+    ├── <run>_bs/                 BS Dataset
+    ├── <run>_ue/                 UE Dataset
+    └── analysis/
     ├── recording_check.json      完整性與零丟失
     ├── communication/            matched、BER/SER/EVM、星座圖
     └── sensing/                  RD、CFAR、truth metrics、慢放影片

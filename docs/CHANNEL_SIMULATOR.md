@@ -37,25 +37,26 @@ USRP. `radio_backend: uhd` (the default) keeps the hardware behaviour.
 ## Build
 
 ```bash
-cmake -S . -B build-release -DCMAKE_BUILD_TYPE=Release
-cmake --build build-release --parallel --target ChannelSimulator BS UE
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --parallel --target ChannelSimulator BS UE
 ```
 
 ## Run (three terminals, same machine)
 
-```
-cd build-release
-cp ../config/BS_Sim_Record.yaml BS.yaml
-cp ../config/UE_Sim_Record.yaml UE.yaml
+```bash
+cp config/BS_Sim_Record.yaml build/BS.yaml
+cp config/UE_Sim_Record.yaml build/UE.yaml
+mkdir -p build/run
+cd build
 
 # 1) start the "air" FIRST (it creates the shared memory and is the sample clock)
-./ChannelSimulator                 # reads BS.yaml (+ its simulation: block)
+./ChannelSimulator BS.yaml 2>&1 | tee run/channelsimulator.log
 
 # 2) start the transmitter / monostatic sensing
-./BS
+./BS 2>&1 | tee run/bs.log
 
 # 3) start the receiver / comm demod
-./UE
+./UE 2>&1 | tee run/ue.log
 ```
 
 Start `ChannelSimulator` first. By default the hub paces output to wall-clock sample

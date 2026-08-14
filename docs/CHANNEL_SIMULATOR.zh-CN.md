@@ -19,25 +19,26 @@
 ## 编译
 
 ```bash
-cmake -S . -B build-release -DCMAKE_BUILD_TYPE=Release
-cmake --build build-release --parallel --target ChannelSimulator BS UE
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --parallel --target ChannelSimulator BS UE
 ```
 
 ## 运行（同一台机器，三个终端）
 
 ```
-cd build-release
-cp ../config/BS_Sim_Record.yaml BS.yaml
-cp ../config/UE_Sim_Record.yaml UE.yaml
+cp config/BS_Sim_Record.yaml build/BS.yaml
+cp config/UE_Sim_Record.yaml build/UE.yaml
+mkdir -p build/run
+cd build
 
 # 1) 先启动"空口"（它创建共享内存，并充当采样时钟）
-./ChannelSimulator                 # 读取 BS.yaml（及其中的 simulation: 块）
+./ChannelSimulator BS.yaml 2>&1 | tee run/channelsimulator.log
 
 # 2) 启动发射机 / 单站感知
-./BS
+./BS 2>&1 | tee run/bs.log
 
 # 3) 启动接收机 / 通信解调
-./UE
+./UE 2>&1 | tee run/ue.log
 ```
 
 务必**先启动** `ChannelSimulator`。默认情况下 hub 按 wall-clock 采样时间做 pacing，同时仍通过共享内存背压（backpressure）流控：如果启用了通信 RX 或感知 RX，却没有启动对应的消费者进程读取共享内存，相关环形缓冲区填满后，整个仿真都会等待。因此，请启动所有已启用的接收端；如果只需要其中一侧，请在 `simulation:` 中关闭不用的输出：

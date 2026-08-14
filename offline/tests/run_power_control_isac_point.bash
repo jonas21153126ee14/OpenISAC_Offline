@@ -28,7 +28,8 @@ run_mode() {
     local recording="$OUTPUT_DIR/$mode"
     local analysis="$RESULT_DIR/$mode"
     local token="${CHANNEL_PROFILE}_snr${SNR_DB}_${mode}"
-    mkdir -p "$recording" "$analysis"
+    local log_dir="$BUILD_DIR/run/$token"
+    mkdir -p "$recording" "$analysis" "$log_dir"
 
     python3 -B "$ROOT_DIR/scripts/configure_power_control_isac_sim.py" \
         --bs-template "$ROOT_DIR/config/BS_Sim_Record.yaml" \
@@ -45,22 +46,22 @@ run_mode() {
     fi
 
     cd "$BUILD_DIR"
-    ./ChannelSimulator BS.yaml >"${token}_sim.log" 2>&1 &
+    ./ChannelSimulator BS.yaml >"$log_dir/${token}_sim.log" 2>&1 &
     local sim_pid=$!
     sleep 2
-    ./UE >"${token}_ue.log" 2>&1 &
+    ./UE >"$log_dir/${token}_ue.log" 2>&1 &
     local ue_pid=$!
     sleep 0.5
-    ./BS >"${token}_bs.log" 2>&1 &
+    ./BS >"$log_dir/${token}_bs.log" 2>&1 &
     local bs_pid=$!
     sleep 0.5
     python3 -B "$SCRIPT_DIR/send_udp_payloads.py" \
         --port 50000 --duration "$((RUN_SECONDS + 2))" --interval 0.02 \
-        >"${token}_downlink_udp.log" 2>&1 &
+        >"$log_dir/${token}_downlink_udp.log" 2>&1 &
     local dl_udp_pid=$!
     python3 -B "$SCRIPT_DIR/send_udp_payloads.py" \
         --port 50002 --duration "$((RUN_SECONDS + 2))" --interval 0.02 \
-        >"${token}_uplink_udp.log" 2>&1 &
+        >"$log_dir/${token}_uplink_udp.log" 2>&1 &
     local ul_udp_pid=$!
 
     stop_processes() {
@@ -97,8 +98,7 @@ run_mode() {
     wait "$sim_pid" 2>/dev/null || true
     trap - EXIT INT TERM
 
-    cp "${token}_sim.log" "${token}_bs.log" "${token}_ue.log" "$analysis/"
-    if grep -q '\[ERROR\]' "${token}_sim.log" "${token}_bs.log" "${token}_ue.log"; then
+    if grep -q '\[ERROR\]' "$log_dir/${token}_sim.log" "$log_dir/${token}_bs.log" "$log_dir/${token}_ue.log"; then
         echo "$token emitted an OpenISAC error" >&2
         exit 1
     fi

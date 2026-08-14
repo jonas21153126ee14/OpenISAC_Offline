@@ -3,6 +3,7 @@
 本目錄記錄第一篇論文之「逐子載波星座選擇與功率配置」整合。所有階段統一命名為
 `Power_Control_PhaseN`。
 
+- [Power Control 手動模擬測試](Manual_Power_Control_Simulation_zh-TW.md)：手動啟動 ChannelSimulator／UE／BS、功能開關、通道與多星座驗證。
 - `Power_Control_Phase0`：建立星座目錄、配置資料契約、離線資料格式與測試基線。
 - `Power_Control_Phase1`：已完成靜態 YAML plan、BS 逐子載波 mapper、UE plan-aware
   max-log demapper、256QAM/混合七星座 AWGN 模擬與 legacy QPSK regression。

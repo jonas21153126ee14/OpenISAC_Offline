@@ -15,7 +15,7 @@
 最終原始資料與分析結果保存在：
 
 ```text
-~/workarea/OpenISAC_Offline/build-release/data/snr_range_mti_sweep_20260810
+~/workarea/OpenISAC_Offline/build/data/snr_range_mti_sweep_20260810
 ```
 
 目錄內的 `snr_range_mti_summary.md`、`.csv` 與 `.json` 是由
@@ -70,7 +70,7 @@ MTI ON 移動目標與 MTI OFF 全部目標的 detection probability。
 
 ## 5. 封存的非合格／舊基準資料
 
-下列資料沒有刪除，均保留在 `build-release/data/archive/`：
+下列資料沒有刪除，均保留在 `build/data/archive/`：
 
 - `snr_range_sweep_20260809`：先前短 frame 基準；
 - `snr_range_mti_sweep_20260810_failed_payload4s`：送流只有 4 秒，DL matched 191；

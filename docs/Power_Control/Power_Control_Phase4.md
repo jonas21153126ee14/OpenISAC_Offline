@@ -9,15 +9,15 @@ Phase4 將 Phase3 產生的 candidate plan 真正套用到 BS 下行與 UE 解�
 - UE：接收及驗證 plan、優先送出 ACK，依 plan tag 選擇 max-log demapper，並記錄實際套用 plan。
 - Offline：BS／UE events 與 frame metadata 可驗證 staged、announced、acknowledged、activated 及共同 plan ID。
 
-BS 可使用 `config/Power_Control_Phase4_BS_Dynamic.yaml`；UE 設定 `dynamic_enabled: true`、相同 announcement 參數並保留 `optimizer_enabled: false`。雙方都必須啟用 uplink。
+BS 可參考 `docs/Power_Control/config/Power_Control_Phase4_BS_Dynamic.yaml`；UE 設定 `dynamic_enabled: true`、相同 announcement 參數並保留 `optimizer_enabled: false`。雙方都必須啟用 uplink。
 
 ## 測試
 
 ```bash
-cmake --build build-release -j
-ctest --test-dir build-release --output-on-failure
+cmake --build build -j
+ctest --test-dir build --output-on-failure
 bash offline/tests/run_power_control_phase4_sim_capture.bash \
-  build-release /tmp/openisac-power-control-phase4 10
+  build /tmp/openisac-power-control-phase4 10
 ```
 
 Live 測試強制 optimizer 選擇全 256QAM，並要求 BS／UE 都記錄到同一個已啟用 plan、UE 成功解出動態 payload。

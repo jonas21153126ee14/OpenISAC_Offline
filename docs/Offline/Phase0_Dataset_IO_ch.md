@@ -27,7 +27,7 @@ Terminal：專案根目錄。
 python3 -B -m unittest \
   offline.tests.test_dataset_contract \
   offline.tests.test_dataset_loader
-ctest --test-dir build-release --output-on-failure
+ctest --test-dir build --output-on-failure
 ```
 
 成功條件：Python 測試與 release CTest 都是 exit code 0，且沒有未提交的 `.partial.*` frame。

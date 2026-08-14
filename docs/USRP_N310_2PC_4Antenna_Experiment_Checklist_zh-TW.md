@@ -147,12 +147,12 @@ cd ~/workarea/OpenISAC_Offline_Power_Control
 git status --short
 git rev-parse HEAD
 uhd_config_info --version
-cmake -S . -B build-release \
+cmake -S . -B build \
   -DCMAKE_BUILD_TYPE=Release \
   -DOPENISAC_BUILD_OFFLINE_TESTS=ON \
   -DAFF3CT_ROOT=/opt/aff3ct
-cmake --build build-release --parallel
-ctest --test-dir build-release --output-on-failure
+cmake --build build --parallel
+ctest --test-dir build --output-on-failure
 ```
 
 兩台 PC 的 commit、UHD major/minor、設定檔與 test 結果必須保存。不要在一台使用舊 binary、
@@ -194,14 +194,16 @@ requested rate 必須等於 UHD actual rate，不只是 BS/UE actual rate 彼此
 BS PC：
 
 ```bash
-cp config/BS_N310_Bistatic.yaml build-release/BS.yaml
-cp config/UE_N310_Bistatic.yaml build-release/UE.yaml
+RUN_ID=<RUN_ID>
+mkdir -p "build/data/${RUN_ID}" "build/run/${RUN_ID}"
+cp config/BS_N310_Bistatic.yaml build/BS.yaml
+cp config/UE_N310_Bistatic.yaml build/UE.yaml
 ```
 
 UE PC 也複製相同兩份檔案。兩端都需保存 BS/UE YAML，Recorder 才能建立完整 config snapshot。
 每個 Run 至少修改：
 
-- BS `offline_recorder.output_dir: ./data/<RUN_ID>_bs`，UE 使用 `./data/<RUN_ID>_ue`，並分別設定唯一 `dataset_id`；
+- 兩端 `offline_recorder.output_dir: ./data`，並分別設定唯一 `dataset_id`；
 - `downlink.tx_gain`（BS 起始 -30 dB）；
 - BS `downlink.tx_channel: 0`、`uplink.rx_channel: 0`、sensing `usrp_channel: 0`、`rx_antenna: RX2`；
 - UE `downlink.rx_channel: 0`、`uplink.tx_gain: -30`、`uplink.tx_channel: 0`；
@@ -217,8 +219,8 @@ UE PC 也複製相同兩份檔案。兩端都需保存 BS/UE YAML，Recorder 才
 
 ```bash
 python3 -B scripts/preflight_recording.py \
-  build-release/BS.yaml build-release/UE.yaml \
-  --mode pair --launch-dir build-release
+  build/BS.yaml build/UE.yaml \
+  --mode pair --launch-dir build
 ```
 
 ## 6. 無 Power Control 實驗
@@ -300,19 +302,17 @@ uplink:
 BS PC：
 
 ```bash
-cd ~/workarea/OpenISAC_Offline_Power_Control/build-release
 RUN_ID=20260813_n310_2pc_4ant_nopc_tdd_static_r01
-mkdir -p "data/${RUN_ID}/runtime_logs"
-stdbuf -oL -eL ./BS > "data/${RUN_ID}/runtime_logs/bs.log" 2>&1
+cd ~/workarea/OpenISAC_Offline_Power_Control/build
+stdbuf -oL -eL ./BS > "run/${RUN_ID}/bs.log" 2>&1
 ```
 
 UE PC（BS 已開始發射後）：
 
 ```bash
-cd ~/workarea/OpenISAC_Offline_Power_Control/build-release
 RUN_ID=20260813_n310_2pc_4ant_nopc_tdd_static_r01
-mkdir -p "data/${RUN_ID}/runtime_logs"
-stdbuf -oL -eL ./UE > "data/${RUN_ID}/runtime_logs/ue.log" 2>&1
+cd ~/workarea/OpenISAC_Offline_Power_Control/build
+stdbuf -oL -eL ./UE > "run/${RUN_ID}/ue.log" 2>&1
 ```
 
 確認 UE 進入 `receiver state NORMAL`，且 BS monostatic 與 UL RX 同時運作時沒有持續
@@ -392,7 +392,6 @@ Power Control 對照實驗必須重用相同天線、target 幾何、gain、payl
 <RUN_ID>/
 ├── <RUN_ID>_bs/
 ├── <RUN_ID>_ue/
-├── runtime_logs/
 └── analysis/
 ```
 
@@ -400,12 +399,12 @@ Power Control 對照實驗必須重用相同天線、target 幾何、gain、payl
 
 ```bash
 RUN_ID=20260813_n310_2pc_4ant_nopc_tdd_static_r01
-python3 -B scripts/check_recording.py "build-release/data/${RUN_ID}"
+python3 -B scripts/check_recording.py "build/data/${RUN_ID}"
 python3 -B scripts/analyze_communication_recording.py \
-  "build-release/data/${RUN_ID}" --no-open-plots
+  "build/data/${RUN_ID}" --no-open-plots
 python3 -B scripts/analyze_sensing_recording.py \
-  "build-release/data/${RUN_ID}" --mode auto \
-  --output "build-release/data/${RUN_ID}/analysis/sensing"
+  "build/data/${RUN_ID}" --mode auto \
+  --output "build/data/${RUN_ID}/analysis/sensing"
 ```
 
 四方向基線的最低通過條件：
@@ -559,15 +558,15 @@ BER 劣化或 RX 飽和，回退上一個已通過設定，不再提高 TX gain�
 
 ```bash
 RUN_ID=20260813_n310_2pc_4ant_pc_mf_rmin4_r01
-python3 -B scripts/check_recording.py "build-release/data/${RUN_ID}"
+python3 -B scripts/check_recording.py "build/data/${RUN_ID}"
 python3 -B scripts/analyze_communication_recording.py \
-  "build-release/data/${RUN_ID}" --no-open-plots
+  "build/data/${RUN_ID}" --no-open-plots
 python3 -B scripts/analyze_sensing_recording.py \
-  "build-release/data/${RUN_ID}" --mode auto \
-  --output "build-release/data/${RUN_ID}/analysis/sensing"
+  "build/data/${RUN_ID}" --mode auto \
+  --output "build/data/${RUN_ID}/analysis/sensing"
 python3 -B scripts/analyze_power_control_safety.py \
-  "build-release/data/${RUN_ID}" \
-  --output "build-release/data/${RUN_ID}/analysis/power_control"
+  "build/data/${RUN_ID}" \
+  --output "build/data/${RUN_ID}/analysis/power_control"
 ```
 
 額外通過條件：

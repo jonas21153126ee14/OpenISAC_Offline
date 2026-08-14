@@ -1,6 +1,9 @@
 cmake_minimum_required(VERSION 3.18)
 project(OpenISAC CXX)
 
+# Keep the original flat build layout while reserving one directory for logs.
+file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/run")
+
 if(POLICY CMP0167)
     cmake_policy(SET CMP0167 OLD)
 endif()

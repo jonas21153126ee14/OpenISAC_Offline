@@ -24,6 +24,8 @@ if [[ -e "$OUTPUT_DIR" ]]; then
     exit 2
 fi
 mkdir "$OUTPUT_DIR"
+LOG_DIR="$BUILD_DIR/run/phase3_${MODE}"
+mkdir -p "$LOG_DIR"
 
 cp "$ROOT_DIR/config/BS_Sim_Record.yaml" "$BUILD_DIR/BS.yaml"
 cp "$ROOT_DIR/config/UE_Sim_Record.yaml" "$BUILD_DIR/UE.yaml"
@@ -92,18 +94,18 @@ if [[ "${POWER_CONTROL_PHASE4_DYNAMIC:-false}" == "true" ]]; then
 fi
 
 cd "$BUILD_DIR"
-./ChannelSimulator BS.yaml >"phase3_${MODE}_sim.log" 2>&1 &
+./ChannelSimulator BS.yaml >"$LOG_DIR/phase3_${MODE}_sim.log" 2>&1 &
 sim_pid=$!
 sleep 2
-./BS >"phase3_${MODE}_bs.log" 2>&1 &
+./BS >"$LOG_DIR/phase3_${MODE}_bs.log" 2>&1 &
 bs_pid=$!
 sleep 1
-./UE >"phase3_${MODE}_ue.log" 2>&1 &
+./UE >"$LOG_DIR/phase3_${MODE}_ue.log" 2>&1 &
 ue_pid=$!
 python3 -B "$ROOT_DIR/offline/tests/send_udp_payloads.py" \
     --port 50002 \
     --duration "$((RUN_SECONDS + 2))" \
-    >"phase3_${MODE}_udp.log" 2>&1 &
+    >"$LOG_DIR/phase3_${MODE}_udp.log" 2>&1 &
 udp_pid=$!
 dl_udp_pid=""
 if [[ "${POWER_CONTROL_PHASE4_DYNAMIC:-false}" == "true" ]]; then
@@ -111,7 +113,7 @@ if [[ "${POWER_CONTROL_PHASE4_DYNAMIC:-false}" == "true" ]]; then
         --port 50000 \
         --duration "$((RUN_SECONDS + 2))" \
         --interval 0.02 \
-        >"phase4_${MODE}_downlink_udp.log" 2>&1 &
+        >"$LOG_DIR/phase4_${MODE}_downlink_udp.log" 2>&1 &
     dl_udp_pid=$!
 fi
 
@@ -162,10 +164,10 @@ wait "$sim_pid" 2>/dev/null || true
 trap - EXIT INT TERM
 
 if grep -q '\[ERROR\]' \
-    "phase3_${MODE}_bs.log" \
-    "phase3_${MODE}_ue.log" \
-    "phase3_${MODE}_sim.log"; then
-    echo "Phase 3 $MODE simulation emitted an error; inspect phase3_${MODE}_*.log" >&2
+    "$LOG_DIR/phase3_${MODE}_bs.log" \
+    "$LOG_DIR/phase3_${MODE}_ue.log" \
+    "$LOG_DIR/phase3_${MODE}_sim.log"; then
+    echo "Phase 3 $MODE simulation emitted an error; inspect $LOG_DIR/phase3_${MODE}_*.log" >&2
     exit 1
 fi
 
