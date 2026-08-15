@@ -14,8 +14,12 @@ BS 可參考 `docs/Power_Control/config/Power_Control_Phase4_BS_Dynamic.yaml`；
 ## 測試
 
 ```bash
-cmake --build build -j
-ctest --test-dir build --output-on-failure
+cmake -S . -B /tmp/openisac-power-control-tests \
+  -DOPENISAC_OFFLINE_CORE_ONLY=ON \
+  -DOPENISAC_BUILD_OFFLINE_TESTS=ON \
+  -DOPENISAC_BUILD_POWER_CONTROL_PHASE_TESTS=ON
+cmake --build /tmp/openisac-power-control-tests -j
+ctest --test-dir /tmp/openisac-power-control-tests --output-on-failure
 bash offline/tests/run_power_control_phase4_sim_capture.bash \
   build /tmp/openisac-power-control-phase4 10
 ```

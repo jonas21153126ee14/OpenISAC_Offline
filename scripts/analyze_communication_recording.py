@@ -46,6 +46,48 @@ LINKS = (
     ("uplink", schema.ROLE_UE_UPLINK_TX, schema.ROLE_BS_UPLINK_RX),
 )
 
+CONSTELLATION_COLORS = {
+    "QPSK": "#1f77b4",
+    "16QAM": "#ff7f0e",
+    "64QAM": "#2ca02c",
+    "256QAM": "#d62728",
+    "8APSK": "#9467bd",
+    "16APSK": "#8c564b",
+    "32APSK": "#e377c2",
+}
+NON_PAYLOAD_LABEL = "Control / pilot / other RE"
+UNKNOWN_CONSTELLATION_LABEL = "Unknown constellation"
+COMMUNICATION_PLOT_ROLES = (
+    (
+        schema.ROLE_BS_DOWNLINK_TX,
+        "downlink",
+        schema.ROLE_BS_DOWNLINK_TX,
+        "tx_symbol_grid",
+        "transmitter grid",
+    ),
+    (
+        schema.ROLE_UE_DOWNLINK_RX,
+        "downlink",
+        schema.ROLE_BS_DOWNLINK_TX,
+        "rx_equalized_grid",
+        "post-equalizer",
+    ),
+    (
+        schema.ROLE_UE_UPLINK_TX,
+        "uplink",
+        schema.ROLE_UE_UPLINK_TX,
+        "tx_symbol_grid",
+        "transmitter grid",
+    ),
+    (
+        schema.ROLE_BS_UPLINK_RX,
+        "uplink",
+        schema.ROLE_UE_UPLINK_TX,
+        "rx_equalized_grid",
+        "post-equalizer",
+    ),
+)
+
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
@@ -862,6 +904,153 @@ def _constellation_metric_text(link: dict[str, Any]) -> str:
     )
 
 
+def _constellation_names_for_subcarriers(
+    frame: Any,
+    subcarrier_count: int,
+    fallback: np.ndarray | None = None,
+) -> np.ndarray:
+    metadata = frame.metadata if isinstance(frame.metadata, dict) else {}
+    plan = metadata.get("power_control")
+    if isinstance(plan, dict):
+        names = plan.get("constellation_names")
+        if (
+            isinstance(names, list)
+            and len(names) == subcarrier_count
+            and all(isinstance(name, str) for name in names)
+        ):
+            return np.asarray(names, dtype=object)
+        ids = plan.get("constellation_ids")
+        if isinstance(ids, list) and len(ids) == subcarrier_count:
+            mapped = [schema.CONSTELLATION_NAMES.get(item) for item in ids]
+            if all(isinstance(name, str) for name in mapped):
+                return np.asarray(mapped, dtype=object)
+
+    if fallback is not None and fallback.shape == (subcarrier_count,):
+        return fallback
+
+    waveform = metadata.get("waveform")
+    modulation = waveform.get("modulation") if isinstance(waveform, dict) else None
+    if isinstance(modulation, str) and modulation != "per_subcarrier":
+        return np.full(subcarrier_count, modulation, dtype=object)
+    return np.full(subcarrier_count, UNKNOWN_CONSTELLATION_LABEL, dtype=object)
+
+
+def _tx_plot_context(frames: list[Any]) -> list[tuple[np.ndarray | None, np.ndarray | None]]:
+    context: list[tuple[np.ndarray | None, np.ndarray | None]] = []
+    for frame in frames:
+        value = frame.load_npy("tx_resource_type", mmap_mode=None, required=False)
+        resource_map = None if value is None else np.asarray(value)
+        subcarrier_count = (
+            int(resource_map.shape[0])
+            if resource_map is not None and resource_map.ndim == 2
+            else int(frame.metadata.get("ofdm", {}).get("fft_size", 0) or 0)
+        )
+        names = (
+            None
+            if subcarrier_count <= 0
+            else _constellation_names_for_subcarriers(frame, subcarrier_count)
+        )
+        context.append((resource_map, names))
+    return context
+
+
+def _matching_tx_context(
+    context: list[tuple[np.ndarray | None, np.ndarray | None]],
+    frame_index: int,
+    grid_shape: tuple[int, ...],
+) -> tuple[np.ndarray | None, np.ndarray | None]:
+    candidates = context[frame_index : frame_index + 1] + context
+    for resource_map, names in candidates:
+        if resource_map is not None and resource_map.shape == grid_shape:
+            return resource_map, names
+    return None, None
+
+
+def _collect_constellation_plot_data(
+    frames: list[Any],
+    artifact_name: str,
+    tx_context: list[tuple[np.ndarray | None, np.ndarray | None]],
+    maximum_points: int,
+    *,
+    payload_only: bool,
+    transmitter_role: bool,
+) -> tuple[np.ndarray, np.ndarray]:
+    point_chunks: list[np.ndarray] = []
+    label_chunks: list[np.ndarray] = []
+    remaining = maximum_points
+    for frame_index, frame in enumerate(frames):
+        value = frame.load_npy(artifact_name, mmap_mode=None, required=False)
+        if value is None:
+            continue
+        grid = np.asarray(value)
+        if grid.ndim != 2:
+            continue
+
+        if transmitter_role:
+            resource_value = frame.load_npy(
+                "tx_resource_type", mmap_mode=None, required=False
+            )
+            resource_map = None if resource_value is None else np.asarray(resource_value)
+            fallback_names = None
+        else:
+            resource_map, fallback_names = _matching_tx_context(
+                tx_context, frame_index, grid.shape
+            )
+        if resource_map is not None and resource_map.shape != grid.shape:
+            resource_map = None
+
+        finite = np.isfinite(grid.real) & np.isfinite(grid.imag)
+        if payload_only:
+            if resource_map is None:
+                continue
+            finite &= resource_map == schema.RESOURCE_TYPE_PAYLOAD
+            finite &= np.abs(grid) > 1.0e-8
+
+        names = _constellation_names_for_subcarriers(
+            frame, grid.shape[0], fallback=fallback_names
+        )
+        label_grid = np.broadcast_to(names[:, np.newaxis], grid.shape)
+        flat_points = grid[finite]
+        flat_labels = np.asarray(label_grid[finite], dtype=object)
+        if not payload_only and resource_map is not None:
+            payload_flags = resource_map[finite] == schema.RESOURCE_TYPE_PAYLOAD
+            flat_labels = np.where(
+                payload_flags, flat_labels, NON_PAYLOAD_LABEL
+            ).astype(object, copy=False)
+
+        if flat_points.size > remaining:
+            stride = max(1, math.ceil(flat_points.size / max(1, remaining)))
+            selected = slice(None, None, stride)
+            flat_points = flat_points[selected][:remaining]
+            flat_labels = flat_labels[selected][:remaining]
+        if flat_points.size:
+            point_chunks.append(flat_points)
+            label_chunks.append(flat_labels)
+            remaining -= int(flat_points.size)
+        if remaining <= 0:
+            break
+
+    if not point_chunks:
+        return (
+            np.asarray([], dtype=np.complex64),
+            np.asarray([], dtype=object),
+        )
+    return np.concatenate(point_chunks), np.concatenate(label_chunks)
+
+
+def _ordered_constellation_labels(labels: np.ndarray) -> list[str]:
+    present = {str(label) for label in labels.tolist()}
+    ordered = [name for name in CONSTELLATION_COLORS if name in present]
+    ordered.extend(
+        sorted(
+            present.difference(CONSTELLATION_COLORS).difference({NON_PAYLOAD_LABEL})
+        )
+    )
+    if NON_PAYLOAD_LABEL in present:
+        ordered.append(NON_PAYLOAD_LABEL)
+    return ordered
+
+
 def _plot_constellations(
     output: Path,
     frames_by_role: dict[str, list[Any]],
@@ -875,58 +1064,57 @@ def _plot_constellations(
     import matplotlib.pyplot as plt
 
     created: list[str] = []
-    for role in (schema.ROLE_UE_DOWNLINK_RX, schema.ROLE_BS_UPLINK_RX):
-        direction = "downlink" if role == schema.ROLE_UE_DOWNLINK_RX else "uplink"
-        tx_role = (
-            schema.ROLE_BS_DOWNLINK_TX
-            if role == schema.ROLE_UE_DOWNLINK_RX
-            else schema.ROLE_UE_UPLINK_TX
-        )
-        resource_maps = [
-            np.asarray(value)
-            for frame in frames_by_role.get(tx_role, [])
-            if (value := frame.load_npy("tx_resource_type", mmap_mode=None, required=False))
-            is not None
-        ]
-        resource_map = resource_maps[0] if resource_maps else None
+    for role, direction, tx_role, artifact_name, stage_label in COMMUNICATION_PLOT_ROLES:
+        role_frames = frames_by_role.get(role, [])
+        if not role_frames:
+            continue
+        tx_context = _tx_plot_context(frames_by_role.get(tx_role, []))
+        transmitter_role = role == tx_role
 
         for payload_only in (False, True):
-            chunks: list[np.ndarray] = []
-            remaining = maximum_points
-            for frame in frames_by_role.get(role, []):
-                values = frame.load_npy("rx_equalized_grid", mmap_mode=None, required=False)
-                if values is None:
-                    continue
-                grid = np.asarray(values)
-                finite = np.isfinite(grid.real) & np.isfinite(grid.imag)
+            points, labels = _collect_constellation_plot_data(
+                role_frames,
+                artifact_name,
+                tx_context,
+                maximum_points,
+                payload_only=payload_only,
+                transmitter_role=transmitter_role,
+            )
+            if not points.size:
                 if payload_only:
-                    if resource_map is None or resource_map.shape != grid.shape:
-                        continue
-                    finite &= resource_map == schema.RESOURCE_TYPE_PAYLOAD
-                    # Exclude unused/zero-filled payload RE from the plot.
-                    finite &= np.abs(grid) > 1.0e-8
-                flat = grid[finite]
-                if flat.size > remaining:
-                    stride = max(1, math.ceil(flat.size / max(1, remaining)))
-                    flat = flat[::stride][:remaining]
-                chunks.append(flat)
-                remaining -= flat.size
-                if remaining <= 0:
-                    break
-            if not chunks:
-                if payload_only:
-                    live_message(f"{role} 缺少可套用的 TX resource map，無法輸出 payload-only 星座圖", level="ERROR")
+                    live_message(
+                        f"{role} lacks a compatible TX resource map; "
+                        "payload-only constellation plot was skipped",
+                        level="ERROR",
+                    )
                 continue
-            points = np.concatenate(chunks)
             fig, ax = plt.subplots(figsize=(7, 7), constrained_layout=True)
-            ax.scatter(points.real, points.imag, s=2, alpha=0.25, rasterized=True)
+            unknown_colors = iter(plt.get_cmap("tab20").colors)
+            for constellation in _ordered_constellation_labels(labels):
+                selected = labels == constellation
+                color = CONSTELLATION_COLORS.get(constellation)
+                if constellation == NON_PAYLOAD_LABEL:
+                    color = "#7f7f7f"
+                elif color is None:
+                    color = next(unknown_colors, "#17becf")
+                count = int(np.count_nonzero(selected))
+                ax.scatter(
+                    points.real[selected],
+                    points.imag[selected],
+                    s=2,
+                    alpha=0.14 if constellation == NON_PAYLOAD_LABEL else 0.35,
+                    color=color,
+                    label=f"{constellation} ({count} RE)",
+                    rasterized=True,
+                    zorder=1 if constellation == NON_PAYLOAD_LABEL else 2,
+                )
             ax.axhline(0.0, color="0.7", linewidth=0.7)
             ax.axvline(0.0, color="0.7", linewidth=0.7)
             ax.set_aspect("equal", adjustable="datalim")
             ax.set_xlabel("In-phase")
             ax.set_ylabel("Quadrature")
             label = "payload-only" if payload_only else "all recorded RE"
-            ax.set_title(f"{role}: post-equalizer {label} ({points.size} RE)")
+            ax.set_title(f"{role}: {stage_label} {label} ({points.size} RE)")
             ax.text(
                 0.02,
                 0.98,
@@ -942,6 +1130,14 @@ def _plot_constellations(
                     "edgecolor": "0.5",
                     "alpha": 0.88,
                 },
+            )
+            ax.legend(
+                title="Color = selected constellation / RE type",
+                loc="upper right",
+                fontsize=8,
+                title_fontsize=8,
+                markerscale=3,
+                framealpha=0.9,
             )
             ax.grid(True, alpha=0.2)
             suffix = "payload_only" if payload_only else "all_re"
@@ -1071,7 +1267,12 @@ def _node_communication_reports(
             "downlink": links["downlink"],
             "uplink": links["uplink"],
             "receiver": receiver_report.get(schema.ROLE_BS_UPLINK_RX),
-            "plots": [path for path in plots if schema.ROLE_BS_UPLINK_RX in path],
+            "plots": [
+                path
+                for path in plots
+                if schema.ROLE_BS_DOWNLINK_TX in path
+                or schema.ROLE_BS_UPLINK_RX in path
+            ],
         },
         "ue": {
             "analysis": "OpenISAC UE communication performance",
@@ -1082,7 +1283,12 @@ def _node_communication_reports(
             "downlink": links["downlink"],
             "uplink": links["uplink"],
             "receiver": receiver_report.get(schema.ROLE_UE_DOWNLINK_RX),
-            "plots": [path for path in plots if schema.ROLE_UE_DOWNLINK_RX in path],
+            "plots": [
+                path
+                for path in plots
+                if schema.ROLE_UE_DOWNLINK_RX in path
+                or schema.ROLE_UE_UPLINK_TX in path
+            ],
         },
     }
 

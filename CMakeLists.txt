@@ -36,6 +36,18 @@ option(
     "Build dependency-free Offline Dataset I/O tests"
     ${OPENISAC_OFFLINE_CORE_ONLY}
 )
+option(
+    OPENISAC_BUILD_POWER_CONTROL_PHASE_TESTS
+    "Build the PowerControlPhase0Tests through PowerControlPhase4Tests executables"
+    OFF
+)
+
+if(OPENISAC_BUILD_POWER_CONTROL_PHASE_TESTS AND NOT OPENISAC_BUILD_OFFLINE_TESTS)
+    message(FATAL_ERROR
+        "OPENISAC_BUILD_POWER_CONTROL_PHASE_TESTS requires "
+        "OPENISAC_BUILD_OFFLINE_TESTS=ON"
+    )
+endif()
 
 find_package(Threads REQUIRED)
 
@@ -102,59 +114,63 @@ if(OPENISAC_BUILD_OFFLINE_TESTS)
         PROPERTIES WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
     )
 
-    add_executable(PowerControlPhase0Tests tests/power_control_phase0_tests.cpp)
-    target_link_libraries(PowerControlPhase0Tests PRIVATE OpenISACPowerControl)
-    if(MSVC)
-        target_compile_options(PowerControlPhase0Tests PRIVATE /W4 /permissive-)
-    else()
-        target_compile_options(PowerControlPhase0Tests PRIVATE -Wall -Wextra -Wpedantic)
-    endif()
-    add_test(NAME Power_Control_Phase0_CppUnit COMMAND PowerControlPhase0Tests)
+    # Keep phase-specific test binaries out of the normal build/ directory.
+    # Enable this only in a dedicated test build tree.
+    if(OPENISAC_BUILD_POWER_CONTROL_PHASE_TESTS)
+        add_executable(PowerControlPhase0Tests tests/power_control_phase0_tests.cpp)
+        target_link_libraries(PowerControlPhase0Tests PRIVATE OpenISACPowerControl)
+        if(MSVC)
+            target_compile_options(PowerControlPhase0Tests PRIVATE /W4 /permissive-)
+        else()
+            target_compile_options(PowerControlPhase0Tests PRIVATE -Wall -Wextra -Wpedantic)
+        endif()
+        add_test(NAME Power_Control_Phase0_CppUnit COMMAND PowerControlPhase0Tests)
 
-    add_executable(PowerControlPhase1Tests tests/power_control_phase1_tests.cpp)
-    target_link_libraries(PowerControlPhase1Tests PRIVATE OpenISACPowerControl)
-    if(MSVC)
-        target_compile_options(PowerControlPhase1Tests PRIVATE /W4 /permissive-)
-    else()
-        target_compile_options(PowerControlPhase1Tests PRIVATE -Wall -Wextra -Wpedantic)
-    endif()
-    add_test(NAME Power_Control_Phase1_CppUnit COMMAND PowerControlPhase1Tests)
+        add_executable(PowerControlPhase1Tests tests/power_control_phase1_tests.cpp)
+        target_link_libraries(PowerControlPhase1Tests PRIVATE OpenISACPowerControl)
+        if(MSVC)
+            target_compile_options(PowerControlPhase1Tests PRIVATE /W4 /permissive-)
+        else()
+            target_compile_options(PowerControlPhase1Tests PRIVATE -Wall -Wextra -Wpedantic)
+        endif()
+        add_test(NAME Power_Control_Phase1_CppUnit COMMAND PowerControlPhase1Tests)
 
-    add_executable(PowerControlPhase2Tests tests/power_control_phase2_tests.cpp)
-    target_link_libraries(PowerControlPhase2Tests PRIVATE OpenISACPowerControl)
-    if(MSVC)
-        target_compile_options(PowerControlPhase2Tests PRIVATE /W4 /permissive-)
-    else()
-        target_compile_options(PowerControlPhase2Tests PRIVATE -Wall -Wextra -Wpedantic)
-    endif()
-    add_test(
-        NAME Power_Control_Phase2_CppSimulation
-        COMMAND PowerControlPhase2Tests
-    )
+        add_executable(PowerControlPhase2Tests tests/power_control_phase2_tests.cpp)
+        target_link_libraries(PowerControlPhase2Tests PRIVATE OpenISACPowerControl)
+        if(MSVC)
+            target_compile_options(PowerControlPhase2Tests PRIVATE /W4 /permissive-)
+        else()
+            target_compile_options(PowerControlPhase2Tests PRIVATE -Wall -Wextra -Wpedantic)
+        endif()
+        add_test(
+            NAME Power_Control_Phase2_CppSimulation
+            COMMAND PowerControlPhase2Tests
+        )
 
-    add_executable(PowerControlPhase3Tests tests/power_control_phase3_tests.cpp)
-    target_link_libraries(PowerControlPhase3Tests PRIVATE OpenISACPowerControl)
-    if(MSVC)
-        target_compile_options(PowerControlPhase3Tests PRIVATE /W4 /permissive-)
-    else()
-        target_compile_options(PowerControlPhase3Tests PRIVATE -Wall -Wextra -Wpedantic)
-    endif()
-    add_test(
-        NAME Power_Control_Phase3_BsPipeline
-        COMMAND PowerControlPhase3Tests
-    )
+        add_executable(PowerControlPhase3Tests tests/power_control_phase3_tests.cpp)
+        target_link_libraries(PowerControlPhase3Tests PRIVATE OpenISACPowerControl)
+        if(MSVC)
+            target_compile_options(PowerControlPhase3Tests PRIVATE /W4 /permissive-)
+        else()
+            target_compile_options(PowerControlPhase3Tests PRIVATE -Wall -Wextra -Wpedantic)
+        endif()
+        add_test(
+            NAME Power_Control_Phase3_BsPipeline
+            COMMAND PowerControlPhase3Tests
+        )
 
-    add_executable(PowerControlPhase4Tests tests/power_control_phase4_tests.cpp)
-    target_link_libraries(PowerControlPhase4Tests PRIVATE OpenISACPowerControl)
-    if(MSVC)
-        target_compile_options(PowerControlPhase4Tests PRIVATE /W4 /permissive-)
-    else()
-        target_compile_options(PowerControlPhase4Tests PRIVATE -Wall -Wextra -Wpedantic)
+        add_executable(PowerControlPhase4Tests tests/power_control_phase4_tests.cpp)
+        target_link_libraries(PowerControlPhase4Tests PRIVATE OpenISACPowerControl)
+        if(MSVC)
+            target_compile_options(PowerControlPhase4Tests PRIVATE /W4 /permissive-)
+        else()
+            target_compile_options(PowerControlPhase4Tests PRIVATE -Wall -Wextra -Wpedantic)
+        endif()
+        add_test(
+            NAME Power_Control_Phase4_PlanHandshake
+            COMMAND PowerControlPhase4Tests
+        )
     endif()
-    add_test(
-        NAME Power_Control_Phase4_PlanHandshake
-        COMMAND PowerControlPhase4Tests
-    )
 
     # Phase 4 has an explicit target/test in addition to discovery so CMake
     # users can request the replay contract directly and see it by name in CTest.

@@ -36,6 +36,29 @@ class _Frame:
         }
 
 
+class _PlotFrame:
+    def __init__(self, grid, resource_map, constellations=None):
+        self._arrays = {
+            "tx_symbol_grid": grid,
+            "tx_resource_type": resource_map,
+            "rx_equalized_grid": grid,
+        }
+        self.metadata = {
+            "ofdm": {"fft_size": int(grid.shape[0])},
+            "waveform": {
+                "modulation": "per_subcarrier" if constellations else "QPSK"
+            },
+        }
+        if constellations:
+            self.metadata["power_control"] = {
+                "constellation_names": list(constellations)
+            }
+
+    def load_npy(self, name, mmap_mode=None, required=False):
+        del mmap_mode, required
+        return self._arrays.get(name)
+
+
 class CommunicationMatchingTests(unittest.TestCase):
     def test_packet_sequence_wins_over_misleading_local_air_sequence(self):
         tx0 = _Frame("tx0", time_ns=0, air_seq=100, tx=7)
@@ -153,6 +176,80 @@ class CommunicationMatchingTests(unittest.TestCase):
         self.assertIn("Payload BER: 0.006250 (0.62%)", text)
         self.assertIn("EVM: -21.250 dB", text)
         self.assertIn("Matched frames: 321", text)
+
+    def test_constellation_plot_data_uses_plan_names_and_non_payload_label(self):
+        grid = analysis.np.asarray(
+            [
+                [1 + 1j, 1 - 1j, -1 + 1j],
+                [2 + 2j, 2 - 2j, -2 + 2j],
+                [3 + 3j, 3 - 3j, -3 + 3j],
+                [4 + 4j, 4 - 4j, -4 + 4j],
+            ],
+            dtype=analysis.np.complex64,
+        )
+        resource = analysis.np.asarray(
+            [[2, 1, 2], [2, 1, 2], [2, 1, 2], [2, 1, 2]],
+            dtype=analysis.np.uint8,
+        )
+        frame = _PlotFrame(
+            grid,
+            resource,
+            ("QPSK", "16QAM", "64QAM", "256QAM"),
+        )
+        context = analysis._tx_plot_context([frame])
+
+        _, payload_labels = analysis._collect_constellation_plot_data(
+            [frame],
+            "tx_symbol_grid",
+            context,
+            100,
+            payload_only=True,
+            transmitter_role=True,
+        )
+        _, all_labels = analysis._collect_constellation_plot_data(
+            [frame],
+            "tx_symbol_grid",
+            context,
+            100,
+            payload_only=False,
+            transmitter_role=True,
+        )
+
+        self.assertEqual(
+            set(payload_labels), {"QPSK", "16QAM", "64QAM", "256QAM"}
+        )
+        self.assertIn(analysis.NON_PAYLOAD_LABEL, set(all_labels))
+
+    def test_constellation_plots_cover_all_four_communication_roles(self):
+        grid = analysis.np.asarray(
+            [[1 + 1j, 1 - 1j], [-1 + 1j, -1 - 1j]],
+            dtype=analysis.np.complex64,
+        )
+        resource = analysis.np.full(grid.shape, 2, dtype=analysis.np.uint8)
+        mixed = _PlotFrame(grid, resource, ("QPSK", "16QAM"))
+        qpsk = _PlotFrame(grid, resource)
+        frames = {
+            analysis.schema.ROLE_BS_DOWNLINK_TX: [mixed],
+            analysis.schema.ROLE_UE_DOWNLINK_RX: [mixed],
+            analysis.schema.ROLE_UE_UPLINK_TX: [qpsk],
+            analysis.schema.ROLE_BS_UPLINK_RX: [qpsk],
+        }
+        plotted_roles = [item[0] for item in analysis.COMMUNICATION_PLOT_ROLES]
+        self.assertEqual(plotted_roles, list(frames))
+
+        paths = [
+            f"constellation_{role}_{suffix}.png"
+            for role in plotted_roles
+            for suffix in ("all_re", "payload_only")
+        ]
+        reports = analysis._node_communication_reports(
+            frames,
+            {"downlink": {}, "uplink": {}},
+            {},
+            paths,
+        )
+        self.assertEqual(len(reports["bs"]["plots"]), 4)
+        self.assertEqual(len(reports["ue"]["plots"]), 4)
 
 
 if __name__ == "__main__":

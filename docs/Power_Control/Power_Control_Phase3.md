@@ -20,11 +20,12 @@ Phase2 MF/RF 最佳化器，產生逐 subcarrier 星座圖與功率候選配置�
 ## 測試
 
 ```bash
-cmake -S . -B build-phase3 \
+cmake -S . -B /tmp/openisac-power-control-tests \
   -DOPENISAC_OFFLINE_CORE_ONLY=ON \
-  -DOPENISAC_BUILD_OFFLINE_TESTS=ON
-cmake --build build-phase3 -j
-ctest --test-dir build-phase3 --output-on-failure
+  -DOPENISAC_BUILD_OFFLINE_TESTS=ON \
+  -DOPENISAC_BUILD_POWER_CONTROL_PHASE_TESTS=ON
+cmake --build /tmp/openisac-power-control-tests -j
+ctest --test-dir /tmp/openisac-power-control-tests --output-on-failure
 ```
 
 `Power_Control_Phase3_BsPipeline` 模擬 CSI warm-up、EWMA、更新週期、MF/RF 候選配置、

@@ -43,6 +43,22 @@ RECORDER_PROFILES = (
 
 
 class DocumentationContractTests(unittest.TestCase):
+    def test_normal_build_excludes_power_control_phase_test_binaries(self):
+        text = (ROOT / "CMakeLists.txt").read_text(encoding="utf-8")
+        self.assertRegex(
+            text,
+            r"option\(\s*OPENISAC_BUILD_POWER_CONTROL_PHASE_TESTS"
+            r"[\s\S]*?\sOFF\s*\)",
+        )
+        guard = text.index("if(OPENISAC_BUILD_POWER_CONTROL_PHASE_TESTS)")
+        guard_end = text.index("\n    endif()\n\n    # Phase 4", guard)
+        guarded_text = text[guard:guard_end]
+        for phase in range(5):
+            self.assertIn(
+                f"add_executable(PowerControlPhase{phase}Tests",
+                guarded_text,
+            )
+
     def test_manual_power_control_guide_uses_flat_build_layout(self):
         text = (
             ROOT / "docs" / "Power_Control" /
