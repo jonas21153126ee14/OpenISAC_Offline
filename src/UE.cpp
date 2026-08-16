@@ -309,16 +309,14 @@ public:
           _llr_pool(32, [&cfg]() {
               const DataResourceGridLayout layout = build_data_resource_grid_layout(cfg);
               const size_t bits_per_re =
-                  (cfg.power_control.enabled ||
-                   cfg.power_control.phase4.enabled) ? 8U : 2U;
+                  power_control_modem_enabled(cfg.power_control) ? 8U : 2U;
               return AlignedFloatVector(
                   layout.payload_re_count * bits_per_re);
           }),
           _llr_pool_i16(32, [&cfg]() {
               const DataResourceGridLayout layout = build_data_resource_grid_layout(cfg);
               const size_t bits_per_re =
-                  (cfg.power_control.enabled ||
-                   cfg.power_control.phase4.enabled) ? 8U : 2U;
+                  power_control_modem_enabled(cfg.power_control) ? 8U : 2U;
               return LDPCCodec::AlignedShortVector(
                   layout.payload_re_count * bits_per_re);
           }),
@@ -344,7 +342,7 @@ public:
           _sync_search_gain_sweep(cfg),
           _reset_hold_frames(reset_hold_frames_from_cfg(cfg)),
           _akf(make_akf_params(cfg), frame_duration_from_cfg(cfg)) {
-        if (cfg_.power_control.phase4.enabled) {
+        if (power_control_dynamic_mode_enabled(cfg_.power_control)) {
             _phase4_plan_controller = std::make_unique<
                 openisac::power_control::Phase4UePlanController>(
                     cfg_.ofdm.fft_size);
@@ -2290,8 +2288,7 @@ private:
     ) const {
         const float mag_floor = static_cast<float>(cfg_.downlink.equalizer.equalizer_mag_floor);
         if (cfg_.downlink.equalizer.equalizer_mode == kEqualizerModeMmse &&
-            !cfg_.power_control.enabled &&
-            !cfg_.power_control.phase4.enabled) {
+            !power_control_modem_enabled(cfg_.power_control)) {
             ChannelEstimator::compute_mmse_inverse(
                 H_est,
                 H_inv,
@@ -4630,7 +4627,7 @@ private:
             capture.rf.rx_gain_db = cfg_.rf_sampling.rx_gain;
             capture.rf.clock_source = cfg_.clock_time.clock_source;
             capture.rf.time_source = cfg_.clock_time.time_source;
-            if (cfg_.power_control.enabled) {
+            if (power_control_fixed_mode_enabled(cfg_.power_control)) {
                 capture.power_control_plan =
                     cfg_.power_control.static_plan;
             }
@@ -4905,8 +4902,7 @@ private:
             eq_accum(prof_eq_apply_us, prof_eq_sub_start, prof_eq_sub_end);
         }
         const double phase1_equalized_noise_var =
-            (cfg_.power_control.enabled ||
-             cfg_.power_control.phase4.enabled)
+            power_control_modem_enabled(cfg_.power_control)
                 ? _estimate_phase1_equalized_noise_var(ctx.symbols)
                 : equalized_noise_var;
         if (result.offline_capture &&
@@ -4947,8 +4943,7 @@ private:
         result.profile.eq_pilot_phase_success_total += prof_eq_pilot_phase_success;
 
         if (_data_resource_layout.payload_re_count > 0 &&
-            (cfg_.power_control.enabled ||
-             cfg_.power_control.phase4.enabled)) {
+            power_control_modem_enabled(cfg_.power_control)) {
             ctx.phase1_payload_samples.clear();
             for (size_t sym_idx = 0;
                  sym_idx < ctx.symbols.size();
@@ -4973,7 +4968,7 @@ private:
         if (sensing_enabled) {
             std::optional<openisac::power_control::AllocationPlan>
                 sensing_power_control_plan;
-            if (cfg_.power_control.enabled) {
+            if (power_control_fixed_mode_enabled(cfg_.power_control)) {
                 sensing_power_control_plan =
                     cfg_.power_control.static_plan;
             } else if (_phase4_plan_controller) {
@@ -4982,8 +4977,7 @@ private:
             }
             ctx.phase1_power_control_payload_mask.assign(
                 ctx.phase1_payload_samples.size(), 0U);
-            if (cfg_.power_control.enabled ||
-                cfg_.power_control.phase4.enabled) {
+            if (power_control_modem_enabled(cfg_.power_control)) {
                 const float control_llr_scale = std::min(
                     task.llr_scale_snapshot *
                         static_cast<float>(M_SQRT1_2),
@@ -5031,7 +5025,8 @@ private:
                             mini_header)) {
                         std::optional<openisac::power_control::
                             AllocationPlan> selected_plan;
-                        if (cfg_.power_control.enabled &&
+                        if (power_control_fixed_mode_enabled(
+                                cfg_.power_control) &&
                             mini_header.plan_tag ==
                                 cfg_.power_control.plan_tag) {
                             selected_plan =
@@ -5212,8 +5207,7 @@ private:
             result.evm_valid = true;
         }
         if (_data_resource_layout.payload_re_count > 0) {
-            if (cfg_.power_control.enabled ||
-                cfg_.power_control.phase4.enabled) {
+            if (power_control_modem_enabled(cfg_.power_control)) {
                 ctx.phase1_llrs.clear();
                 size_t resource_offset = 0;
                 while (
@@ -5280,7 +5274,8 @@ private:
                                 mini_header)) {
                             std::optional<openisac::power_control::
                                 AllocationPlan> selected_plan;
-                            if (cfg_.power_control.enabled &&
+                            if (power_control_fixed_mode_enabled(
+                                    cfg_.power_control) &&
                                 mini_header.plan_tag ==
                                     cfg_.power_control.plan_tag) {
                                 selected_plan =
@@ -5347,7 +5342,8 @@ private:
                                     *selected_plan;
                             }
                         } else {
-                            if (cfg_.power_control.enabled) {
+                            if (power_control_fixed_mode_enabled(
+                                    cfg_.power_control)) {
                                 throw std::runtime_error(
                                     "static Power_Control receiver got a legacy packet");
                             }
@@ -5447,8 +5443,7 @@ private:
                 phase1_equalized_noise_var;
             if (result.has_llr_i16) {
                 capture.llr_scale =
-                    (cfg_.power_control.enabled ||
-                     cfg_.power_control.phase4.enabled)
+                    power_control_modem_enabled(cfg_.power_control)
                     ? static_cast<float>(
                         cfg_.ldpc.fixed_point_scale)
                     : scale_llr *
@@ -5459,8 +5454,7 @@ private:
                     result.llr_i16.end());
             } else if (result.has_llr_float) {
                 capture.llr_scale =
-                    (cfg_.power_control.enabled ||
-                     cfg_.power_control.phase4.enabled)
+                    power_control_modem_enabled(cfg_.power_control)
                     ? 1.0F : scale_llr;
                 capture.artifacts.llr.assign(
                     result.llr.begin(),
@@ -6395,9 +6389,9 @@ private:
                 LOG_G_WARN_M(Demod) << "[Demod] Mini-header CRC/version check failed; dropping remainder of frame.";
                 break;
             }
-            if (LdpcPacketFraming::is_power_control(mini_header) !=
-                cfg_.power_control.enabled &&
-                !cfg_.power_control.phase4.enabled) {
+            if (!power_control_dynamic_mode_enabled(cfg_.power_control) &&
+                LdpcPacketFraming::is_power_control(mini_header) !=
+                    power_control_fixed_mode_enabled(cfg_.power_control)) {
                 LOG_G_WARN_M(Demod)
                     << "[Power_Control_Phase1] transmitter/receiver mode mismatch; "
                        "dropping remainder of frame.";

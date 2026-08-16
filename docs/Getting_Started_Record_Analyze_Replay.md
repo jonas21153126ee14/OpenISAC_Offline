@@ -128,8 +128,8 @@ demapper, BER thresholds, and tests.
 | --- | --- | --- | --- | --- |
 | Disabled/legacy | `enabled: false`, optimizer/dynamic false | `enabled: false`, dynamic false | Optional | No per-subcarrier plan |
 | Static plan | `enabled: true`, optimizer/dynamic false | `enabled: true`, dynamic false | Not required | BS and UE must contain the identical plan |
-| Phase3 candidate only | `enabled: false`, `optimizer_enabled: true`, dynamic false | optimizer/dynamic false | Enabled on both | Generate and record a candidate without applying it |
-| Phase4 dynamic loop | `enabled: false`, optimizer/dynamic true | `enabled: false`, `dynamic_enabled: true` | Enabled on both | Announce, ACK, and activate one plan on the same frame |
+| Phase3 candidate only | `enabled: true`, `optimizer_enabled: true`, dynamic false | `enabled: false`, optimizer/dynamic false | Enabled on both | Generate and record a candidate without applying it |
+| Phase4 dynamic loop | `enabled: true`, optimizer/dynamic true | `enabled: true`, `optimizer_enabled: false`, `dynamic_enabled: true` | Enabled on both | Announce, ACK, and activate one plan on the same frame |
 
 For a static APSK test, place the same section in both BS.yaml and UE.yaml:
 
@@ -152,7 +152,8 @@ power_control:
 Use [`Power_Control_Phase1_Mixed7.yaml`](Power_Control/config/Power_Control_Phase1_Mixed7.yaml) for
 all seven current constellations, or
 [`Power_Control_Phase1_256QAM.yaml`](Power_Control/config/Power_Control_Phase1_256QAM.yaml) for full-band
-256QAM. The dynamic BS fields are shown in
+256QAM. `enabled` is the master switch for the complete Power Control system;
+when it is false, the optimizer and dynamic switches must also be false. The dynamic BS fields are shown in
 [`Power_Control_Phase4_BS_Dynamic.yaml`](Power_Control/config/Power_Control_Phase4_BS_Dynamic.yaml).
 Phase3/4 require reciprocal uplink CSI, so `uplink.enabled` must be true on BS and UE. APSK has no
 independent Boolean switch: a static plan selects it by name, while the dynamic optimizer currently

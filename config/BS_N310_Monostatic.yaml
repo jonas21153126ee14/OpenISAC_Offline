@@ -34,9 +34,9 @@ ofdm_frame:
   midframe_pilot_symbols: []  # Mid-frame BPSK pilot symbol indices; comb-pilot RE keep comb-pilot sequence
   midframe_pilot_seed: 1296453708  # Deterministic mid-frame BPSK pilot seed; must match TX/RX
 
-# ===== Static constellation / power allocation =====
+# ===== Power Control master switch and mode selection =====
 power_control:
-  enabled: false  # Phase 1 applies only to communication payload RE.
+  enabled: false  # false disables the complete Power Control system.
   optimizer_enabled: false  # Requires uplink; keep off in sensing-only monostatic runs.
   dynamic_enabled: false  # Requires a communication UE and uplink ACK.
 

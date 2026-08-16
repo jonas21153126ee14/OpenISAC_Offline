@@ -472,7 +472,7 @@ BS 開啟 uplink 與 optimizer，但先關閉 dynamic；UE 保持 Power Control 
 ```yaml
 # BS power_control
 power_control:
-  enabled: false
+  enabled: true
   optimizer_enabled: true
   optimizer_sensing_mode: MF
   optimizer_average_power: 1.0
@@ -531,7 +531,7 @@ UE 改為：
 
 ```yaml
 power_control:
-  enabled: false
+  enabled: true
   dynamic_enabled: true
   dynamic_announcement_interval_frames: 16
   dynamic_maximum_announcement_retries: 0

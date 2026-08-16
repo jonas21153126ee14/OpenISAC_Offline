@@ -1,7 +1,8 @@
-# Copy this section into BS.yaml only. Phase 3 generates and records a
-# candidate AllocationPlan from reciprocal uplink CSI; it does not apply it.
+# Copy this section into BS.yaml only. This diagnostic mode enables the
+# optimizer and records candidate plans from reciprocal uplink CSI without
+# applying them to the modem.
 power_control:
-  enabled: false
+  enabled: true  # Master switch for the complete Power Control system.
   optimizer_enabled: true
   optimizer_sensing_mode: MF  # MF or RF
 

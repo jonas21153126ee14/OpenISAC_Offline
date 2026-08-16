@@ -91,7 +91,10 @@ void check_power_control_fragment(
         config_detail::load_power_control_config(
             root["power_control"], 1024, config),
         "failed to parse " + path.string());
-    require(config.enabled, "Phase1 fragment must enable power control");
+    require(config.enabled, "fixed fragment must enable power control");
+    require(
+        power_control_fixed_mode_enabled(config),
+        "fixed fragment must select fixed mode");
     require(
         config.static_plan.constellation_ids.size() == 1024,
         "Phase1 fragment allocation length mismatch");
@@ -176,12 +179,13 @@ void check_phase3_fragment(const std::filesystem::path& path) {
         config_detail::load_power_control_config(
             root["power_control"], 1024, config),
         "failed to parse " + path.string());
+    require(config.enabled, "optimizer fragment must enable power control");
     require(
-        !config.enabled,
-        "Phase3 fragment must leave static Phase1 modem disabled");
+        power_control_optimizer_enabled(config),
+        "optimizer fragment must enable the BS optimizer");
     require(
-        config.phase3.enabled,
-        "Phase3 fragment must enable the BS optimizer");
+        !power_control_modem_enabled(config),
+        "optimizer-only fragment must not apply a modem plan");
     require(
         config.phase3.sensing_mode ==
             openisac::power_control::SensingFilterMode::MatchedFilter,
@@ -209,15 +213,33 @@ void check_phase4_fragment(const std::filesystem::path& path) {
         config_detail::load_power_control_config(
             root["power_control"], 1024, config),
         "failed to parse " + path.string());
-    require(!config.enabled, "Phase4 fragment must leave static mode disabled");
-    require(config.phase3.enabled, "Phase4 BS fragment must enable optimizer");
-    require(config.phase4.enabled, "Phase4 fragment must enable dynamic mode");
+    require(config.enabled, "dynamic fragment must enable power control");
+    require(
+        power_control_optimizer_enabled(config),
+        "dynamic BS fragment must enable optimizer");
+    require(
+        power_control_dynamic_mode_enabled(config),
+        "dynamic fragment must enable dynamic mode");
     require(
         config.phase4.announcement_interval_frames == 16 &&
             config.phase4.maximum_announcement_retries == 0,
         "Phase4 announcement policy mismatch");
     openisac::power_control::require_valid_phase4_runtime_config(
         config.phase4);
+}
+
+void check_power_control_master_switch_contract() {
+    const YAML::Node invalid = YAML::Load(R"yaml(
+power_control:
+  enabled: false
+  optimizer_enabled: true
+  dynamic_enabled: true
+)yaml");
+    PowerControlConfig config;
+    require(
+        !config_detail::load_power_control_config(
+            invalid["power_control"], 1024, config),
+        "disabled master switch accepted active subfeatures");
 }
 
 void check_n310_common(const Config& config, const std::string& label) {
@@ -292,6 +314,7 @@ int main(int argc, char** argv) {
         check_power_control_header_contract();
         check_phase3_fragment(argv[8]);
         check_phase4_fragment(argv[9]);
+        check_power_control_master_switch_contract();
         std::cout << "all retained config templates parsed and passed pair invariants\n";
         return 0;
     } catch (const std::exception& error) {

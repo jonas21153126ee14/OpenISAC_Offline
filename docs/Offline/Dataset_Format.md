@@ -21,8 +21,8 @@
 ## 2. Canonical directory tree
 
 ```text
-capture/
-└── <dataset_id>/
+<dataset_id>/
+└── <dataset_id>
     ├── dataset.json
     ├── index.jsonl
     ├── events.jsonl

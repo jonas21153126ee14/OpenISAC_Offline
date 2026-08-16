@@ -1,7 +1,7 @@
 # Copy this section into BS.yaml. The UE uses the same dynamic_* fields but
 # keeps optimizer_enabled=false because the BS is the only plan generator.
 power_control:
-  enabled: false
+  enabled: true  # Master switch for the complete Power Control system.
   optimizer_enabled: true
   optimizer_sensing_mode: MF
   optimizer_average_power: 1.0

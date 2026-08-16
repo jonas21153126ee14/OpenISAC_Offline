@@ -38,10 +38,11 @@ ofdm_frame:
   midframe_pilot_seed: 1296453708  # Deterministic mid-frame BPSK pilot seed; must match TX/RX
 
 # ===== Static constellation / power allocation =====
-# Must be identical to BS when enabled. See docs/Power_Control/config for examples.
+# `enabled` is the master switch. Fixed plans must be identical to the BS.
 power_control:
-  enabled: false
-  dynamic_enabled: false  # Phase 4 receives and acknowledges BS-generated plans.
+  enabled: false  # false disables the complete Power Control system.
+  optimizer_enabled: false  # UE never generates plans; keep false.
+  dynamic_enabled: false  # true receives and acknowledges BS-generated plans.
 
 # ===== Downlink =====
 downlink:

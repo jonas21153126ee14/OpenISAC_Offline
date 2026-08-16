@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate one full-ISAC Phase4 simulation point from the shipped templates."""
+"""Generate one full-ISAC dynamic power-control simulation point."""
 
 from __future__ import annotations
 
@@ -75,7 +75,7 @@ def configure(
     ue["sync_tracking"]["predictive_delay"] = False
 
     bs["power_control"] = {
-        "enabled": False,
+        "enabled": True,
         "optimizer_enabled": True,
         "optimizer_sensing_mode": "MF",
         "optimizer_average_power": 6.0,
@@ -102,7 +102,7 @@ def configure(
         "dynamic_maximum_announcement_retries": 0,
     }
     ue["power_control"] = {
-        "enabled": False,
+        "enabled": True,
         "optimizer_enabled": False,
         "dynamic_enabled": True,
         "dynamic_announcement_interval_frames": 4,
@@ -156,7 +156,7 @@ def configure(
             "UE-to-BS uplink communication",
         ],
         "power_control": {
-            "mode": "Power_Control_Phase4 dynamic",
+            "mode": "dynamic constellation and power control",
             "average_power_limit": 6.0,
             "peak_power_limit": 10.0,
             "minimum_average_rate": 6.0,

@@ -257,7 +257,7 @@ public:
         _measurement_tx_gain_x10.store(
             static_cast<int32_t>(std::llround(cfg.downlink.tx_gain * 10.0)),
             std::memory_order_relaxed);
-        if (_cfg.power_control.phase3.enabled) {
+        if (power_control_optimizer_enabled(_cfg.power_control)) {
             _phase3_csi_accumulator = std::make_unique<
                 openisac::power_control::Phase3CsiAccumulator>(
                     _cfg.power_control.phase3,
@@ -271,7 +271,7 @@ public:
                 << ", interval_frames="
                 << _cfg.power_control.phase3.update_interval_frames;
         }
-        if (_cfg.power_control.phase4.enabled) {
+        if (power_control_dynamic_mode_enabled(_cfg.power_control)) {
             _phase4_plan_controller = std::make_unique<
                 openisac::power_control::Phase4BsPlanController>(
                     _cfg.power_control.phase4);
@@ -360,7 +360,8 @@ public:
         }
         // Wire ARQ intercept on uplink RX if available
         if ((_arq_enabled || _cfg.uplink_arq.arq_enabled ||
-             _cfg.power_control.phase4.enabled) && _uplink_rx) {
+             power_control_dynamic_mode_enabled(_cfg.power_control)) &&
+            _uplink_rx) {
             _uplink_rx->set_arq_payload_intercept(
                 [this](const uint8_t* data, size_t len, uint16_t seq, uint8_t flags) -> bool {
                     return _handle_arq_uplink_payload(data, len, seq, flags);
@@ -1779,7 +1780,7 @@ private:
         });
         _attach_uplink_debug_sinks();
         if (_cfg.uplink.ertm_to_enable ||
-            _cfg.power_control.phase3.enabled) {
+            power_control_optimizer_enabled(_cfg.power_control)) {
             if (_cfg.uplink.ertm_to_enable) {
                 _ertm_latest_ul_channel.resize(_cfg.ofdm.fft_size);
             }
@@ -2006,7 +2007,8 @@ private:
                 const int payload_rank = _data_resource_layout.payload_rank[non_pilot_base + di];
                 if (payload_rank >= 0) {
                     _payload_subcarrier_indices_flat.push_back(static_cast<int>(k));
-                    if (_cfg.power_control.enabled) {
+                    if (power_control_fixed_mode_enabled(
+                            _cfg.power_control)) {
                         const auto& plan = _cfg.power_control.static_plan;
                         const auto& constellation =
                             openisac::power_control::constellation_definition(
@@ -2211,7 +2213,7 @@ private:
         if (frame_power_control_plan.has_value()) {
             capture->power_control_plan = *frame_power_control_plan;
         }
-        if (_cfg.power_control.phase3.enabled) {
+        if (power_control_optimizer_enabled(_cfg.power_control)) {
             std::lock_guard<std::mutex> lock(_phase3_candidate_mutex);
             if (_phase3_latest_candidate.has_value()) {
                 const auto& candidate = *_phase3_latest_candidate;
@@ -2365,7 +2367,7 @@ private:
             LdpcPacketFraming::is_power_control_update_flags(
                 packet_flags);
         if (!is_phase4_control) {
-            if (_cfg.power_control.enabled) {
+            if (power_control_fixed_mode_enabled(_cfg.power_control)) {
                 selected_plan = _cfg.power_control.static_plan;
             } else if (_phase4_plan_controller) {
                 const auto before =
@@ -3033,7 +3035,8 @@ private:
                         retrans.assign(entry.encoded_qpsk.begin(), entry.encoded_qpsk.end());
                         EncodedPacket queued_retransmission;
                         queued_retransmission.mixed_payload =
-                            _cfg.power_control.enabled;
+                            power_control_fixed_mode_enabled(
+                                _cfg.power_control);
                         queued_retransmission.ground_truth = _make_packet_ground_truth(
                             entry.raw_payload.data(),
                             entry.raw_payload.size(),
@@ -3041,7 +3044,8 @@ private:
                             seq,
                             LdpcPacketFraming::kFlags,
                             nullptr,
-                            _cfg.power_control.enabled);
+                            power_control_fixed_mode_enabled(
+                                _cfg.power_control));
                         queued_retransmission.qpsk_indices = std::move(retrans);
                         const size_t queued_packets_ahead = _data_packet_buffer.size();
                         if (!_data_packet_buffer.try_push(

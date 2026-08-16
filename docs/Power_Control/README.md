@@ -13,8 +13,9 @@
 - [Power_Control_Phase4](Power_Control_Phase4.md)：整合 UE 通訊接收端、plan/ACK 同步及端到端 BS/UE 動態 256QAM 模擬。
 
 目前這個節點已完成到 `Power_Control_Phase4`：Phase3 可由 BS reciprocal uplink CSI 產生候選，
-Phase4 可透過 announcement/ACK 在 BS 與 UE 同步啟用動態 plan。正式設定範本仍預設關閉
-`power_control.enabled`、`optimizer_enabled` 與 `dynamic_enabled`；Phase3/4 需要 BS/UE uplink。
+Phase4 可透過 announcement/ACK 在 BS 與 UE 同步啟用動態 plan。`power_control.enabled` 是整套
+Power Control 的總開關；固定與動態模式都必須設為 true，再由 `optimizer_enabled` 與
+`dynamic_enabled` 選擇模式。正式範本預設三者全關閉；Phase3/4 需要 BS/UE uplink。
 VMware full-ISAC 驗證結果位於 `results/VMware_ISAC_SNR_Sweep_20260813_v2/`。
 
 目前 APSK 支援為固定的 8APSK、16APSK 與 32APSK Case2 候選。第二篇 APSK 設計論文的

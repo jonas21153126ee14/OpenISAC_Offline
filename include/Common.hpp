@@ -1317,6 +1317,31 @@ struct PowerControlConfig {
     openisac::power_control::Phase4RuntimeConfig phase4;
 };
 
+// `enabled` is the master switch. The remaining switches select the
+// operating mode; they must never make a disabled system partially active.
+inline bool power_control_fixed_mode_enabled(
+    const PowerControlConfig& config)
+{
+    return config.enabled && !config.phase3.enabled && !config.phase4.enabled;
+}
+
+inline bool power_control_optimizer_enabled(
+    const PowerControlConfig& config)
+{
+    return config.enabled && config.phase3.enabled;
+}
+
+inline bool power_control_dynamic_mode_enabled(
+    const PowerControlConfig& config)
+{
+    return config.enabled && config.phase4.enabled;
+}
+
+inline bool power_control_modem_enabled(const PowerControlConfig& config) {
+    return power_control_fixed_mode_enabled(config) ||
+           power_control_dynamic_mode_enabled(config);
+}
+
 struct Config {
     RadioConfig radio;
     SimConfig simulation;               // Channel simulator parameters (used when radio.radio_backend == "sim")
@@ -3243,15 +3268,27 @@ inline bool load_power_control_config(
             section,
             "dynamic_maximum_announcement_retries",
             power_control.phase4.maximum_announcement_retries);
-        if (power_control.phase4.enabled) {
+        if (!power_control.enabled &&
+            (power_control.phase3.enabled || power_control.phase4.enabled)) {
+            throw std::invalid_argument(
+                "enabled=false requires optimizer_enabled=false and "
+                "dynamic_enabled=false");
+        }
+        if (power_control_dynamic_mode_enabled(power_control)) {
             openisac::power_control::require_valid_phase4_runtime_config(
                 power_control.phase4);
         }
-        if (power_control.phase3.enabled) {
+        if (power_control_optimizer_enabled(power_control)) {
             openisac::power_control::require_valid_phase3_bs_config(
                 power_control.phase3, fft_size);
         }
         if (!power_control.enabled) {
+            power_control.plan_tag = 0;
+            power_control.static_plan = {};
+            return true;
+        }
+        if (power_control.phase3.enabled || power_control.phase4.enabled) {
+            // Optimizer-only and dynamic modes create their plans at runtime.
             power_control.plan_tag = 0;
             power_control.static_plan = {};
             return true;
@@ -3270,7 +3307,7 @@ inline bool load_power_control_config(
         load_value(section, "coherent_symbols", plan.coherent_symbols);
         if (plan.activation_frame != 0) {
             throw std::invalid_argument(
-                "Power_Control_Phase1 static plans require activation_frame=0");
+                "fixed power-control plans require activation_frame=0");
         }
 
         std::string default_name = "QPSK";
@@ -3969,16 +4006,18 @@ inline bool load_bs_config_from_yaml(Config& cfg, const std::string& filepath) {
                 cfg, resource_preview, "BS config")) {
             return false;
         }
-        if (cfg.power_control.phase3.enabled && !cfg.uplink.enabled) {
+        if (power_control_optimizer_enabled(cfg.power_control) &&
+            !cfg.uplink.enabled) {
             LOG_G_ERROR_M(Config)
-                << "Power_Control_Phase3 requires BS uplink.enabled=true "
+                << "The BS power-control optimizer requires uplink.enabled=true "
                    "to obtain reciprocal CSI.";
             return false;
         }
-        if (cfg.power_control.phase4.enabled &&
-            (!cfg.power_control.phase3.enabled || !cfg.uplink.enabled)) {
+        if (power_control_dynamic_mode_enabled(cfg.power_control) &&
+            (!power_control_optimizer_enabled(cfg.power_control) ||
+             !cfg.uplink.enabled)) {
             LOG_G_ERROR_M(Config)
-                << "Power_Control_Phase4 on BS requires "
+                << "Dynamic power control on BS requires "
                    "optimizer_enabled=true and uplink.enabled=true.";
             return false;
         }
@@ -4249,9 +4288,9 @@ inline bool load_ue_config_from_yaml(Config& cfg, const std::string& filepath) {
                 power_control, cfg.ofdm.fft_size, cfg.power_control)) {
             return false;
         }
-        if (cfg.power_control.phase3.enabled) {
+        if (power_control_optimizer_enabled(cfg.power_control)) {
             LOG_G_ERROR_M(Config)
-                << "Power_Control_Phase3 optimizer is BS-only; "
+                << "The power-control optimizer is BS-only; "
                    "optimizer_enabled must be false in UE.yaml.";
             return false;
         }
@@ -4459,9 +4498,10 @@ inline bool load_ue_config_from_yaml(Config& cfg, const std::string& filepath) {
                 cfg, resource_preview, "UE config")) {
             return false;
         }
-        if (cfg.power_control.phase4.enabled && !cfg.uplink.enabled) {
+        if (power_control_dynamic_mode_enabled(cfg.power_control) &&
+            !cfg.uplink.enabled) {
             LOG_G_ERROR_M(Config)
-                << "Power_Control_Phase4 on UE requires uplink.enabled=true "
+                << "Dynamic power control on UE requires uplink.enabled=true "
                    "for plan acknowledgement.";
             return false;
         }

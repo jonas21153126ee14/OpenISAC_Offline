@@ -135,8 +135,8 @@ DatasetLoader 會拒絕未知 ID。
 | --- | --- | --- | --- | --- |
 | 完全關閉／legacy | `enabled: false`, `optimizer_enabled: false`, `dynamic_enabled: false` | `enabled: false`, `dynamic_enabled: false` | 可關 | 不使用逐子載波 plan |
 | 靜態 plan | `enabled: true`, optimizer/dynamic 關閉 | `enabled: true`, dynamic 關閉 | 非必要 | BS/UE 必須放入完全相同的 plan |
-| Phase3 候選觀察 | `enabled: false`, `optimizer_enabled: true`, `dynamic_enabled: false` | optimizer/dynamic 關閉 | BS/UE 都開 | 產生並記錄 candidate，但不套用 |
-| Phase4 動態閉迴路 | `enabled: false`, `optimizer_enabled: true`, `dynamic_enabled: true` | `enabled: false`, `dynamic_enabled: true` | BS/UE 都開 | BS 發布、UE ACK，雙方於相同 frame 啟用 plan |
+| Phase3 候選觀察 | `enabled: true`, `optimizer_enabled: true`, `dynamic_enabled: false` | `enabled: false`, optimizer/dynamic 關閉 | BS/UE 都開 | 產生並記錄 candidate，但不套用 |
+| Phase4 動態閉迴路 | `enabled: true`, `optimizer_enabled: true`, `dynamic_enabled: true` | `enabled: true`, `optimizer_enabled: false`, `dynamic_enabled: true` | BS/UE 都開 | BS 發布、UE ACK，雙方於相同 frame 啟用 plan |
 
 靜態 APSK 測試是在 **BS.yaml 與 UE.yaml 同時**放入相同 section，例如：
 
@@ -160,6 +160,7 @@ power_control:
 [`Power_Control_Phase1_Mixed7.yaml`](Power_Control/config/Power_Control_Phase1_Mixed7.yaml)，
 全 256QAM 可使用
 [`Power_Control_Phase1_256QAM.yaml`](Power_Control/config/Power_Control_Phase1_256QAM.yaml)。
+`enabled` 是整套 Power Control 的總開關；設為 false 時，optimizer/dynamic 子開關也必須為 false。
 動態 BS 參數參考
 [`Power_Control_Phase4_BS_Dynamic.yaml`](Power_Control/config/Power_Control_Phase4_BS_Dynamic.yaml)；
 UE 只能設定 `optimizer_enabled: false`。Phase3/4 需要 reciprocal uplink CSI，因此 BS 與 UE
@@ -167,8 +168,7 @@ UE 只能設定 `optimizer_enabled: false`。Phase3/4 需要 reciprocal uplink C
 
 APSK 沒有獨立布林開關：靜態模式以 plan 中是否出現 `8APSK`、`16APSK`、`32APSK` 決定；
 動態 optimizer 目前固定搜尋全部七種星座，尚不能只用 YAML 排除 APSK。要完全關閉 Power
-Control，必須同時關閉 BS 的 `enabled/optimizer_enabled/dynamic_enabled` 與 UE 的
-`enabled/dynamic_enabled`，不能只改其中一端。
+Control，必須同時關閉 BS 與 UE 的 `enabled/optimizer_enabled/dynamic_enabled`，不能只改其中一端。
 
 更完整的 Phase0-4 契約與測試請看 [Power Control 索引](Power_Control/README.md)。
 

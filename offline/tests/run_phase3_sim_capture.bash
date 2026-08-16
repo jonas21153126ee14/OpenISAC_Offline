@@ -54,6 +54,7 @@ sed -i \
 
 if [[ "${POWER_CONTROL_PHASE3_OPTIMIZER:-false}" == "true" ]]; then
     sed -i \
+        -e '/^power_control:/,/^# ===== Downlink =====/ s/^  enabled: false.*$/  enabled: true/' \
         -e '/^power_control:/,/^# ===== Downlink =====/ s/^  optimizer_enabled: false.*$/  optimizer_enabled: true/' \
         -e '/^  optimizer_enabled: true/a\
   optimizer_sensing_mode: MF\
@@ -80,6 +81,7 @@ fi
 
 if [[ "${POWER_CONTROL_PHASE4_DYNAMIC:-false}" == "true" ]]; then
     sed -i \
+        -e '/^power_control:/,/^# ===== Downlink =====/ s/^  enabled: false.*$/  enabled: true/' \
         -e '/^power_control:/,/^# ===== Downlink =====/ s/^  dynamic_enabled: false.*$/  dynamic_enabled: true/' \
         -e '/^power_control:/,/^# ===== Downlink =====/ s/^  optimizer_minimum_average_rate: 2.0$/  optimizer_minimum_average_rate: 8.0/' \
         -e '/^power_control:/,/^# ===== Downlink =====/ s/^  optimizer_update_interval_frames: 4$/  optimizer_update_interval_frames: 128/' \

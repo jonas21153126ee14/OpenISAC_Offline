@@ -79,11 +79,11 @@ ofdm_frame:
   midframe_pilot_seed: 1296453708  # Deterministic mid-frame BPSK pilot seed; must match TX/RX
 
 # ===== Static constellation / power allocation =====
-# Keep disabled for legacy bit-exact QPSK. See docs/Power_Control/config for enabled examples.
+# `enabled` is the master switch. The other fields select fixed or dynamic mode.
 power_control:
-  enabled: false
-  optimizer_enabled: false  # Phase 3 BS CSI optimizer; generated plans are not transmitted yet.
-  dynamic_enabled: false  # Phase 4 in-band plan announcement/ACK/activation.
+  enabled: false  # false disables the complete Power Control system.
+  optimizer_enabled: false  # true on BS enables CSI-based plan generation.
+  dynamic_enabled: false  # true applies generated plans after announcement/ACK.
 
 # ===== Downlink =====
 downlink:
