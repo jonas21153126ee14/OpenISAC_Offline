@@ -67,7 +67,7 @@ class DocumentationContractTests(unittest.TestCase):
         self.assertIn("./ChannelSimulator BS.yaml", text)
         self.assertIn("./BS", text)
         self.assertIn("./UE", text)
-        self.assertIn("build/run/<RUN_ID>", text)
+        self.assertIn("build/data/<RUN_ID>", text)
         self.assertIn("dynamic_constellation_counts_by_role", text)
         self.assertIn("PowerControlCase2Report", text)
         self.assertNotIn("build/bin", text)
