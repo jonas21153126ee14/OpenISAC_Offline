@@ -1,7 +1,0 @@
-﻿dataset_id,frames_observed,observations,peak_magnitude_db,range_m,role,velocity_mps
-deep_notch_tdl_snr20_bs,28,28,-25.878658294677734,29.979245799999983,bs_monostatic_rx_ch0,5.421593930844909
-deep_notch_tdl_snr20_bs,28,28,-31.405014038085938,74.94811449999999,bs_monostatic_rx_ch0,-2.7107969654224546
-deep_notch_tdl_snr20_bs,1,1,-43.21920394897461,119.9169832,bs_monostatic_rx_ch0,2.7107969654224537
-deep_notch_tdl_snr20_ue,21,21,-72.04864501953125,78.80258896,ue_bistatic,-5.4215939308449075
-deep_notch_tdl_snr20_ue,11,11,-66.06594848632812,31.06940019272727,ue_bistatic,5.4215939308449075
-deep_notch_tdl_snr20_ue,1,1,-79.29592895507812,125.91283236,ue_bistatic,-5.4215939308449075
