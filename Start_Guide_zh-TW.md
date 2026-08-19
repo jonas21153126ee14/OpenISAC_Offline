@@ -3,154 +3,9 @@
 本文件是 OpenISAC Power_Control Offline 的主要操作入口。
 模擬與實體 USRP 都使用同一套 Dataset、分析器與 Replay；
 差別只有 radio backend、硬體同步與啟動方式。
+## 1. Ubuntu 從零安裝
 
-```text
-Communication
-├── DL: BS → UE
-└── UL: UE → BS
-Sensing
-├── Monostatic: BS → Target → BS
-└── Bistatic: BS → Target → UE
-```
-
-以下假設專案位於：
-
-```text
-~/workarea/OpenISAC_Offline
-```
-## 1. 系統會保存什麼
-
-`profile: isac_full` 會在同一次 Run 保存四條量測路徑：
-
-| 路徑 | Dataset role | 主要資料 |
-| --- | --- | --- |
-| DL | `bs_downlink_tx`、`ue_downlink_rx` | payload、bits、QPSK、IQ、Grid、channel、LLR、packet identity |
-| UL | `ue_uplink_tx`、`bs_uplink_rx` | 同上，另含 TDD/FDD active window 與 timing metadata |
-| Monostatic | `bs_monostatic_rx_ch<N>` | paired IQ/Grid、pre/post-MTI channel、runtime RD |
-| Bistatic | `ue_bistatic` | paired Grid、pre/post-MTI channel、runtime RD、LOS range reference |
-
-分析後會得到：
-
-- BS 通訊報告與 UE 通訊報告；
-- BS monostatic 感測報告與 UE bistatic 感測報告；
-- 跨端整合報告、CSV、星座圖、RD 圖與 RD 慢放影片。
-
-Offline 系統如何掛接 OpenISAC runtime，請看
-[Offline 系統運作與 OpenISAC 整合](docs/Offline/Offline_System_Architecture_zh-TW.md)。
-
-## 2. `config/` 中保留的設定
-
-`config/` 僅保留五份可直接作為入口的 YAML，對應三種正式情境：
-
-| 設定檔 | 用途 | ChannelSimulator |
-| --- | --- | --- |
-| `BS_Sim_Record.yaml` | 模擬 BS、DL/UL、monostatic 與 Recorder | 需要 |
-| `UE_Sim_Record.yaml` | 模擬 UE、DL/UL、bistatic 與 Recorder | 需要 |
-| `BS_N310_Monostatic.yaml` | 單台 N310／單台 PC，BS monostatic sensing | 不需要 |
-| `BS_N310_Bistatic.yaml` | 雙站的 BS PC／N310 | 不需要 |
-| `UE_N310_Bistatic.yaml` | 雙站的 UE PC／N310 | 不需要 |
-
-
-### 2.1 `offline_recorder.profile` 可選值
-
-`profile` 只能使用下列 8 個小寫值；拼字或大小寫錯誤會使程式在啟動時回報
-`unknown offline recorder profile` 並停止。表中的資料種類是未設定 `save_*` 覆寫值時的預設：
-
-| `profile` | 會啟用的錄製 hook | 預設保存的可用資料 | 適用情境 |
-| --- | --- | --- | --- |
-| `metadata_only` | 通訊 TX、RX | metadata；不保存 IQ/Grid/bits/channel/LLR/RD | 只檢查時序、frame identity、事件與 Recorder 負載 |
-| `communication_minimal` | 通訊 TX、RX | Grid、bits、channel、LLR；不保存 raw IQ 或 RD | 節省空間的 BER/BLER/EVM、封包與通道分析 |
-| `communication_full` | 通訊 TX、RX | raw IQ、Grid、bits、channel、LLR；不保存 RD | 完整 DL/UL 通訊分析與 IQ Replay |
-| `sensing_paired` | monostatic、bistatic sensing | paired raw IQ/Grid、channel；不保存 runtime RD | 保存可重算 RD 的配對感測輸入，降低 RD 檔案空間 |
-| `sensing_full` | monostatic、bistatic sensing | paired raw IQ/Grid、channel、runtime RD | 完整感測分析；N310 單站模板必須使用此值 |
-| `isac_full` | 通訊 TX/RX 與 sensing | raw IQ、Grid、bits、channel、LLR、runtime RD | 同時分析通訊與感測；N310 雙站及模擬模板使用此值 |
-| `tx_only` | 只限通訊 TX | raw IQ、Grid、bits；不保存 RX、channel、LLR、RD 或 sensing | 發射端除錯；不能用於 monostatic/bistatic 感測分析 |
-| `rx_only` | 只限通訊 RX | raw IQ、Grid、bits、channel、LLR；不保存 TX、RD 或 sensing | 接收端與解調除錯；不能用於感測分析 |
-
-每個 frame 的 metadata 都會照常保存；表中的「預設保存」只表示該 hook 實際產生對應資料時，Recorder 是否要求寫出該 artifact。可在 `offline_recorder` 下用 `save_raw_iq`、`save_grid`、`save_bits`、`save_channel`、`save_llr`、`save_rd` 個別覆寫 profile 的 artifact 預設值。例如：
-
-```yaml
-offline_recorder:
-  profile: communication_full
-  save_raw_iq: false
-  save_llr: false
-```
-
-`save_*` 不會改變 profile 啟用的 hook：`tx_only` 即使設定 `save_rd: true`，仍然沒有 sensing RX 資料，無法事後重建 RD。需要單站感測時使用 `sensing_full`；需要同一 Run 的通訊與感測時使用`isac_full`。設定完成後應先執行 `scripts/preflight_recording.py`，由容量估算反映實際 profile 與
-`save_*` 組合。
-
-### 2.2 Power Control 與 APSK 架構
-
-Power Control 只作用於通訊 payload RE；同步、header、comb pilot、sensing pilot 與 guard RE 仍使用原本的固定格式。完整閉迴路如下：
-
-```text
-UE uplink pilot -> BS per-subcarrier CSI -> EWMA/floor/normalization
-                -> Phase2 MF/RF optimizer
-                -> constellation[k] + power_linear[k]
-                -> Phase4 announcement/ACK/activation
-                -> BS mapper / UE plan-aware max-log demapper
-                -> Offline metadata, events, BER/EVM and safety analysis
-```
-
-目前星座目錄包含 QPSK、16QAM、64QAM、256QAM、8APSK、16APSK 與 32APSK。每個星座皆零均值、單位平均符號能量，實際子載波符號為
-`sqrt(power_linear[k]) * constellation[k][label]`。固定 APSK 幾何為：
-
-| 星座 | bits/symbol | ring 點數 | 正規化前半徑比例 |
-| --- | ---: | --- | --- |
-| 8APSK | 3 | `[4, 4]` | `[1, 2.85]` |
-| 16APSK | 4 | `[4, 12]` | `[1, 1.90]` |
-| 32APSK | 5 | `[8, 8, 16]` | `[1, 1.50, 2.00]` |
-
-第二篇論文提出的「新型 APSK」則是可調的 `2^m`-APSK family：以 ring 數 `K_m`、各 ring 點數 `N_k`、半徑 `r_k` 與相位 `phi_k` 控制通訊與感測取捨。較大的 minimum Euclidean distance 有利於通訊；較小的符號能量變異 `Var(|X|^2)` 有利於感測，單 ring PSK 是其 constant-modulus 感測端點。論文 Fig. 2 的 A-C 是 64APSK、Fig. 3 的 D-F 是 16APSK 參數點。
-
-**目前能力邊界：第二篇論文的 parametric family 與 A-F 星座尚未加入程式。** 現行的 8/16/32APSK 是第一篇論文 Case 2 release 的固定候選，不能稱為 A-F 新型 APSK；目前也沒有 `novel_apsk_enabled` 開關。後續實作 A-F 時必須同步擴充 C++ constellation ID/catalog、wire plan、Python schema、BS/UE mapper/demapper、BER threshold 與測試，否則舊版 UE 與 DatasetLoader 會拒絕未知 ID。
-
-#### 2.2.1 開啟與關閉模式
-
-| 模式 | BS `power_control` | UE `power_control` | uplink | 行為 |
-| --- | --- | --- | --- | --- |
-| 完全關閉／legacy | `enabled: false`, `optimizer_enabled: false`, `dynamic_enabled: false` | `enabled: false`, `dynamic_enabled: false` | 可關 | 不使用逐子載波 plan |
-| 靜態 plan | `enabled: true`, optimizer/dynamic 關閉 | `enabled: true`, dynamic 關閉 | 非必要 | BS/UE 必須放入完全相同的 plan |
-| Phase3 候選觀察 | `enabled: true`, `optimizer_enabled: true`, `dynamic_enabled: false` | `enabled: false`, optimizer/dynamic 關閉 | BS/UE 都開 | 產生並記錄 candidate，但不套用 |
-| Phase4 動態閉迴路 | `enabled: true`, `optimizer_enabled: true`, `dynamic_enabled: true` | `enabled: true`, `optimizer_enabled: false`, `dynamic_enabled: true` | BS/UE 都開 | BS 發布、UE ACK，雙方於相同 frame 啟用 plan |
-
-靜態 APSK 測試是在 **BS.yaml 與 UE.yaml 同時**放入相同 section，例如：
-
-```yaml
-power_control:
-  enabled: true
-  optimizer_enabled: false   # UE 必須維持 false
-  dynamic_enabled: false
-  plan_id: 1101
-  activation_frame: 0
-  default_constellation: 16APSK
-  default_power_linear: 1.0
-  minimum_average_rate: 0.0
-  ber_threshold: 1.0e-4
-  coherent_symbols: 16
-  allocations:
-    - {first_subcarrier: 0, last_subcarrier: 1023, constellation: 16APSK, power_linear: 1.0}
-```
-
-混合七星座可使用
-[`Power_Control_Phase1_Mixed7.yaml`](Power_Control/config/Power_Control_Phase1_Mixed7.yaml)，
-全 256QAM 可使用
-[`Power_Control_Phase1_256QAM.yaml`](Power_Control/config/Power_Control_Phase1_256QAM.yaml)。
-`enabled` 是整套 Power Control 的總開關；設為 false 時，optimizer/dynamic 子開關也必須為 false。
-動態 BS 參數參考
-[`Power_Control_Phase4_BS_Dynamic.yaml`](Power_Control/config/Power_Control_Phase4_BS_Dynamic.yaml)；
-UE 只能設定 `optimizer_enabled: false`。Phase3/4 需要 reciprocal uplink CSI，因此 BS 與 UE
-的 `uplink.enabled` 都必須是 `true`。
-
-APSK 沒有獨立布林開關：靜態模式以 plan 中是否出現 `8APSK`、`16APSK`、`32APSK` 決定；
-動態 optimizer 目前固定搜尋全部七種星座，尚不能只用 YAML 排除 APSK。要完全關閉 Power
-Control，必須同時關閉 BS 與 UE 的 `enabled/optimizer_enabled/dynamic_enabled`，不能只改其中一端。
-
-更完整的 Phase0-4 契約與測試請看 [Power Control 索引](docs/Power_Control/README.md)。
-
-## 3. Ubuntu 從零安裝
-
-建議 Ubuntu 24.04。Terminal 位置不限：
+建議 Ubuntu 24.04
 
 ```bash
 sudo apt update
@@ -163,8 +18,25 @@ sudo apt install -y \
 
 sudo uhd_images_downloader
 ```
+### 1.1 安裝 AFF3CT Release
 
-取得專案：
+```bash
+git clone --branch v4.1.2 --depth 1 \
+  https://github.com/aff3ct/aff3ct.git /tmp/aff3ct
+git -C /tmp/aff3ct submodule update --init --recursive
+
+cmake -S /tmp/aff3ct -B /tmp/aff3ct/build-release \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_INSTALL_PREFIX=/opt/aff3ct \
+  -DAFF3CT_COMPILE_EXE=OFF \
+  -DAFF3CT_COMPILE_SHARED_LIB=ON \
+  -DSPU_STACKTRACE=OFF \
+  -DSPU_STACKTRACE_SEGFAULT=OFF
+cmake --build /tmp/aff3ct/build-release --parallel
+sudo cmake --install /tmp/aff3ct/build-release
+sudo ldconfig
+```
+### 1.2 取得專案：
 
 ```bash
 mkdir -p ~/workarea
@@ -183,26 +55,9 @@ python3 -m pip install --upgrade pip
 python3 -m pip install -r requirements.txt
 ```
 
-### 3.1 安裝 AFF3CT Release
 
-```bash
-git clone --branch v4.1.2 --depth 1 \
-  https://github.com/aff3ct/aff3ct.git /tmp/aff3ct
-git -C /tmp/aff3ct submodule update --init --recursive
 
-cmake -S /tmp/aff3ct -B /tmp/aff3ct/build-release \
-  -DCMAKE_BUILD_TYPE=Release \
-  -DCMAKE_INSTALL_PREFIX=/opt/aff3ct \
-  -DAFF3CT_COMPILE_EXE=OFF \
-  -DAFF3CT_COMPILE_SHARED_LIB=ON \
-  -DSPU_STACKTRACE=OFF \
-  -DSPU_STACKTRACE_SEGFAULT=OFF
-cmake --build /tmp/aff3ct/build-release --parallel
-sudo cmake --install /tmp/aff3ct/build-release
-sudo ldconfig
-```
-
-## 4. 建立 Release build
+### 1.3. 建立 Release build
 
 Terminal：`~/workarea/OpenISAC_Offline`
 
@@ -212,10 +67,10 @@ cmake -S . -B build \
   -DAFF3CT_ROOT=/opt/aff3ct
 cmake --build build --parallel
 ```
-## 5. 進行錄製
+## 2 進行錄製
 
 詳情看[模擬實驗](docs/Simulation_Guide.md) or [實作實驗](docs/Implenment_Guide.md)
-## 6. 只選擇資料夾檢查錄製結果
+## 3. 只選擇資料夾檢查錄製結果
 
 Terminal：`~/workarea/OpenISAC_Offline`
 
@@ -244,7 +99,7 @@ python3 -B scripts/check_recording.py \
   build/data/sim_record_run001
 ```
 
-## 7. 通訊效能分析與 matched
+## 4. 通訊效能分析與 matched
 
 Terminal：`~/workarea/OpenISAC_Offline`
 
@@ -272,7 +127,7 @@ analysis/communication/
 └── constellation_bs_uplink_rx_payload_only.png
 ```
 
-### 7.1 matched 如何運作
+### 4.1 matched 如何運作
 
 每個 TX packet 在進入 LDPC/QPSK 前都有協定層 16-bit `packet_sequence`。Recorder 在 TX frame 的
 `tx_packets` 保存 sequence、payload offset/size、coded-bit offset 與 QPSK offset。RX 只有在真正
@@ -302,7 +157,7 @@ sequence 才能證明 TX/RX 描述同一個封包。frame 一對一限制也避�
 和 coded BER、SER、matched coverage 一起看。`*_all_re.png` 包含 sync、pilot、guard 與 zero RE，
 不會只有四群；QPSK payload 請看 `*_payload_only.png`。
 
-### 7.2 Power Control／APSK 分析應看到什麼
+### 4.2 Power Control／APSK 分析應看到什麼
 
 先執行一般錄製與通訊分析，再做 Power Control 安全檢查：
 
@@ -346,7 +201,7 @@ native subcarrier、正規化 channel gain、星座名稱與 `power_linear`；�
 最佳化結果，不能只因沒有 mixed constellation 就判定失敗。圖中的紅色 channel-gain 曲線是
 事後由 BS uplink capture 重算，並非產生該 plan 時的完整 Phase3 EWMA/floor snapshot。
 
-## 8. 感測效能分析、RD 圖與慢放影片
+## 5. 感測效能分析、RD 圖與慢放影片
 
 Terminal：`~/workarea/OpenISAC_Offline`
 
@@ -354,11 +209,7 @@ Terminal：`~/workarea/OpenISAC_Offline`
 python3 -B scripts/analyze_sensing_recording.py
 ```
 
-選擇實驗父資料夾。感測分析不會自動開啟任何圖片，避免數十張 RD 圖打斷操作。每個 Dataset/role
-預設最多產生 20 張 PNG，接著使用 ffmpeg 建立兩種 MP4：
-
-- `*_0p1x.mp4`：原始 10 fps 時序的 0.1 倍速，每張約顯示 1 秒；
-- `*_0p01x.mp4`：0.01 倍速，每張約顯示 10 秒。
+選擇實驗父資料夾。感測分析不會自動開啟任何圖片，避免數十張 RD 圖打斷操作。每個 Dataset/role 預設最多產生 20 張 PNG，接著使用 ffmpeg 建立MP4：
 
 輸出：
 
@@ -373,10 +224,8 @@ analysis/sensing/
 ├── sensing_tracks.csv
 ├── rd_<dataset>_<role>_mti_on_<frame>.png
 ├── rd_<dataset>_<role>_mti_off_<frame>.png
-├── rd_video_<dataset>_<role>_mti_on_0p1x.mp4
-├── rd_video_<dataset>_<role>_mti_on_0p01x.mp4
-├── rd_video_<dataset>_<role>_mti_off_0p1x.mp4
-└── rd_video_<dataset>_<role>_mti_off_0p01x.mp4
+├── rd_video_<dataset>_<role>_mti_on.mp4
+├── rd_video_<dataset>_<role>_mti_off.mp4
 ```
 
 RD 圖固定為 X 軸 Doppler/radial velocity、Y 軸 Range。分析器重算 range IFFT/Doppler FFT、比較
@@ -390,18 +239,12 @@ stateful 重建）產生 MTI ON 結果。兩組 PNG、影片與 `sensing_mti_com
 與 ON 的零速度帶功率差，正值越大代表靜止雜波抑制越明顯。MTI OFF 的 CFAR 允許零 Doppler
 候選，MTI ON 則排除 DC bin，因此 OFF 圖可標出靜止反射體，而 ON 圖聚焦移動目標。
 
-需要改變視窗時可加 `--maximum-range-m` 與 `--maximum-absolute-velocity-mps`，但比較不同 Run 時應
-保持相同視窗，否則 CFAR 候選區域與統計基準不同。
-
-可用 `--max-plots 50` 調整每個 role 的影片 frame 數；`--no-videos` 只保留 PNG；`--no-plots`
-則不產生 PNG 和影片。影片生成失敗會顯示 ffmpeg 錯誤並保留所有分析報告與 PNG。
-
-## 9. Replay 的目的與效果
+## 6. Replay 的目的與效果
 
 Replay 的目的不是再次發射 RF，而是把 Dataset 保存的接收端中間資料重新送入參考 DSP，使同一段
 錄製可以反覆驗證演算法、比較版本與重現當時的圖形。
 
-### 9.1 IQ Replay
+### 6.1 IQ Replay
 
 ```bash
 python3 -B scripts/replay_dataset.py \
@@ -414,7 +257,7 @@ IQ mode 從 `rx_raw_iq.bin` 開始，依 metadata 取出 active window，重做 
 adapter，再和錄製時 Grid 比較。`recorded_grid_allclose: true` 表示 Offline DSP 對同一輸入重建出
 相同 Grid，可用於確認演算法變更沒有破壞基準行為。
 
-### 9.2 Grid Replay
+### 6.2 Grid Replay
 
 ```bash
 python3 -B scripts/replay_dataset.py \
@@ -430,36 +273,7 @@ decoder。因為輸入本身就是 recorded grid，沒有第二份前級 Grid �
 post-MTI Replay 成功時 `runtime_offline_correlation >= 0.999` 且 NMSE 接近 0。Replay 不能補回
 沒有保存的 artifact，也不能取代新的 RF 實驗；它重現的是「相同輸入下的 DSP 結果」。
 
-
-
-## 11. 長時間與高雜訊測試
-
-100 倍通訊 Recorder 壓力測試：
-
-```bash
-bash offline/tests/run_communication_stress_scenario.bash \
-  ./build ./build/data/long_comm_10000_run001 \
-  long_comm_10000_run001 bs-first 3 40 0 10000 60 strict
-```
-
-此腳本使用 storage-efficient `communication_minimal`，保存 packet identity、bits、payload 與 LLR，
-可計算 BER/SER，但不保存 Grid/Channel，所以 EVM、星座圖與 sensing 不適用。完整 `isac_full`
-10,000-frame 測試必須先依 preflight 準備足夠 SSD。
-
-DL 以 `target_snr_db` 控制；UL 則固定 DL SNR，透過最後一個參數 `noise_power_dbfs` 控制。多點結果用：
-
-```bash
-python3 -B scripts/verify_communication_noise_sweep.py \
-  --direction downlink --axis snr_db \
-  --point 40 <40dB-report.json> \
-  --point 10 <10dB-report.json> \
-  --point 5 <5dB-report.json> \
-  --output build/data/noise_sweep_downlink
-```
-
-`trend_ok=true` 才表示通道品質下降時 coded BER/SER 上升，matched coverage 沒有不合理反向增加。
-
-## 12. 完整成功定義與診斷資料
+## 7. 完整成功定義與診斷資料
 
 一次正式 Run 必須符合：
 
@@ -484,5 +298,3 @@ sim_record_run001/
     ├── communication/
     └── sensing/
 ```
-
-常見問題請看 [OpenISAC Offline 常見問題與解決方法](Offline/Common_Issues_And_Solutions_zh-TW.md)。
