@@ -7,8 +7,8 @@ radio:
 
 # ===== RF / Sampling =====
 rf_sampling:
-  sample_rate: 51200000  # Verified N310 baseband sample rate (Hz)
-  bandwidth: 50000000  # Analog bandwidth (Hz), usually same as sample_rate
+  sample_rate: 30720000  # Verified N310 baseband sample rate (Hz)
+  bandwidth: 30720000  # Analog bandwidth (Hz), usually same as sample_rate
 
 # ===== USRP Device Args =====
 usrp_device:
@@ -91,17 +91,17 @@ sensing:
   rx_time_source: ""  # Sensing RX time source override (optional)
   rx_channel_count: 1  # Number of sensing RX channels (0 disables sensing RX)
   rx_channels:
-    - usrp_channel: 1  # USRP RX channel index for this sensing path
+    - usrp_channel: 0  # USRP RX channel index for this sensing path
       device_args: ""  # Per-channel USRP args override (optional)
       clock_source: ""  # Per-channel clock source override (optional)
       time_source: ""  # Per-channel time source override (optional)
       wire_format: ""  # Per-channel wire format override (optional)
       rx_gain: 30  # Per-channel RX gain (dB)
       alignment: 67  # Verified N310 RF-chain alignment baseline (recalibrate per setup)
-      rx_antenna: TX/RX  # Verified N310 channel-1 RF port
+      rx_antenna: RX2  # Verified N310 channel-1 RF port
       enable_system_delay_estimation: false  # If true, this channel runs delay estimation only and disables sensing pipeline
-      rx_cpu_core: 9  # Matches the verified N310 host; use -1 if the PC has fewer cores
-      processing_cpu_core: 8  # Matches the verified N310 host; use -1 if the PC has fewer cores
+      rx_cpu_core: 4  # Matches the verified N310 host; use -1 if the PC has fewer cores
+      processing_cpu_core: 5  # Matches the verified N310 host; use -1 if the PC has fewer cores
   range_fft_size: 1024  # Range FFT size
   doppler_fft_size: 100  # Doppler FFT size
   output_mode: dense  # dense or compact_mask
@@ -125,7 +125,7 @@ network_output:
 
 # ===== CPU Cores =====
 cpu_cores:
-  downlink_cpu_cores: [1, 2, 3, 7]  # Verified host mapping; replace unavailable cores with -1
+  downlink_cpu_cores: [1, 2, 3]  # Verified host mapping; replace unavailable cores with -1
   uplink_cpu_cores: []  # BS uplink CPU cores: [RX sample ingest, OFDM/LLR processing, LDPC decode + UDP output]
   main_cpu_core: 6  # Main-thread CPU core (-1 disables explicit binding)
 

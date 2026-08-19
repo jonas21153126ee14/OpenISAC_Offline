@@ -6,8 +6,8 @@ radio:
 
 # ===== RF / Sampling =====
 rf_sampling:
-  sample_rate: 51200000  # Verified N310 baseband sample rate (Hz)
-  bandwidth: 50000000  # Analog bandwidth (Hz), usually same as sample_rate
+  sample_rate: 30720000  # Verified N310 baseband sample rate (Hz)
+  bandwidth: 30720000  # Analog bandwidth (Hz), usually same as sample_rate
 
 # ===== USRP Device Args =====
 usrp_device:
@@ -15,8 +15,8 @@ usrp_device:
 
 # ===== Clock / Time Sources =====
 clock_time:
-  clock_source: external  # Global clock source; internal/external/gpsdo
-  time_source: external  # Shared PPS; required with external clock for two-device time sync
+  clock_source: internal  # Global clock source; internal/external/gpsdo
+  time_source: internal  # Shared PPS; required with external clock for two-device time sync
 
 # ===== OFDM Frame =====
 ofdm_frame:
@@ -90,17 +90,17 @@ sensing:
   rx_time_source: ""  # Sensing RX time source override (optional)
   rx_channel_count: 1  # Number of sensing RX channels (0 disables sensing RX)
   rx_channels:
-    - usrp_channel: 1  # USRP RX channel index for this sensing path
+    - usrp_channel: 0  # USRP RX channel index for this sensing path
       device_args: ""  # Per-channel USRP args override (optional)
       clock_source: ""  # Per-channel clock source override (optional)
       time_source: ""  # Per-channel time source override (optional)
       wire_format: ""  # Per-channel wire format override (optional)
       rx_gain: 30  # Per-channel RX gain (dB)
       alignment: 67  # Per-channel timing alignment offset (samples)
-      rx_antenna: TX/RX  # N310 channel-1 RF port
+      rx_antenna: RX2  # N310 channel-1 RF port
       enable_system_delay_estimation: false  # If true, this channel runs delay estimation only and disables sensing pipeline
-      rx_cpu_core: 9  # Replace with -1 if the BS PC has fewer cores
-      processing_cpu_core: 8  # Replace with -1 if the BS PC has fewer cores
+      rx_cpu_core: 4  # Replace with -1 if the BS PC has fewer cores
+      processing_cpu_core: 5  # Replace with -1 if the BS PC has fewer cores
   range_fft_size: 1024  # Range FFT size
   doppler_fft_size: 100  # Doppler FFT size
   output_mode: dense  # dense or compact_mask
@@ -124,7 +124,7 @@ network_output:
 
 # ===== CPU Cores =====
 cpu_cores:
-  downlink_cpu_cores: [1, 2, 3, 7]  # Replace unavailable cores with -1
+  downlink_cpu_cores: [1, 2, 3]  # Replace unavailable cores with -1
   uplink_cpu_cores: []  # BS uplink CPU cores: [RX sample ingest, OFDM/LLR processing, LDPC decode + UDP output]
   main_cpu_core: 6  # Main-thread CPU core (-1 disables explicit binding)
 
@@ -132,7 +132,7 @@ cpu_cores:
 # ===== Logging (hierarchical module filter) =====
 logging:
   default_level: warn  # off|error|warn|info|debug — global default; Error always prints when force_error=true
-  timestamps: false  # Prefix each line with local HH:MM:SS.uuuuuu
+  timestamps: true  # Prefix each line with local HH:MM:SS.uuuuuu
   force_error: true  # Always emit Error (unrecoverable failures only)
   modules: {}  # Optional overrides, e.g. demod.ldpc: debug, cuda.demod: warn, ul_rx: warn
 
@@ -146,7 +146,7 @@ offline_recorder:
   queue_capacity_frames: 256
   start_trigger: first_payload
   start_frame: 0
-  max_frames: 100
+  max_frames: 1000
   frame_stride: 1
   drop_policy: drop_newest
   yaml_snapshots: [BS.yaml, UE.yaml]

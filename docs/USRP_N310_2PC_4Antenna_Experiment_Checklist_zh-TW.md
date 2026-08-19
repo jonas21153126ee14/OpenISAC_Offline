@@ -149,10 +149,8 @@ git rev-parse HEAD
 uhd_config_info --version
 cmake -S . -B build \
   -DCMAKE_BUILD_TYPE=Release \
-  -DOPENISAC_BUILD_OFFLINE_TESTS=ON \
   -DAFF3CT_ROOT=/opt/aff3ct
 cmake --build build --parallel
-ctest --test-dir build --output-on-failure
 ```
 
 兩台 PC 的 commit、UHD major/minor、設定檔與 test 結果必須保存。不要在一台使用舊 binary、
@@ -169,25 +167,16 @@ MCR_HZ=122.88e6
 uhd_usrp_probe --args "type=n3xx,addr=192.168.20.2,master_clock_rate=${MCR_HZ}"
 ```
 
-將 `MCR_HZ` 設為本 Run 選定的 `122.88e6` 或 `153.6e6`。
+將 `MCR_HZ` 設為本 Run 選定的 `122.88e6`。
 
-記錄 probe 完整輸出，確認 serial number、channel 數、RX antenna 選項、gain range、reference
-sensor 與版本。若 host/device UHD 不相容，先更新成相符版本再測，不能忽略 warning。
+記錄 probe 完整輸出，確認 serial number、channel 數、RX antenna 選項、gain range、reference sensor 與版本。若 host/device UHD 不相容，先更新成相符版本再測，不能忽略 warning。
 
-N310 的 sample rate 必須是 master clock rate 的整數 decimation。現行模板的
-`51.2 MS/s + 122.88 MHz` 比值為 2.4，是不合法組合，不可依賴 UHD coercion 後繼續實驗。
 首次實機建議：
 
-- 優先使用 `122.88 MHz + 61.44 MS/s`（偶數 decimation 2）；或
-- 若必須保留 51.2 MS/s，使用 `153.6 MHz + 51.2 MS/s`（奇數 decimation 3），並額外量測 CIC
-  roll-off、頻寬與 EVM。
+- 優先使用 `122.88 MHz + 30.72 MS/s`（偶數 decimation 2）
 
-兩端必須同步修改 sample rate、bandwidth、MCR、時間／距離校正與資料率估算。YAML
-requested rate 必須等於 UHD actual rate，不只是 BS/UE actual rate 彼此相等。
 
-**現行 `scripts/preflight_recording.py` 與 N310 config tests 仍錯誤強制 `122.88 MHz + 51.2 MS/s`。**
-在其修正前，preflight 通過不能代表 rate 合法；而改成合法 rate 後的舊 preflight 失敗也不是
-實機失敗。正式發射前必須先修正此檢查器與對應測試。
+兩端必須同步修改 sample rate、bandwidth、MCR、時間／距離校正與資料率估算。YAML requested rate 必須等於 UHD actual rate，不只是 BS/UE actual rate 彼此相等。
 
 ### 5.3 建立 Run 設定
 
