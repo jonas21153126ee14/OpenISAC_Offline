@@ -51,12 +51,9 @@ python3 -B scripts/preflight_recording.py \
 位置：`~/workarea/OpenISAC_Offline/build`
 
 ```bash
-stdbuf -oL -eL ./ChannelSimulator BS.yaml \
-  > run/sim_record_run001/channelsimulator.log 2>&1
+stdbuf -oL -eL ./ChannelSimulator 2>&1 | tee -i data/record_001/channelsimulator.log
 ```
-
-畫面沒有持續輸出是正常的，因為輸出寫入 log。Ready 的唯一判準是：
-
+Ready 的唯一判準是：
 ```text
 [ChannelSim] Shared memory ready. Waiting for transmit samples...
 ```
@@ -66,13 +63,7 @@ stdbuf -oL -eL ./ChannelSimulator BS.yaml \
 位置：`~/workarea/OpenISAC_Offline/build`
 
 ```bash
-until grep -q 'Shared memory ready' \
-  run/sim_record_run001/channelsimulator.log; do
-  sleep 1
-done
-
-stdbuf -oL -eL ./BS \
-  > run/sim_record_run001/bs.log 2>&1
+stdbuf -oL -eL ./BS 2>&1 | tee -i data/record_001/bs.log
 ```
 
 ### Terminal 3：UE
@@ -80,8 +71,7 @@ stdbuf -oL -eL ./BS \
 位置：`~/workarea/OpenISAC_Offline/build`
 
 ```bash
-stdbuf -oL -eL ./UE \
-  > run/sim_record_run001/ue.log 2>&1
+stdbuf -oL -eL ./UE 2>&1 | tee -i data/record_001/ue.log
 ```
 
 ### Terminal 4：等待 UE Ready，送 DL/UL payload
@@ -89,11 +79,6 @@ stdbuf -oL -eL ./UE \
 位置：`~/workarea/OpenISAC_Offline`
 
 ```bash
-until grep -q 'receiver state NORMAL' \
-  build/run/sim_record_run001/ue.log; do
-  sleep 1
-done
-
 python3 -B offline/tests/send_udp_payloads.py \
   --host 127.0.0.1 --port 50000 \
   --duration 30 --interval 0.001 --payload-bytes 256 \
