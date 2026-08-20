@@ -592,5 +592,5 @@ plan ID、metadata constraint 與通訊結果驗收。
 - [ ] 未達門檻項目、後續調整與是否需要程式修改。
 
 執行指令與 Offline 分析通則另見
-[OpenISAC Offline Start Guide](Getting_Started_Record_Analyze_Replay_zh-TW.md)；Power Control 契約另見
-[Power Control Phase0-4](Power_Control/README.md)。
+[OpenISAC Offline Start Guide](../Start_Guide_zh-TW.md)；Power Control 架構另見
+[Power Control 系統](Power_Control/README.md)。

@@ -1,5 +1,13 @@
 # OpenISAC Offline 系統運作與 OpenISAC 整合
 
+本文件是 Offline 系統的主要介紹。建議依序閱讀：
+
+1. 本文件：理解 Offline 與即時 BS／UE／Sensing 的整合位置。
+2. [Dataset 格式](Dataset_Format.md)：理解輸出目錄、manifest、frame 與 artifact 契約。
+3. [分析框架規格](Offline_Analysis_Framework_Specification.md)：理解分析器、指標與責任分界。
+4. [Recorder Hook 設計](OpenISAC_Hook_Design.md)：需要修改 C++ capture hook 時再閱讀。
+5. [YAML 設定指南](../Config_Setting.md)：設定 `offline_recorder` 與其他 runtime 參數。
+
 ## 1. 定位
 
 OpenISAC Offline 不是另一套獨立 PHY，也不是從網路封包推測 RF 指標。它直接依附在 OpenISAC
@@ -29,7 +37,7 @@ OpenISAC runtime
         reserve → submit → writer queue
                     │
                     ▼
-        DatasetWriter transaction/commit
+        Dataset transaction／atomic commit
                     │
                     ▼
        DatasetLoader → Analyze / Replay

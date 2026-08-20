@@ -70,6 +70,14 @@ cmake --build build --parallel
 ## 2 進行錄製
 
 詳情看[模擬實驗](docs/Simulation_Guide.md) or [實作實驗](docs/Implenment_Guide.md)
+
+先依場景選擇完整範本，再複製成執行目錄中的 `BS.yaml`／`UE.yaml`：
+
+- 模擬：`config/BS_Sim_Record.yaml`、`config/UE_Sim_Record.yaml`。
+- 單站 N310 BS：`config/BS_N310_Monostatic.yaml`。
+- 雙站 N310：`config/BS_N310_Bistatic.yaml`、`config/UE_N310_Bistatic.yaml`。
+- 所有欄位請查閱[完整 YAML 設定指南](docs/Config_Setting.md)。
+
 ## 3. 只選擇資料夾檢查錄製結果
 
 Terminal：`~/workarea/OpenISAC_Offline`

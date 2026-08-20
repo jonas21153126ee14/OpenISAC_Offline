@@ -1,26 +1,58 @@
-# OpenISAC Power Control 實作階段
+# OpenISAC Power Control 系統
 
-本目錄記錄第一篇論文之「逐子載波星座選擇與功率配置」整合。所有階段統一命名為
-`Power_Control_PhaseN`。
+Power Control 在既有 OpenISAC OFDM 通訊鏈路中，依子載波選擇星座與相對數位功率。它不會直接控制
+N310 的 RF `tx_gain`，`power_linear` 也不是 dBm；RF 輸出仍需由儀器量測並遵守接線、衰減與法規限制。
 
-- [Power Control 手動模擬測試](Manual_Power_Control_Simulation_zh-TW.md)：手動啟動 ChannelSimulator／UE／BS、功能開關、通道與多星座驗證。
-- `Power_Control_Phase0`：建立星座目錄、配置資料契約、離線資料格式與測試基線。
-- `Power_Control_Phase1`：已完成靜態 YAML plan、BS 逐子載波 mapper、UE plan-aware
-  max-log demapper、256QAM/混合七星座 AWGN 模擬與 legacy QPSK regression。
-- `Power_Control_Phase2`：已完成論文頻率選擇性通道的 MF/RF 雙層星座選擇與功率
-  最佳化、Case 2 frozen-reference 回歸與 1024-subcarrier 模擬。
-- [Power_Control_Phase3](Power_Control_Phase3.md)：整合 BS 感測端的 MF/RF 指標、CSI 與配置產生流程。
-- [Power_Control_Phase4](Power_Control_Phase4.md)：整合 UE 通訊接收端、plan/ACK 同步及端到端 BS/UE 動態 256QAM 模擬。
+## 1. 系統位置
 
-目前這個節點已完成到 `Power_Control_Phase4`：Phase3 可由 BS reciprocal uplink CSI 產生候選，
-Phase4 可透過 announcement/ACK 在 BS 與 UE 同步啟用動態 plan。`power_control.enabled` 是整套
-Power Control 的總開關；固定與動態模式都必須設為 true，再由 `optimizer_enabled` 與
-`dynamic_enabled` 選擇模式。正式範本預設三者全關閉；Phase3/4 需要 BS/UE uplink。
-VMware full-ISAC 驗證結果位於 `results/VMware_ISAC_SNR_Sweep_20260813_v2/`。
+```text
+UE uplink waveform
+        │
+        ▼
+BS reciprocal CSI ──► optimizer ──► candidate plan
+                                          │
+                                          ▼
+BS announcement ──► UE stage／ACK ──► BS accept
+        │                                  │
+        └────────下一個有效 DL payload──────┘
+                           │
+                           ▼
+              BS mapper／UE demapper 同步套用 plan
+```
 
-目前 APSK 支援為固定的 8APSK、16APSK 與 32APSK Case2 候選。第二篇 APSK 設計論文的
-parametric family 與 A-F 星座尚未實作，不能以現有 APSK 名稱代稱；詳細能力邊界與開關方式請看
-[Offline Start Guide](../Getting_Started_Record_Analyze_Replay_zh-TW.md#22-power-control-與-apsk-架構)。
+支援的星座名稱為 `QPSK`、`16QAM`、`64QAM`、`256QAM`、`8APSK`、`16APSK`、`32APSK`。
 
-實體兩台 N310／兩台 PC／四天線的 no-PC baseline、Phase3 與 Phase4 待實驗項目請看
-[N310 2PC 4Antenna 實驗清單](../USRP_N310_2PC_4Antenna_Experiment_Checklist_zh-TW.md)。
+## 2. 三種模式
+
+| 模式 | BS 設定 | UE 設定 | 行為 |
+| --- | --- | --- | --- |
+| 關閉 | `enabled: false` | `enabled: false` | 使用原本 QPSK 路徑 |
+| 固定 plan | enabled true、optimizer/dynamic 皆 false | 相同固定 plan | 啟動時建立逐子載波配置 |
+| 動態 plan | enabled/optimizer/dynamic 皆 true | enabled/dynamic true、optimizer false | BS 由 uplink CSI 產生 plan，完成 announcement／ACK 後啟用 |
+
+固定模式可使用 `default_constellation`／`default_power_linear`、完整 `constellations`／`power_linear`
+陣列，或 `allocations` 區段。動態模式的 BS 與 UE 都必須啟用 `uplink.enabled`；optimizer 僅能在 BS 開啟。
+
+## 3. 資料與控制流程
+
+- BS 由 reciprocal uplink CSI 建立候選，不以 simulator 的 `target_snr_db` 直接代替 CSI。
+- optimizer 負責 CSI 平滑、正規化、更新週期、最佳化與候選 plan ID。
+- dynamic protocol 負責 announcement、重送、UE staging、ACK 與 activation。
+- plan 只套用 payload resource elements；同步、pilot、控制訊息與目前 uplink payload 仍使用既有配置。
+- Offline Dataset 會保存 candidate、announced、acknowledged、BS/UE activated 等事件與逐 frame metadata。
+
+## 4. 驗證邊界
+
+- 固定 plan 可驗證 mapper、demapper、星座、相對功率及 Dataset metadata。
+- 動態 plan 必須確認 BS candidate、UE staged、BS ACK accepted，以及 BS/UE activation 都實際出現。
+- `power_control_safety.json` 驗證數位 IQ、平均／峰值功率與 PAPR，不等同 RF connector 實測功率。
+- Simulation 可驗證軟體契約；不能證明兩台 N310 的時脈同步、相位一致性或 RF 安全。
+
+## 5. 相關文件與設定
+
+- [Power Control 手動模擬操作](Manual_Power_Control_Simulation_zh-TW.md)
+- [完整 YAML 設定說明](../Config_Setting.md)
+- [Offline 系統介紹](../Offline/Offline_System_Architecture_zh-TW.md)
+- [兩台 N310／兩台 PC 實驗清單](../USRP_N310_2PC_4Antenna_Experiment_Checklist_zh-TW.md)
+- `config/BS_Sim_Record.yaml`、`config/UE_Sim_Record.yaml`：模擬基線。
+- `docs/Power_Control/config/`：固定與動態 Power Control 區段範例，不是可直接啟動的完整 YAML。

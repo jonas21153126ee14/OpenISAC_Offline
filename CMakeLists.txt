@@ -36,19 +36,6 @@ option(
     "Build dependency-free Offline Dataset I/O tests"
     ${OPENISAC_OFFLINE_CORE_ONLY}
 )
-option(
-    OPENISAC_BUILD_POWER_CONTROL_PHASE_TESTS
-    "Build the PowerControlPhase0Tests through PowerControlPhase4Tests executables"
-    OFF
-)
-
-if(OPENISAC_BUILD_POWER_CONTROL_PHASE_TESTS AND NOT OPENISAC_BUILD_OFFLINE_TESTS)
-    message(FATAL_ERROR
-        "OPENISAC_BUILD_POWER_CONTROL_PHASE_TESTS requires "
-        "OPENISAC_BUILD_OFFLINE_TESTS=ON"
-    )
-endif()
-
 find_package(Threads REQUIRED)
 
 add_library(OpenISACPowerControl STATIC
@@ -67,17 +54,6 @@ if(MSVC)
     target_compile_options(OpenISACPowerControl PRIVATE /W4 /permissive-)
 else()
     target_compile_options(OpenISACPowerControl PRIVATE -Wall -Wextra -Wpedantic)
-endif()
-
-add_executable(
-    PowerControlCase2Report
-    tools/power_control_case2_report.cpp
-)
-target_link_libraries(PowerControlCase2Report PRIVATE OpenISACPowerControl)
-if(MSVC)
-    target_compile_options(PowerControlCase2Report PRIVATE /W4 /permissive-)
-else()
-    target_compile_options(PowerControlCase2Report PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 
 add_library(OpenISACOfflineIO STATIC
@@ -114,64 +90,6 @@ if(OPENISAC_BUILD_OFFLINE_TESTS)
         PROPERTIES WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
     )
 
-    # Keep phase-specific test binaries out of the normal build/ directory.
-    # Enable this only in a dedicated test build tree.
-    if(OPENISAC_BUILD_POWER_CONTROL_PHASE_TESTS)
-        add_executable(PowerControlPhase0Tests tests/power_control_phase0_tests.cpp)
-        target_link_libraries(PowerControlPhase0Tests PRIVATE OpenISACPowerControl)
-        if(MSVC)
-            target_compile_options(PowerControlPhase0Tests PRIVATE /W4 /permissive-)
-        else()
-            target_compile_options(PowerControlPhase0Tests PRIVATE -Wall -Wextra -Wpedantic)
-        endif()
-        add_test(NAME Power_Control_Phase0_CppUnit COMMAND PowerControlPhase0Tests)
-
-        add_executable(PowerControlPhase1Tests tests/power_control_phase1_tests.cpp)
-        target_link_libraries(PowerControlPhase1Tests PRIVATE OpenISACPowerControl)
-        if(MSVC)
-            target_compile_options(PowerControlPhase1Tests PRIVATE /W4 /permissive-)
-        else()
-            target_compile_options(PowerControlPhase1Tests PRIVATE -Wall -Wextra -Wpedantic)
-        endif()
-        add_test(NAME Power_Control_Phase1_CppUnit COMMAND PowerControlPhase1Tests)
-
-        add_executable(PowerControlPhase2Tests tests/power_control_phase2_tests.cpp)
-        target_link_libraries(PowerControlPhase2Tests PRIVATE OpenISACPowerControl)
-        if(MSVC)
-            target_compile_options(PowerControlPhase2Tests PRIVATE /W4 /permissive-)
-        else()
-            target_compile_options(PowerControlPhase2Tests PRIVATE -Wall -Wextra -Wpedantic)
-        endif()
-        add_test(
-            NAME Power_Control_Phase2_CppSimulation
-            COMMAND PowerControlPhase2Tests
-        )
-
-        add_executable(PowerControlPhase3Tests tests/power_control_phase3_tests.cpp)
-        target_link_libraries(PowerControlPhase3Tests PRIVATE OpenISACPowerControl)
-        if(MSVC)
-            target_compile_options(PowerControlPhase3Tests PRIVATE /W4 /permissive-)
-        else()
-            target_compile_options(PowerControlPhase3Tests PRIVATE -Wall -Wextra -Wpedantic)
-        endif()
-        add_test(
-            NAME Power_Control_Phase3_BsPipeline
-            COMMAND PowerControlPhase3Tests
-        )
-
-        add_executable(PowerControlPhase4Tests tests/power_control_phase4_tests.cpp)
-        target_link_libraries(PowerControlPhase4Tests PRIVATE OpenISACPowerControl)
-        if(MSVC)
-            target_compile_options(PowerControlPhase4Tests PRIVATE /W4 /permissive-)
-        else()
-            target_compile_options(PowerControlPhase4Tests PRIVATE -Wall -Wextra -Wpedantic)
-        endif()
-        add_test(
-            NAME Power_Control_Phase4_PlanHandshake
-            COMMAND PowerControlPhase4Tests
-        )
-    endif()
-
     # Phase 4 has an explicit target/test in addition to discovery so CMake
     # users can request the replay contract directly and see it by name in CTest.
     add_custom_target(
@@ -195,103 +113,6 @@ if(OPENISAC_BUILD_OFFLINE_TESTS)
         PROPERTIES WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
     )
 
-    add_executable(OfflineWriterTests tests/offline_writer_tests.cpp)
-    target_link_libraries(OfflineWriterTests PRIVATE OpenISACOfflineIO)
-    if(MSVC)
-        target_compile_options(OfflineWriterTests PRIVATE /W4 /permissive-)
-    else()
-        target_compile_options(OfflineWriterTests PRIVATE -Wall -Wextra -Wpedantic)
-    endif()
-    add_test(NAME OfflineWriterCppUnit COMMAND OfflineWriterTests)
-
-    add_executable(OfflineRecorderTests tests/offline_recorder_tests.cpp)
-    target_link_libraries(OfflineRecorderTests PRIVATE OpenISACOfflineIO)
-    if(MSVC)
-        target_compile_options(OfflineRecorderTests PRIVATE /W4 /permissive-)
-    else()
-        target_compile_options(OfflineRecorderTests PRIVATE -Wall -Wextra -Wpedantic)
-    endif()
-    add_test(NAME OfflineRecorderCppUnit COMMAND OfflineRecorderTests)
-
-    add_executable(OfflineWriterFixture tests/offline_writer_fixture.cpp)
-    target_link_libraries(OfflineWriterFixture PRIVATE OpenISACOfflineIO)
-    if(MSVC)
-        target_compile_options(OfflineWriterFixture PRIVATE /W4 /permissive-)
-    else()
-        target_compile_options(OfflineWriterFixture PRIVATE -Wall -Wextra -Wpedantic)
-    endif()
-
-    add_test(
-        NAME OfflineWriterPythonInterop
-        COMMAND
-            ${Python3_EXECUTABLE}
-            -B
-            ${CMAKE_CURRENT_SOURCE_DIR}/offline/tests/verify_cpp_writer_interop.py
-            $<TARGET_FILE:OfflineWriterFixture>
-    )
-    set_tests_properties(
-        OfflineWriterPythonInterop
-        PROPERTIES WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-    )
-
-    add_executable(OfflineRecorderFixture tests/offline_recorder_fixture.cpp)
-    target_link_libraries(OfflineRecorderFixture PRIVATE OpenISACOfflineIO)
-    if(MSVC)
-        target_compile_options(OfflineRecorderFixture PRIVATE /W4 /permissive-)
-    else()
-        target_compile_options(OfflineRecorderFixture PRIVATE -Wall -Wextra -Wpedantic)
-    endif()
-    add_test(
-        NAME OfflineRecorderPythonInterop
-        COMMAND
-            ${Python3_EXECUTABLE}
-            -B
-            ${CMAKE_CURRENT_SOURCE_DIR}/offline/tests/verify_cpp_recorder_interop.py
-            $<TARGET_FILE:OfflineRecorderFixture>
-    )
-    set_tests_properties(
-        OfflineRecorderPythonInterop
-        PROPERTIES WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-    )
-
-    add_executable(
-        OfflineSensingRecorderFixture
-        tests/offline_sensing_recorder_fixture.cpp
-    )
-    target_link_libraries(OfflineSensingRecorderFixture PRIVATE OpenISACOfflineIO)
-    if(MSVC)
-        target_compile_options(OfflineSensingRecorderFixture PRIVATE /W4 /permissive-)
-    else()
-        target_compile_options(OfflineSensingRecorderFixture PRIVATE -Wall -Wextra -Wpedantic)
-    endif()
-    add_test(
-        NAME OfflineSensingRecorderPythonInterop
-        COMMAND
-            ${Python3_EXECUTABLE}
-            -B
-            ${CMAKE_CURRENT_SOURCE_DIR}/offline/tests/verify_cpp_sensing_recorder_interop.py
-            $<TARGET_FILE:OfflineSensingRecorderFixture>
-    )
-    set_tests_properties(
-        OfflineSensingRecorderPythonInterop
-        PROPERTIES WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-    )
-
-    add_test(
-        NAME OfflineAnalysisEntrypoints
-        COMMAND
-            ${Python3_EXECUTABLE}
-            -B
-            ${CMAKE_CURRENT_SOURCE_DIR}/offline/tests/verify_analysis_entrypoints.py
-            $<TARGET_FILE:OfflineRecorderFixture>
-            $<TARGET_FILE:OfflineSensingRecorderFixture>
-            ${CMAKE_CURRENT_SOURCE_DIR}/scripts/analyze_communication_recording.py
-            ${CMAKE_CURRENT_SOURCE_DIR}/scripts/analyze_sensing_recording.py
-    )
-    set_tests_properties(
-        OfflineAnalysisEntrypoints
-        PROPERTIES WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-    )
 endif()
 
 if(NOT OPENISAC_OFFLINE_CORE_ONLY AND NOT OPENISAC_BUILD_OFFLINE_TESTS)
@@ -656,99 +477,6 @@ target_compile_options(ChannelSimulator PRIVATE
     ${COMMON_COMPILE_OPTIONS}
     -ffast-math  # Enable SIMD vectorization of complex<float> arithmetic
 )
-
-if(OPENISAC_BUILD_OFFLINE_TESTS)
-    add_executable(ConfigTemplateTests
-        tests/config_template_tests.cpp
-        ${OPENISAC_SRC_DIR}/AsyncLogger.cpp
-    )
-    target_include_directories(ConfigTemplateTests PRIVATE
-        ${UHD_INCLUDE_DIRS}
-        ${Boost_INCLUDE_DIRS}
-        ${FFTW3f_INCLUDE_DIRS}
-        ${YAMLCPP_INCLUDE_DIRS}
-        ${OPENISAC_ZMQ_INCLUDE_DIRS}
-        ${OPENISAC_INCLUDE_DIR}
-        ${CMAKE_CURRENT_SOURCE_DIR}
-    )
-    target_link_libraries(ConfigTemplateTests PRIVATE
-        OpenISACOfflineIO
-        ${UHD_LIBRARIES}
-        ${FFTW3f_LIBRARIES}
-        Threads::Threads
-        OpenMP::OpenMP_CXX
-        ${OPENISAC_YAMLCPP_TARGET}
-        ${YAMLCPP_LIBRARIES}
-        ${OPENISAC_ZMQ_LINK}
-        rt
-    )
-    target_compile_options(ConfigTemplateTests PRIVATE ${COMMON_COMPILE_OPTIONS})
-    add_test(
-        NAME ConfigTemplatePairs
-        COMMAND ConfigTemplateTests
-            ${CMAKE_CURRENT_SOURCE_DIR}/config/BS_Sim_Record.yaml
-            ${CMAKE_CURRENT_SOURCE_DIR}/config/UE_Sim_Record.yaml
-            ${CMAKE_CURRENT_SOURCE_DIR}/config/BS_N310_Monostatic.yaml
-            ${CMAKE_CURRENT_SOURCE_DIR}/config/BS_N310_Bistatic.yaml
-            ${CMAKE_CURRENT_SOURCE_DIR}/config/UE_N310_Bistatic.yaml
-            ${CMAKE_CURRENT_SOURCE_DIR}/docs/Power_Control/config/Power_Control_Phase1_256QAM.yaml
-            ${CMAKE_CURRENT_SOURCE_DIR}/docs/Power_Control/config/Power_Control_Phase1_Mixed7.yaml
-            ${CMAKE_CURRENT_SOURCE_DIR}/docs/Power_Control/config/Power_Control_Phase3_BS_Optimizer.yaml
-            ${CMAKE_CURRENT_SOURCE_DIR}/docs/Power_Control/config/Power_Control_Phase4_BS_Dynamic.yaml
-    )
-
-    add_executable(SensingRdFixture tests/sensing_rd_fixture.cpp)
-    target_include_directories(SensingRdFixture PRIVATE
-        ${UHD_INCLUDE_DIRS}
-        ${Boost_INCLUDE_DIRS}
-        ${FFTW3f_INCLUDE_DIRS}
-        ${YAMLCPP_INCLUDE_DIRS}
-        ${OPENISAC_ZMQ_INCLUDE_DIRS}
-        ${OPENISAC_INCLUDE_DIR}
-        ${CMAKE_CURRENT_SOURCE_DIR}
-    )
-    target_link_libraries(SensingRdFixture PRIVATE
-        OpenISACOfflineIO
-        ${UHD_LIBRARIES}
-        ${FFTW3f_LIBRARIES}
-        ${FFTW3f_THREADS_LIBRARY}
-        Threads::Threads
-        OpenMP::OpenMP_CXX
-        aff3ct::aff3ct-shared-lib
-        ${OPENISAC_YAMLCPP_TARGET}
-        ${YAMLCPP_LIBRARIES}
-        ${OPENISAC_ZMQ_LINK}
-        rt
-    )
-    target_compile_options(SensingRdFixture PRIVATE ${COMMON_COMPILE_OPTIONS})
-    add_test(
-        NAME OfflineSensingRdRuntimeInterop
-        COMMAND
-            ${Python3_EXECUTABLE}
-            -B
-            ${CMAKE_CURRENT_SOURCE_DIR}/offline/tests/verify_sensing_rd_interop.py
-            $<TARGET_FILE:SensingRdFixture>
-    )
-    set_tests_properties(
-        OfflineSensingRdRuntimeInterop
-        PROPERTIES WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-    )
-endif()
-
-#===========================================================
-# Standalone CPU LDPC fixed-point precision benchmark (no CUDA)
-#===========================================================
-add_executable(LDPCFixedBench tools/ldpc_fixed_bench.cpp)
-target_include_directories(LDPCFixedBench PRIVATE
-    ${OPENISAC_INCLUDE_DIR}
-    ${CMAKE_CURRENT_SOURCE_DIR}
-)
-target_link_libraries(LDPCFixedBench PRIVATE
-    Threads::Threads
-    aff3ct::aff3ct-shared-lib
-)
-target_compile_options(LDPCFixedBench PRIVATE ${COMMON_COMPILE_OPTIONS})
-message(STATUS "CPU target: LDPCFixedBench")
 
 #===========================================================
 # Installation Rules

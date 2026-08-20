@@ -519,20 +519,3 @@ python3 -B scripts/analyze_power_control_safety.py \
 通訊分析應包含 BS downlink TX、UE downlink RX、UE uplink TX、BS uplink RX。Downlink 星座圖依 QPSK、QAM、APSK 類型使用不同顏色並附圖例。
 
 `power_control_safety.json` 必須為 `compliant: true` 且 `errors: []`。此報告驗證的是數位 IQ、plan 平均／峰值功率、normalized RMS、peak 與 PAPR，不等於 N310 RF connector 的實際輸出功率量測。
-
-## 12. 論文 Case2／Fig. 4 確定性驗證
-
-若要排除 live CSI、VMware scheduling 與 Phase 4 handshake 變因，可直接執行論文 digitized channel：
-
-```bash
-cd ~/workarea/OpenISAC_Offline_Power_Control/build
-./PowerControlCase2Report data/manual_case2
-cd ..
-python3 -B scripts/plot_power_control_case2_fig4.py \
-  build/data/manual_case2 \
-  --output build/data/manual_case2/fig4
-python3 -m json.tool \
-  build/data/manual_case2/fig4/fig4_case2_reference_summary.json
-```
-
-若 Case2 產生多星座，但 live Deep-notch 是單一星座，代表 live CSI 或 optimizer 限制條件不同，不代表 mapper／demapper 或 Phase 4 必然失效。

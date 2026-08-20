@@ -41,8 +41,8 @@ python3 -B scripts/preflight_recording.py \
 只有看到「錄製前檢查成功」才繼續。它會驗證 backend、session、UL/TDD、Recorder、YAML 快照、
 輸出路徑、Dataset ID、OFDM/sensing 尺寸與磁碟容量。
 
-完整的九組 SNR／距離／MTI 長錄製驗證與封存說明，請見
-[`Offline/SNR_Range_MTI_Long_Test_2026-08-10_zh-TW.md`](Offline/SNR_Range_MTI_Long_Test_2026-08-10_zh-TW.md)。
+長時間錄製前，先使用 `preflight_recording.py` 檢查預估容量；結束後使用
+`scripts/check_recording.py` 驗證 Dataset 完整性與 writer drop。
 
 ## 1.2 五個 Terminal
 
