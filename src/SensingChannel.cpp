@@ -1441,6 +1441,10 @@ void SensingChannel::request_reacquire(const radio::TimeSpec& start_time, uint64
                   << ", generation=" << generation;
 }
 
+bool SensingChannel::startup_rx_epoch_observed() const {
+    return _rx_io.rx_state.load(std::memory_order_acquire) == RxState::NORMAL;
+}
+
 bool SensingChannel::enqueue_tx_symbols(
     const std::shared_ptr<const SymbolVector>& symbols,
     uint64_t frame_start_symbol_index,

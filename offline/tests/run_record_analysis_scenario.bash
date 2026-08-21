@@ -270,7 +270,7 @@ python3 -B "$ROOT_DIR/scripts/analyze_communication_recording.py" \
     --no-open-plots "${ANALYSIS_EXTRA_ARGS[@]}"
 python3 -B "$ROOT_DIR/scripts/analyze_sensing_recording.py" \
     "$DATA_DIR" --output "$OUTPUT_DIR/analysis/sensing" \
-    --no-open-plots --max-plots 4 "${ANALYSIS_EXTRA_ARGS[@]}"
+    --no-open-plots --plot-every-frames 5 "${ANALYSIS_EXTRA_ARGS[@]}"
 
 COMMUNICATION_REPORT="$OUTPUT_DIR/analysis/communication/communication_report.json"
 DL_MATCHED_FRAMES="$(jq -r '.links.downlink.matched_frames' "$COMMUNICATION_REPORT")"

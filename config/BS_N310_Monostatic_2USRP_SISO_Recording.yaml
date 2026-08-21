@@ -1,5 +1,5 @@
-# Two N310 / two PC bistatic test: this is the BS-side runtime template.
-# Both N310s must receive the same physical 10 MHz and PPS references.
+# Two N310 / two PC SISO baseline: BS downlink/uplink communication plus monostatic sensing.
+# Defaults to independent internal clocks for bring-up; use external/external with a distributor for coherent two-USRP tests.
 # ===== Radio backend =====
 radio:
   radio_backend: uhd  # Physical USRP; do not start ChannelSimulator
@@ -35,9 +35,9 @@ ofdm_frame:
 
 # ===== Power Control master switch and mode selection =====
 power_control:
-  enabled: false  # false disables the complete Power Control system.
-  optimizer_enabled: false  # true on BS enables CSI-based plan generation.
-  dynamic_enabled: false  # true applies generated plans after announcement/ACK.
+  enabled: false  # Native QPSK path; no fixed or dynamic allocation plan
+  optimizer_enabled: false
+  dynamic_enabled: false
 
 # ===== CUDA =====
 cuda:
@@ -46,7 +46,7 @@ cuda:
 # ===== Downlink =====
 downlink:
   center_freq: 2400000000  # RF center frequency (Hz)
-  tx_gain: 30  # Safe measured baseline; increase only after RF power verification
+  tx_gain: 0  # RF-safe bring-up value; raise only after connector-power verification
   tx_channel: 0  # TX channel index on USRP
   tx_device_args: ""  # TX-specific args (empty = use device_args)
   tx_clock_source: ""  # TX clock source override (optional)
@@ -59,7 +59,7 @@ downlink:
 
 # ===== Uplink =====
 uplink:
-  enabled: false  # Bistatic baseline is BS downlink TX plus UE downlink RX
+  enabled: true  # Required for UL communication capture, CSI, and dynamic-plan ACK
   duplex_mode: tdd  # Shared carrier with the configured uplink symbol window
   symbol_start: 90  # TDD only; first uplink symbol in the downlink frame
   symbol_count: 10  # TDD only; uplink window length in OFDM symbols; 0 disables TDD uplink
@@ -95,9 +95,9 @@ sensing:
       clock_source: ""  # Per-channel clock source override (optional)
       time_source: ""  # Per-channel time source override (optional)
       wire_format: ""  # Per-channel wire format override (optional)
-      rx_gain: 30  # Per-channel RX gain (dB)
+      rx_gain: 10  # Fixed bring-up RX gain; calibrate without exceeding the N310 input limit
       alignment: 67  # Per-channel timing alignment offset (samples)
-      rx_antenna: RX2  # N310 channel-1 RF port
+      rx_antenna: RX2  # RF0 channel-0 RX2 port; not a second UHD channel
       enable_system_delay_estimation: false  # If true, this channel runs delay estimation only and disables sensing pipeline
       rx_cpu_core: 4  # Replace with -1 if the BS PC has fewer cores
       processing_cpu_core: 5  # Replace with -1 if the BS PC has fewer cores
@@ -139,14 +139,15 @@ logging:
 # ===== Offline Recorder =====
 offline_recorder:
   enable: true
-  output_dir: ./data/n310_bistatic_run001
-  dataset_id: n310_bistatic_run001_bs
+  output_dir: ./data/n310_monostatic_2usrp_siso_recording
+  dataset_id: n310_monostatic_2usrp_siso_recording_bs
   node_id: bs0
   profile: isac_full
-  queue_capacity_frames: 256
+  queue_capacity_frames: 1024
   start_trigger: first_payload
   start_frame: 0
   max_frames: 1000
   frame_stride: 1
   drop_policy: drop_newest
   yaml_snapshots: [BS.yaml, UE.yaml]
+

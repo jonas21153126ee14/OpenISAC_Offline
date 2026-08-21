@@ -74,9 +74,11 @@ cmake --build build --parallel
 先依場景選擇完整範本，再複製成執行目錄中的 `BS.yaml`／`UE.yaml`：
 
 - 模擬：`config/BS_Sim_Record.yaml`、`config/UE_Sim_Record.yaml`。
-- 單站 N310 BS：`config/BS_N310_Monostatic.yaml`。
-- 雙站 N310：`config/BS_N310_Bistatic.yaml`、`config/UE_N310_Bistatic.yaml`。
+- 兩台 N310 純錄製：`config/BS_N310_Monostatic_2USRP_SISO_Recording.yaml`、`config/UE_N310_Monostatic_2USRP_SISO_Recording.yaml`。
+- 兩台 N310 固定七星座：`config/BS_N310_Monostatic_2USRP_SISO_Fixed_Constellation_Power_Control.yaml`、`config/UE_N310_Monostatic_2USRP_SISO_Fixed_Constellation_Power_Control.yaml`。
+- 兩台 N310 動態 Power Control：`config/BS_N310_Monostatic_2USRP_SISO_Dynamic_Power_Control.yaml`、`config/UE_N310_Monostatic_2USRP_SISO_Dynamic_Power_Control.yaml`。
 - 所有欄位請查閱[完整 YAML 設定指南](docs/Config_Setting.md)。
+- 異常訊息請查閱[常見問題與解法](docs/Common_Issues_And_Solutions_zh-TW.md)。
 
 ## 3. 只選擇資料夾檢查錄製結果
 
@@ -146,8 +148,9 @@ analysis/communication/
 1. 取 TX frame 與 RX frame 的共同 `packet_sequence`；
 2. 共同 packet 越多的 frame pair 分數越高；
 3. 做一對一 maximum-overlap assignment，同一 TX 或 RX frame 不可重複使用；
-4. 只在這些 frame/packet pairs 上比較 coded bits、payload bits、QPSK symbols 與 EVM；
-5. `radio_time_ns` 與 `air_frame_seq` 只顯示診斷，不會建立 ground truth；資料夾順序也不會使用。
+4. 以已驗證 pair 的 radio-time offset 延伸配對未解碼 frame，將遺失 packet 納入 PER；
+5. SER 依錄製的逐子載波 QPSK/QAM/APSK 與 power 做最近鄰判決；
+6. 未經 packet anchor 的 `radio_time_ns`、`air_frame_seq` 與資料夾順序都不建立 ground truth。
 
 這樣正確的原因是 sequence 來自實際傳輸 packet header，而不是兩個獨立程序的 local frame 編號。
 兩條週期相同但內容不同的 frame stream 可能有漂亮的時間 offset，卻不能證明資料相同；共同 decoded
@@ -155,14 +158,14 @@ sequence 才能證明 TX/RX 描述同一個封包。frame 一對一限制也避�
 
 合格條件：
 
-- `matching_key: packet_sequence`；
+- `matching_key` 是 `packet_sequence` 或 `packet_sequence+anchored_radio_time`；
 - `ground_truth_valid: true`；
 - `matched_packets > 0`；
 - `matched_frames / min(tx_frames, rx_frames) >= 80%`；
 - coded BER、payload BER、SER 都可計算且不超過 10%。
 
-高雜訊時 header 無法解碼的 RX 不會被硬配。payload BER 因而只代表成功辨識的共同 packet，必須
-和 coded BER、SER、matched coverage 一起看。`*_all_re.png` 包含 sync、pilot、guard 與 zero RE，
+高雜訊時，只有可由已解碼 packet anchor 驗證時間 offset 的 RX 才會延伸配對；未解碼 packet 會計入 PER loss，
+payload BER 仍只代表可比較 payload，必須和 `information_ber_coverage`、coded BER、SER、matched coverage 一起看。`*_all_re.png` 包含 sync、pilot、guard 與 zero RE，
 不會只有四群；QPSK payload 請看 `*_payload_only.png`。
 
 ### 4.2 Power Control／APSK 分析應看到什麼
@@ -209,7 +212,7 @@ native subcarrier、正規化 channel gain、星座名稱與 `power_linear`；�
 最佳化結果，不能只因沒有 mixed constellation 就判定失敗。圖中的紅色 channel-gain 曲線是
 事後由 BS uplink capture 重算，並非產生該 plan 時的完整 Phase3 EWMA/floor snapshot。
 
-## 5. 感測效能分析、RD 圖與慢放影片
+## 5. 感測效能分析、RD 圖與 1x 影片
 
 Terminal：`~/workarea/OpenISAC_Offline`
 
@@ -217,7 +220,10 @@ Terminal：`~/workarea/OpenISAC_Offline`
 python3 -B scripts/analyze_sensing_recording.py
 ```
 
-選擇實驗父資料夾。感測分析不會自動開啟任何圖片，避免數十張 RD 圖打斷操作。每個 Dataset/role 預設最多產生 20 張 PNG，接著使用 ffmpeg 建立MP4：
+選擇實驗父資料夾。感測分析不會自動開啟圖片。每個 Dataset/role 預設每 5 個 sensing frame
+產生一組 PNG，不設總張數上限，接著使用 ffmpeg 建立時間軸經抽樣補償的 1x MP4。
+Bi-Static 預設以每個 batch 的相干 LOS 峰修正同步漂移；需要比較未校正結果時加
+`--no-sync-correction`，取圖間隔可用 `--plot-every-frames N` 修改。
 
 輸出：
 
@@ -232,8 +238,8 @@ analysis/sensing/
 ├── sensing_tracks.csv
 ├── rd_<dataset>_<role>_mti_on_<frame>.png
 ├── rd_<dataset>_<role>_mti_off_<frame>.png
-├── rd_video_<dataset>_<role>_mti_on.mp4
-├── rd_video_<dataset>_<role>_mti_off.mp4
+├── rd_video_<dataset>_<role>_mti_on_1x.mp4
+├── rd_video_<dataset>_<role>_mti_off_1x.mp4
 ```
 
 RD 圖固定為 X 軸 Doppler/radial velocity、Y 軸 Range。分析器重算 range IFFT/Doppler FFT、比較

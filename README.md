@@ -8,6 +8,7 @@
 - [Power Control 系統介紹](docs/Power_Control/README.md)
 - [模擬操作](docs/Simulation_Guide.md)
 - [N310 實體操作](docs/Implenment_Guide.md)
+- [常見問題與解法](docs/Common_Issues_And_Solutions_zh-TW.md)
 
 實際執行時，BS 固定讀取 `BS.yaml`，UE 固定讀取 `UE.yaml`；請從 `config/` 的對應範本複製，
 不要直接混用 BS、UE、Simulation 與 N310 設定。

@@ -74,6 +74,7 @@ public:
     void start_bistatic();
     void stop_bistatic();
     void request_reacquire(const radio::TimeSpec& start_time, uint64_t frame_seq);
+    bool startup_rx_epoch_observed() const;
 
     bool enqueue_tx_symbols(
         const std::shared_ptr<const SymbolVector>& symbols,

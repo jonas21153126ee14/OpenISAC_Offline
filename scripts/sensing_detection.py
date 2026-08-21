@@ -9,6 +9,27 @@ _EPS = 1e-12
 _PSF_CACHE: dict[tuple, "CleanPsf"] = {}
 
 
+def spectrum_db_levels(
+    values,
+    dynamic_range_db: float = 80.0,
+    headroom_db: float = 3.0,
+    step_db: float = 10.0,
+    upper_percentile: float = 100.0,
+) -> tuple[float, float]:
+    """Return stable display levels for a dB-valued spectrum."""
+    finite = np.asarray(values, dtype=np.float64)
+    finite = finite[np.isfinite(finite)]
+    if finite.size == 0:
+        return -80.0, 0.0
+
+    span = max(1.0, float(dynamic_range_db))
+    step = max(1.0, float(step_db))
+    percentile = float(np.clip(upper_percentile, 0.0, 100.0))
+    reference = float(np.percentile(finite, percentile))
+    upper = float(np.ceil((reference + float(headroom_db)) / step) * step)
+    return upper - span, upper
+
+
 @dataclass(frozen=True)
 class CleanParams:
     loop_gain: float = 1.0

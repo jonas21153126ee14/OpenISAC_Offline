@@ -65,8 +65,19 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="偵測到資料錯誤或不合理指標時仍以 exit code 0 結束",
     )
     parser.add_argument(
-        "--max-plots", type=int, default=20,
-        help="每個 Dataset/role 最多輸出的 RD PNG 數",
+        "--plot-every-frames",
+        type=int,
+        default=5,
+        help="每隔幾個 sensing frame 輸出一組 RD PNG；不限制總張數（預設 5）",
+    )
+    parser.add_argument(
+        "--sync-correction",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help=(
+            "Bi-Static 分析時，以每個 batch 的相干 LOS 峰修正同步漂移；"
+            "使用 --no-sync-correction 可關閉（預設開啟）"
+        ),
     )
     parser.add_argument("--cfar-alpha-db", type=float, default=18.5)
     parser.add_argument("--cfar-min-power-db", type=float, default=-80.0)
@@ -151,7 +162,7 @@ def _load(selected: Path, mode: str = "auto") -> list[dict[str, Any]]:
         if mode == "monostatic":
             hint = (
                 f"{hint}。單站分析需要 bs_monostatic_rx_ch<N> role；"
-                "請使用 BS_N310_Monostatic.yaml 並確認 sensing RX channel 1 已啟動"
+                "請使用 BS_N310_Monostatic_2USRP_SISO_Recording.yaml 並確認 sensing ch0/RX2 已啟動"
             )
         raise RuntimeError(
             "選取範圍內沒有 sensing role 的 committed frame。"
@@ -473,14 +484,17 @@ def _create_video_variants(
     *,
     ffmpeg: str | None = None,
     base_fps: float = 10.0,
+    source_frame_step: int = 5,
 ) -> tuple[list[dict[str, Any]], list[str]]:
-    """Create 0.1x and 0.01x MP4 variants for each Dataset/role plot sequence."""
+    """Create one real-time (1x) MP4 for each Dataset/role plot sequence."""
 
     if not math.isfinite(base_fps) or base_fps <= 0.0:
         raise ValueError("video base_fps 必須是正有限值")
+    if source_frame_step <= 0:
+        raise ValueError("video source_frame_step 必須大於 0")
     executable = ffmpeg or shutil.which("ffmpeg")
     if not executable:
-        warning = "找不到 ffmpeg；RD PNG 已保存，但未建立慢放影片"
+        warning = "找不到 ffmpeg；RD PNG 已保存，但未建立 1x 影片"
         live_message(warning, level="WARNING")
         return [], [warning]
 
@@ -493,11 +507,13 @@ def _create_video_variants(
         safe_dataset = "".join(ch if ch.isalnum() or ch in "_-" else "_" for ch in dataset_id)
         safe_role = "".join(ch if ch.isalnum() or ch in "_-" else "_" for ch in role)
         safe_mode = "".join(ch if ch.isalnum() or ch in "_-" else "_" for ch in mti_mode)
-        for speed in (0.1, 0.01):
-            token = "0p1x" if speed == 0.1 else "0p01x"
+        for speed in (1.0,):
+            token = "1x"
             video_path = output / f"rd_video_{safe_dataset}_{safe_role}_{safe_mode}_{token}.mp4"
             concat_path = output / f".rd_video_{safe_dataset}_{safe_role}_{safe_mode}_{token}.ffconcat"
-            duration = 1.0 / (base_fps * speed)
+            # Only every Nth source frame is rendered. Hold each PNG for N
+            # source-frame periods so the resulting timeline remains 1x.
+            duration = float(source_frame_step) / base_fps
             lines = ["ffconcat version 1.0"]
             for frame in frames:
                 lines.extend((_concat_line(frame), f"duration {duration:.9f}"))
@@ -539,6 +555,7 @@ def _create_video_variants(
                     "role": role,
                     "mti_mode": mti_mode,
                     "speed": speed,
+                    "source_frame_step": source_frame_step,
                     "frame_count": len(frames),
                     "path": str(video_path),
                 }
@@ -906,6 +923,8 @@ def analyze(selected: Path, output: Path, args: argparse.Namespace) -> dict[str,
         value = float(getattr(args, name))
         if not math.isfinite(value) or value <= 0.0:
             raise ValueError(f"{name} must be finite and greater than zero")
+    if int(args.plot_every_frames) <= 0:
+        raise ValueError("plot_every_frames must be greater than zero")
     live_message(f"載入感測 Dataset：{selected}", level="PROGRESS")
     datasets = _load(selected, args.mode)
     output.mkdir(parents=True, exist_ok=True)
@@ -917,6 +936,7 @@ def analyze(selected: Path, output: Path, args: argparse.Namespace) -> dict[str,
     mti_filters: dict[tuple[str, str, int], OpenISACMTIFilter] = {}
     sensing_pairs = 0
     sensing_batches = 0
+    role_sensing_ordinals: dict[tuple[str, str], int] = defaultdict(int)
 
     for dataset in datasets:
         loader = dataset["loader"]
@@ -932,6 +952,9 @@ def analyze(selected: Path, output: Path, args: argparse.Namespace) -> dict[str,
                     sensing_pairs += 1
                     continue
                 sensing_batches += 1
+                role_key = (str(dataset["dataset_id"]), role)
+                sensing_ordinal = role_sensing_ordinals[role_key]
+                role_sensing_ordinals[role_key] += 1
                 channel_pre_mti = frame.load_npy(
                     "sensing_channel_pre_mti", mmap_mode=None, required=False
                 )
@@ -991,13 +1014,19 @@ def analyze(selected: Path, output: Path, args: argparse.Namespace) -> dict[str,
                 )
                 reference_bin = nominal_reference_bin
                 reference_confidence = None
-                if role == schema.ROLE_UE_BISTATIC and channel_pre_mti is not None:
+                sync_correction_applied = False
+                if (
+                    args.sync_correction
+                    and role == schema.ROLE_UE_BISTATIC
+                    and channel_pre_mti is not None
+                ):
                     observed_bin, reference_confidence = _estimate_los_reference_bin(
                         np.asarray(channel_pre_mti), config, nominal_reference_bin
                     )
                     if reference_confidence >= 3.0:
                         reference_bin = observed_bin
                         range_reference = "observed_coherent_los_per_batch"
+                        sync_correction_applied = True
                 reference_bin = min(reference_bin, rd.shape[1] - 1)
                 reference_range_m = float(radar_on.range_axis_m[reference_bin])
                 range_axis_m = np.asarray(radar_on.range_axis_m) - reference_range_m
@@ -1084,6 +1113,8 @@ def analyze(selected: Path, output: Path, args: argparse.Namespace) -> dict[str,
                     "range_reference_confidence": reference_confidence,
                     "range_reference_m": reference_range_m,
                     "range_reference": range_reference,
+                    "sync_correction_enabled": bool(args.sync_correction),
+                    "sync_correction_applied": sync_correction_applied,
                     "velocity_resolution_mps": velocity_step,
                     "minimum_velocity_mps": -float(args.maximum_absolute_velocity_mps),
                     "maximum_velocity_mps": float(args.maximum_absolute_velocity_mps),
@@ -1182,7 +1213,7 @@ def analyze(selected: Path, output: Path, args: argparse.Namespace) -> dict[str,
                     plot_key = (str(dataset["dataset_id"]), role, mti_mode)
                     if (
                         args.no_plots
-                        or len(plot_groups[plot_key]) >= max(0, int(args.max_plots))
+                        or sensing_ordinal % int(args.plot_every_frames) != 0
                     ):
                         continue
                     plot_path = output / (
@@ -1208,7 +1239,11 @@ def analyze(selected: Path, output: Path, args: argparse.Namespace) -> dict[str,
     videos: list[dict[str, Any]] = []
     video_warnings: list[str] = []
     if not args.no_plots and not args.no_videos:
-        videos, video_warnings = _create_video_variants(output, plot_groups)
+        videos, video_warnings = _create_video_variants(
+            output,
+            plot_groups,
+            source_frame_step=int(args.plot_every_frames),
+        )
 
     tracks = _consolidate_tracks(target_rows)
     truth_metrics = _truth_summary(frame_rows)
@@ -1273,6 +1308,12 @@ def analyze(selected: Path, output: Path, args: argparse.Namespace) -> dict[str,
             "bistatic": "Bistatic: BS → Target → UE",
         },
         "analysis_mode": args.mode,
+        "analysis_options": {
+            "plot_every_frames": int(args.plot_every_frames),
+            "plot_limit": None,
+            "video_speed": 1.0,
+            "sync_correction_enabled": bool(args.sync_correction),
+        },
         "selected_path": str(selected),
         "output_dir": str(output),
         "datasets": public_datasets,

@@ -159,7 +159,7 @@ class SensingVideoTests(unittest.TestCase):
         self.assertEqual(len(warnings), 1)
         self.assertIn("ffmpeg", warnings[0])
 
-    def test_creates_both_slow_motion_variants(self):
+    def test_creates_only_one_times_video_and_preserves_sampled_timeline(self):
         with tempfile.TemporaryDirectory() as temporary:
             output = Path(temporary)
             frames = []
@@ -168,7 +168,12 @@ class SensingVideoTests(unittest.TestCase):
                 path.write_bytes(b"png")
                 frames.append(path)
 
+            concat_documents = []
+
             def fake_run(command, **kwargs):
+                del kwargs
+                concat_path = Path(command[command.index("-i") + 1])
+                concat_documents.append(concat_path.read_text(encoding="utf-8"))
                 Path(command[-1]).write_bytes(b"mp4")
                 return mock.Mock(returncode=0, stdout="", stderr="")
 
@@ -177,14 +182,26 @@ class SensingVideoTests(unittest.TestCase):
                     output,
                     {("dataset", "ue_bistatic", "mti_off"): frames},
                     ffmpeg="ffmpeg",
+                    source_frame_step=5,
                 )
 
             self.assertEqual(warnings, [])
-            self.assertEqual({item["speed"] for item in videos}, {0.1, 0.01})
+            self.assertEqual({item["speed"] for item in videos}, {1.0})
+            self.assertEqual({item["source_frame_step"] for item in videos}, {5})
             self.assertEqual({item["mti_mode"] for item in videos}, {"mti_off"})
             self.assertTrue(all("mti_off" in Path(item["path"]).name for item in videos))
+            self.assertTrue(all("1x" in Path(item["path"]).name for item in videos))
             self.assertTrue(all(Path(item["path"]).is_file() for item in videos))
+            self.assertTrue(all("duration 0.500000000" in text for text in concat_documents))
             self.assertFalse(list(output.glob("*.ffconcat")))
+
+    def test_sync_correction_can_be_disabled(self):
+        enabled = sensing.parse_args([])
+        disabled = sensing.parse_args(["--no-sync-correction"])
+
+        self.assertTrue(enabled.sync_correction)
+        self.assertFalse(disabled.sync_correction)
+        self.assertEqual(enabled.plot_every_frames, 5)
 
 
 if __name__ == "__main__":

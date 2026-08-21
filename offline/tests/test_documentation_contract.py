@@ -14,6 +14,7 @@ RETAINED_DOCS = (
     DOCS / "Config_Setting.md",
     DOCS / "Simulation_Guide.md",
     DOCS / "Implenment_Guide.md",
+    DOCS / "Common_Issues_And_Solutions_zh-TW.md",
     DOCS / "USRP_N310_2PC_4Antenna_Experiment_Checklist_zh-TW.md",
     DOCS / "Offline" / "Dataset_Format.md",
     DOCS / "Offline" / "Offline_Analysis_Framework_Specification.md",
@@ -38,9 +39,12 @@ RETIRED_DOCS = (
 RETAINED_CONFIGS = {
     "BS_Sim_Record.yaml",
     "UE_Sim_Record.yaml",
-    "BS_N310_Monostatic.yaml",
-    "BS_N310_Bistatic.yaml",
-    "UE_N310_Bistatic.yaml",
+    "BS_N310_Monostatic_2USRP_SISO_Recording.yaml",
+    "UE_N310_Monostatic_2USRP_SISO_Recording.yaml",
+    "BS_N310_Monostatic_2USRP_SISO_Fixed_Constellation_Power_Control.yaml",
+    "UE_N310_Monostatic_2USRP_SISO_Fixed_Constellation_Power_Control.yaml",
+    "BS_N310_Monostatic_2USRP_SISO_Dynamic_Power_Control.yaml",
+    "UE_N310_Monostatic_2USRP_SISO_Dynamic_Power_Control.yaml",
 }
 RETIRED_CONFIG_REFERENCES = (
     "BS_Sim.yaml",
@@ -53,6 +57,9 @@ RETIRED_CONFIG_REFERENCES = (
     "UE_B210_Duplex.yaml",
     "BS_X310_Duplex.yaml",
     "UE_X310_Duplex.yaml",
+    "BS_N310_Monostatic.yaml",
+    "BS_N310_Bistatic.yaml",
+    "UE_N310_Bistatic.yaml",
 )
 
 
@@ -79,9 +86,12 @@ class DocumentationContractTests(unittest.TestCase):
         self.assertIn("cmake -S . -B build", text)
         self.assertIn("python3 -B scripts/check_recording.py", text)
         self.assertIn("packet_sequence", text)
-        self.assertIn("BS_N310_Monostatic.yaml", text)
-        self.assertIn("BS_N310_Bistatic.yaml", text)
-        self.assertIn("UE_N310_Bistatic.yaml", text)
+        self.assertIn("BS_N310_Monostatic_2USRP_SISO_Recording.yaml", text)
+        self.assertIn("UE_N310_Monostatic_2USRP_SISO_Recording.yaml", text)
+        self.assertIn("BS_N310_Monostatic_2USRP_SISO_Fixed_Constellation_Power_Control.yaml", text)
+        self.assertIn("UE_N310_Monostatic_2USRP_SISO_Fixed_Constellation_Power_Control.yaml", text)
+        self.assertIn("BS_N310_Monostatic_2USRP_SISO_Dynamic_Power_Control.yaml", text)
+        self.assertIn("UE_N310_Monostatic_2USRP_SISO_Dynamic_Power_Control.yaml", text)
 
     def test_manual_power_control_guide_uses_current_targets(self):
         path = DOCS / "Power_Control" / "Manual_Power_Control_Simulation_zh-TW.md"

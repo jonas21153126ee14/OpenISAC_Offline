@@ -19,7 +19,7 @@ import scipy.io as sio
 import yaml
 from PyQt6 import QtCore, QtGui, QtWidgets
 
-from sensing_detection import build_detection_views
+from sensing_detection import build_detection_views, spectrum_db_levels
 import zmq
 
 from sensing_runtime_protocol import (
@@ -753,7 +753,12 @@ class BackendViewerRuntime:
             viewer_params=viewer_params,
         )
 
-    def _handle_completed_payload(self, frame_id_hint: int, payload: bytes, is_metadata: bool) -> None:
+    def _handle_completed_payload(
+        self,
+        frame_id_hint: int,
+        payload: bytes,
+        is_metadata: bool,
+    ) -> int | None:
         params = self.get_viewer_params()
 
         if is_metadata:
@@ -764,14 +769,14 @@ class BackendViewerRuntime:
                     reason="aggregate metadata",
                 )
                 self._store_metadata_frames(frame_id, {ch_id: meta for ch_id, meta in metadata_frames})
-                return
+                return int(frame_id)
             if len(payload) >= 4 and payload[:4] == b"SMD1":
                 metadata = decode_sensing_metadata_payload(payload)
                 self.ensure_channel_count(1, reason="single-channel metadata")
                 self._store_metadata_frames(metadata.frame_id, {0: metadata})
-                return
+                return int(metadata.frame_id)
             print(f"Ignoring unknown metadata payload for frame {frame_id_hint}")
-            return
+            return None
 
         if len(payload) >= 4 and struct.unpack("!I", payload[:4])[0] == AGGREGATE_MAGIC_VERSION:
             if params.version == 0:
@@ -785,11 +790,12 @@ class BackendViewerRuntime:
             if channel_frames:
                 self.ensure_channel_count(max(channel_frames.keys()) + 1, reason="decoded aggregate frame")
                 self._store_raw_frames(frame_id, channel_frames)
-            return
+            return int(frame_id)
 
         decoded = decode_sensing_payload(frame_id_hint, payload, params)
         self.ensure_channel_count(1, reason="single-channel frame")
         self._store_raw_frames(decoded.frame_id, {0: decoded.matrix})
+        return int(decoded.frame_id)
 
     def _receiver_loop(self) -> None:
         import time as _time
@@ -864,10 +870,30 @@ class BackendViewerRuntime:
 
                 frame_counter += 1
                 hint = frame_counter
-                if data_payload:
+                is_aggregate = (
+                    len(data_payload) >= 4
+                    and struct.unpack("!I", data_payload[:4])[0] == AGGREGATE_MAGIC_VERSION
+                )
+                if is_aggregate:
+                    # Preserve the aggregate stream's original raw-first path;
+                    # both sections already carry the same symbol index.
                     self._handle_completed_payload(hint, data_payload, is_metadata=False)
-                if metadata_payload:
-                    self._handle_completed_payload(hint, metadata_payload, is_metadata=True)
+                    if metadata_payload:
+                        self._handle_completed_payload(hint, metadata_payload, is_metadata=True)
+                else:
+                    # Direct dense payloads have no embedded frame ID.  Their
+                    # metadata sidecar does, so use that ID for both sections.
+                    paired_hint = hint
+                    if metadata_payload:
+                        metadata_frame_id = self._handle_completed_payload(
+                            hint,
+                            metadata_payload,
+                            is_metadata=True,
+                        )
+                        if metadata_frame_id is not None:
+                            paired_hint = metadata_frame_id
+                    if data_payload:
+                        self._handle_completed_payload(paired_hint, data_payload, is_metadata=False)
             except Exception as exc:
                 self._last_error = str(exc)
                 LOGGER.warning("Backend sensing viewer dropped a received frame: %s", exc)
@@ -988,7 +1014,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.rd_img = pg.ImageItem(axisOrder="col-major")
         self.rd_img.setLookupTable(self._rd_colormap.getLookupTable())
         self.rd_plot.addItem(self.rd_img)
-        self.rd_colorbar = pg.ColorBarItem(values=(0, 60), colorMap=self._rd_colormap, interactive=False)
+        self.rd_colorbar = pg.ColorBarItem(values=(-80, 0), colorMap=self._rd_colormap, interactive=False)
         self.rd_colorbar.setImageItem(self.rd_img, insert_in=self.rd_plot.plotItem)
         self.rd_click_marker = pg.ScatterPlotItem([], [], symbol="x", size=12, pen=pg.mkPen("w", width=2))
         self.rd_cfar_marker = pg.ScatterPlotItem(
@@ -1008,7 +1034,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.md_img = pg.ImageItem(axisOrder="row-major")
         self.md_img.setLookupTable(self._md_colormap.getLookupTable())
         self.md_plot.addItem(self.md_img)
-        self.md_colorbar = pg.ColorBarItem(values=(0, 60), colorMap=self._md_colormap, interactive=False)
+        self.md_colorbar = pg.ColorBarItem(values=(-80, 0), colorMap=self._md_colormap, interactive=False)
         self.md_colorbar.setImageItem(self.md_img, insert_in=self.md_plot.plotItem)
         plot_layout.addWidget(self.md_plot, stretch=2)
 
@@ -1568,6 +1594,8 @@ class MainWindow(QtWidgets.QMainWindow):
         except ValueError:
             print(f"Invalid antenna spacing: {self.txt_antenna_spacing_mm.text()}")
             self.txt_antenna_spacing_mm.setText(f"{self.antenna_spacing_m * 1e3:.3f}")
+
+    def set_target_sector_range(self) -> None:
         try:
             zero_bin = max(0, int(self.txt_sector_zero_bin.text()))
             max_bin = max(1, int(self.txt_sector_max_bin.text()))
@@ -2422,6 +2450,9 @@ class MainWindow(QtWidgets.QMainWindow):
         if self._force_ui_refresh or render_key != self._last_render_key:
             rd_data = frame.rd
             self.rd_img.setImage(rd_data, autoLevels=False)
+            rd_levels = spectrum_db_levels(rd_data)
+            self.rd_img.setLevels(rd_levels)
+            self.rd_colorbar.setLevels(values=rd_levels)
             rows, cols = rd_data.shape
             doppler_min = -0.5 * float(rows)
             self.rd_doppler_min = doppler_min
@@ -2444,6 +2475,14 @@ class MainWindow(QtWidgets.QMainWindow):
 
             if frame.md is not None and getattr(frame.md, "size", 0) > 0:
                 self.md_img.setImage(frame.md, autoLevels=False)
+                md_levels = spectrum_db_levels(
+                    frame.md,
+                    dynamic_range_db=60.0,
+                    headroom_db=15.0,
+                    upper_percentile=99.5,
+                )
+                self.md_img.setLevels(md_levels)
+                self.md_colorbar.setLevels(values=md_levels)
                 if frame.md_extent is not None and len(frame.md_extent) == 4:
                     x0, x1, y0, y1 = [float(v) for v in frame.md_extent]
                     self.md_img.setRect(

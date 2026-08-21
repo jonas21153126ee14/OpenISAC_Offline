@@ -18,38 +18,152 @@
 
 目前 Power Control 只改變 downlink payload resource elements。同步、pilot、控制訊息及 uplink payload 仍使用 QPSK。`power_linear` 是數位基頻相對線性功率，不是 RF dBm、N310 `tx_gain` 或天線端輸出功率。
 
-## 2. 建置與建立 Run
+## 2. 建置、建立獨立 Run 與目錄規則
+
+### 2.1 建置
 
 在 repository root 執行：
 
 ```bash
-cd ~/workarea/OpenISAC_Offline_Power_Control
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DOPENISAC_BUILD_OFFLINE_TESTS=ON
+cd /home/jasmine/workarea/OpenISAC_Offline_Power_Control
+cmake -S . -B build \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DOPENISAC_BUILD_OFFLINE_TESTS=ON
 cmake --build build --parallel
-cp config/BS_Sim_Record.yaml build/BS.yaml
-cp config/UE_Sim_Record.yaml build/UE.yaml
 ```
 
-每次測試使用新的 `RUN_ID`：
+若建置失敗，不要沿用舊執行檔繼續測試。先確認：
 
 ```bash
-RUN_ID=manual_pc_dynamic_deep20_r01
-mkdir -p "build/data/${RUN_ID}"
+test -x build/BS
+test -x build/UE
+test -x build/ChannelSimulator
 ```
 
-修改 `build/BS.yaml` 與 `build/UE.yaml`：
+### 2.2 每次測試使用全新 Run
 
-- `simulation.session`：兩端必須相同，每個 Run 使用新名稱。
-- `offline_recorder.output_dir: ./data/record_001`。
-- BS `dataset_id: record_001_bs`。
-- UE `dataset_id: record_001_ue`。
+下列 flat-AWGN 20 dB baseline 已在 14-vCPU VMware VM 驗證通過。每次重跑只改 `RUN_ID`；不要重用已存在的 Dataset，否則舊 frame、event 與新 log 會混在一起。
+
+```bash
+cd /home/jasmine/workarea/OpenISAC_Offline_Power_Control
+
+ROOT="$PWD"
+RUN_ID=manual_pc_dynamic_flat20_r01
+LAUNCH_DIR="$ROOT/build/launch_${RUN_ID}"
+RECORDING="$ROOT/build/data/${RUN_ID}/communication"
+RESULT_DIR="$ROOT/build/results/${RUN_ID}/communication"
+
+test ! -e "$LAUNCH_DIR"
+test ! -e "$RECORDING"
+test ! -e "$RESULT_DIR"
+mkdir -p "$LAUNCH_DIR/logs" "$RESULT_DIR"
+```
+
+若任何 `test ! -e` 失敗，表示名稱已用過；請改新的 `RUN_ID`，不要刪除或覆寫舊結果。
+
+### 2.3 產生 YAML，但仍手動啟動程式
+
+設定產生器只建立 YAML 與 `run.json`，不會啟動 simulator、BS、UE 或 UDP sender，因此後續仍是完整手動模擬：
+
+```bash
+python3 -B scripts/configure_power_control_isac_sim.py \
+  --bs-template config/BS_Sim_Record.yaml \
+  --ue-template config/UE_Sim_Record.yaml \
+  --bs-output "$LAUNCH_DIR/BS.yaml" \
+  --ue-output "$LAUNCH_DIR/UE.yaml" \
+  --recording "$RECORDING" \
+  --channel-profile flat_awgn \
+  --snr-db 20 \
+  --bs-frame-stride 1 \
+  --ue-frame-stride 1 \
+  --bs-max-frames 1000 \
+  --ue-max-frames 1000 \
+  --capture-mode communication
+
+cp build/BS build/UE build/ChannelSimulator "$LAUNCH_DIR/"
+test ! -f build/fftw_wisdom.dat || cp build/fftw_wisdom.dat "$LAUNCH_DIR/"
+```
+
+BS、UE 不接受 YAML 路徑參數，只讀取目前工作目錄的 `BS.yaml`、`UE.yaml`。使用獨立 `LAUNCH_DIR` 可以保存該 Run 的 YAML、執行 log 與 PID，不會覆寫 `build/BS.yaml`、`build/UE.yaml` 或其他使用者工作。
+
+### 2.4 手動修改並核對 r08 穩定參數
+
+開啟兩份設定：
+
+```bash
+nano "$LAUNCH_DIR/BS.yaml"
+nano "$LAUNCH_DIR/UE.yaml"
+```
+
+設定產生器的短測試 cadence 較激進；在 VMware 上請手動改成下列 r08 穩定值。
+
+BS：
+
+```yaml
+simulation:
+  session: oisac_pc_manual_flat20_r01  # 每個 Run 唯一
+
+power_control:
+  csi_min_observations: 8
+  optimizer_update_interval_frames: 128
+  optimizer_activation_lead_frames: 64
+  dynamic_announcement_interval_frames: 16
+
+cpu_cores:
+  main_cpu_core: 7
+
+offline_recorder:
+  profile: communication_full
+  queue_capacity_frames: 1024
+  start_trigger: first_payload
+  start_frame: 0
+  max_frames: 1000
+  frame_stride: 1
+```
+
+UE：
+
+```yaml
+simulation:
+  session: oisac_pc_manual_flat20_r01  # 必須與 BS 完全相同
+
+downlink:
+  frame_queue_size: 128
+
+power_control:
+  dynamic_announcement_interval_frames: 16
+
+uplink:
+  idle_waveform: random_qpsk
+
+sync_tracking:
+  sync_queue_size: 64
+
+cpu_cores:
+  demod_worker_cpu_cores: [8]
+  ldpc_worker_cpu_cores: [9]
+  main_cpu_core: 7
+
+offline_recorder:
+  profile: communication_full
+  queue_capacity_frames: 1024
+  start_trigger: first_payload
+  start_frame: 0
+  max_frames: 1000
+  frame_stride: 1
+```
+
+同時確認：
+
+- `offline_recorder.output_dir` 是本 Run 的絕對 `$RECORDING`；BS／UE 必須相同。
+- BS、UE `dataset_id` 必須不同，通常分別以 `_bs`、`_ue` 結尾。
 - `yaml_snapshots: [BS.yaml, UE.yaml]` 保持不變。
-- 通訊握手除錯建議使用 `profile: communication_full`。
-- 最終四方向 ISAC 實驗才使用 `profile: isac_full`。
-- 正式比較不同 SNR 時，兩端的 profile、`frame_stride`、`frame_queue_size` 及 recorder queue 必須一致。
-- 動態測試建議 `max_frames: 0`，協商完成並取得足夠 payload 後再手動停止。
+- `simulation.session` 兩端相同，但不可與仍在執行的舊 Run 相同。
+- `frame_stride` 必須是 `1`，否則 preflight 會拒絕，且無法可靠保留共同 `packet_sequence`。
+- 不建議 `max_frames: 0`。無界限錄製容易耗盡 VM 磁碟；1000 frames/role 的 r08 Dataset 約為 6.4 GiB。
+- CPU core 編號必須存在。14-vCPU VM 只能使用 `0-13`；不要使用 core `14`、`15`。
 
-BS、UE 不接受 YAML 路徑參數，只讀取啟動目錄中的 `BS.yaml`、`UE.yaml`，因此三個執行檔都必須從 `build/` 啟動。
+若 VM 的 vCPU 數或既有 CPU 配置不同，先執行 `nproc` 與 `lscpu -e`，再選擇未超出範圍且不重疊的 demod／LDPC worker core。
 
 ## 3. 必須開啟的動態日誌
 
@@ -282,140 +396,258 @@ simulation:
 
 Deep-notch 只提高產生混合星座／不同功率的機會，不保證 optimizer 一定選出多種星座。若必須確認七種 modem，使用第 4 節固定配置。
 
-## 7. 手動啟動與正確 warm-up
+## 7. 完整手動啟動流程
 
-### 7.1 Preflight
+### 7.1 啟動前 Preflight
+
+在任一程式啟動前執行：
 
 ```bash
-cd ~/workarea/OpenISAC_Offline_Power_Control
+cd /home/jasmine/workarea/OpenISAC_Offline_Power_Control
+
+ROOT="$PWD"
+RUN_ID=manual_pc_dynamic_flat20_r01
+LAUNCH_DIR="$ROOT/build/launch_${RUN_ID}"
+
 python3 -B scripts/preflight_recording.py \
-  build/BS.yaml build/UE.yaml --mode pair --launch-dir build
+  "$LAUNCH_DIR/BS.yaml" \
+  "$LAUNCH_DIR/UE.yaml" \
+  --mode pair \
+  --launch-dir "$LAUNCH_DIR"
 ```
 
-動態模式必須確認：
+Preflight 必須結束為成功，並確認：
 
 - BS／UE `power_control.enabled: true`。
 - BS `optimizer_enabled: true`、`dynamic_enabled: true`。
 - UE `optimizer_enabled: false`、`dynamic_enabled: true`。
-- BS／UE `uplink.enabled: true`。
-- BS `simulation.enable_uplink: true`。
-- BS／UE `simulation.session` 相同。
+- BS／UE `uplink.enabled: true`，BS `simulation.enable_uplink: true`。
+- BS／UE `simulation.session` 完全相同。
+- BS／UE recorder output、profile 與 `frame_stride: 1` 正確。
+- 磁碟估算後仍有足夠保留空間。
 
-### 7.2 啟動三個程式
-
-Terminal 1：
-
-```bash
-cd ~/workarea/OpenISAC_Offline_Power_Control/build
-./ChannelSimulator BS.yaml 2>&1 | tee -i data/record_001/channelsimulator.log
-```
-
-看到 shared-memory ready 後啟動 Terminal 2：
+再確認沒有舊程序占用相同 shared-memory session 或 UDP port：
 
 ```bash
-cd ~/workarea/OpenISAC_Offline_Power_Control/build
-./BS 2>&1 | tee -i data/record_001/bs.log
+pgrep -a ChannelSimulator || true
+pgrep -a BS || true
+pgrep -a UE || true
+ss -lunp | grep -E ':(50000|50002)\b' || true
 ```
 
-Terminal 3：
+若看到舊 Run，先確認 PID、`/proc/<PID>/exe` 與 `/proc/<PID>/cwd`，再正常停止；不要直接 `pkill -9`。
+
+### 7.2 每個 Terminal 都要設定的變數
+
+每個新 Terminal 的 shell 變數彼此不共享，因此 Terminal 1、2、3、4 都先執行：
 
 ```bash
-cd ~/workarea/OpenISAC_Offline_Power_Control/build
-./UE 2>&1 | tee -i data/record_001/ue.log
+ROOT=/home/jasmine/workarea/OpenISAC_Offline_Power_Control
+RUN_ID=manual_pc_dynamic_flat20_r01
+LAUNCH_DIR="$ROOT/build/launch_${RUN_ID}"
+RECORDING="$ROOT/build/data/${RUN_ID}/communication"
+RESULT_DIR="$ROOT/build/results/${RUN_ID}/communication"
+export OPENISAC_ASSET_DIR="$ROOT"
 ```
 
-等待 UE 顯示：
+`OPENISAC_ASSET_DIR` 不可省略。從巢狀 `LAUNCH_DIR` 啟動時，BS／UE 需要它定位 repository 內的 `LDPC_504_1008.alist` 等資產。
+
+### 7.3 Terminal 1：先啟動 ChannelSimulator
+
+```bash
+cd "$LAUNCH_DIR"
+./ChannelSimulator BS.yaml 2>&1 | tee -i logs/simulator.log
+```
+
+看到 shared-memory ready 訊息後才能繼續。若要在另一個 Terminal 核對，使用大小寫不敏感搜尋：
+
+```bash
+grep -qi 'shared memory' "$LAUNCH_DIR/logs/simulator.log"
+```
+
+不要使用大小寫敏感的 `grep -q 'shared memory'`；實際訊息可能是 `Shared memory`。
+
+### 7.4 Terminal 2：第二個啟動 UE，先預熱 cold-start
+
+```bash
+cd "$LAUNCH_DIR"
+./UE 2>&1 | tee -i logs/ue.log
+```
+
+UE 此時尚未收到 BS 波形，因此不可能進入 `NORMAL`。先讓 FFTW、demod 與 LDPC worker 完成 cold-start；r08 使用約 3 秒預熱：
+
+```bash
+sleep 3
+grep -E 'demod worker|LDPC decode worker' "$LAUNCH_DIR/logs/ue.log" || true
+```
+
+不要在此步驟等待 `receiver state NORMAL`，否則會永久等待尚未啟動的 BS。
+
+### 7.5 Terminal 3：UE 預熱後啟動 BS，再等待 NORMAL
+
+```bash
+cd "$LAUNCH_DIR"
+./BS 2>&1 | tee -i logs/bs.log
+```
+
+BS 開始送出波形後，才從另一個 Terminal 等待 UE 明確進入：
 
 ```text
-[UE] receiver state NORMAL
+[UE] receiver state NORMAL; downlink and uplink payload traffic may start.
 ```
 
-### 7.3 動態模式的 bootstrap／warm-up
+輪詢命令：
 
-舊流程要求「只送 uplink，並在正式 downlink 前看到 BS／UE activated」，這不符合目前實作。正確狀態如下：
+```bash
+until grep -q 'receiver state NORMAL' "$LAUNCH_DIR/logs/ue.log"; do
+  sleep 0.2
+done
+```
 
-| 階段 | 觸發條件 | 可觀察結果 |
+正確且已驗證的啟動順序只有：
+
+```text
+ChannelSimulator → UE 預熱約 3 秒 → BS → 等待 UE NORMAL → UDP 流量
+```
+
+不要採用 `ChannelSimulator → BS → UE`，也不要在 BS 啟動前等待 UE `NORMAL`。
+
+### 7.6 動態模式的狀態順序
+
+| 階段 | 觸發條件 | 應觀察結果 |
 | --- | --- | --- |
-| CSI bootstrap | UE 已同步，uplink waveform 可被 BS 接收 | BS 累積 reciprocal CSI。 |
-| Candidate | CSI observation 達門檻 | BS candidate generated。 |
-| Stage／announce | Phase 4 controller 接受 candidate | BS staged；Dataset 記錄 announced。 |
+| CSI bootstrap | UE 已同步，BS 收到 reciprocal uplink | BS 累積 CSI observation。 |
+| Candidate | observation 達 `csi_min_observations` | BS candidate generated。 |
+| Stage／announce | Phase 4 接受 candidate | BS staged；Dataset 記錄 announced。 |
 | UE ACK | UE 解碼 announcement | UE staged and queued ACK。 |
-| ACK accepted | BS 解碼 uplink ACK | BS ACK accepted。 |
-| BS activation | ACK accepted 後編碼第一筆一般 DL payload | Dataset 記錄 activated_bs。 |
-| UE activation | UE 解碼帶有 plan tag 的 DL payload | Dataset 記錄 activated_ue。 |
+| ACK accepted | BS 解碼 uplink ACK | BS log 顯示 `UE ACK accepted`。 |
+| BS activation | ACK 後編碼第一筆一般 DL payload | Dataset 記錄 `activated_bs`。 |
+| UE activation | UE 解碼帶 plan tag 的一般 DL payload | Dataset 記錄 `activated_ue`。 |
 
-因此 warm-up 的結束條件是 `UE ACK accepted`，不是 `activated`。
+ACK 只代表雙方同意 plan，**不等於 activation**。Warm-up 結束條件是 `UE ACK accepted`；接著必須送一般 downlink payload。
 
-Terminal 4 先送 uplink，讓 recorder 進入 `first_payload` 並留下 uplink ground truth：
+### 7.7 Terminal 4：先送 uplink bootstrap
+
+在 BS 已啟動且 UE 為 `NORMAL` 後執行：
 
 ```bash
-cd ~/workarea/OpenISAC_Offline_Power_Control
+cd "$ROOT"
 python3 -B offline/tests/send_udp_payloads.py \
-  --port 50002 --duration 60 --interval 0.005 --payload-bytes 256 \
-  > build/data/record_001/uplink_warmup.log 2>&1
+  --port 50002 \
+  --duration 6 \
+  --interval 0.01 \
+  --payload-bytes 256 \
+  >"$LAUNCH_DIR/logs/uplink_sender.log" 2>&1 &
+UL_SENDER_PID=$!
 ```
 
-監看 terminal log：
+Port `50002` 是 UE → BS uplink。`random_qpsk` idle waveform 可維持 CSI，但正式 UL UDP payload 可留下 packet-sequence ground truth，並使 ACK 流程更容易穩定完成。
+
+輪詢 BS log，最多等 30 秒：
 
 ```bash
-grep -E 'Power_Control_Phase3|staged plan_id|UE ACK' \
-  build/data/record_001/bs.log build/data/record_001/ue.log
+ACK_SEEN=0
+for _ in $(seq 1 600); do
+  if grep -q 'UE ACK accepted' "$LAUNCH_DIR/logs/bs.log"; then
+    ACK_SEEN=1
+    break
+  fi
+  sleep 0.05
+done
+test "$ACK_SEEN" -eq 1
 ```
 
-應依序看到 candidate、BS staged、UE staged and queued ACK、BS ACK accepted。60 秒只是 sender 上限；一旦看到 ACK accepted 即可開始正式 downlink，不需要固定等待 60 秒。
+若 `test` 失敗，不要假裝成功或先送大量 DL；依第 10 節檢查同步、uplink、queue 與 event。
 
-### 7.4 ACK 後送正式 DL／UL
-
-Downlink sender：
+### 7.8 ACK accepted 後立即送 downlink activation payload
 
 ```bash
-cd ~/workarea/OpenISAC_Offline_Power_Control
+cd "$ROOT"
 python3 -B offline/tests/send_udp_payloads.py \
-  --port 50000 --duration 30 --interval 0.005 --payload-bytes 256 \
-  > build/data/record_001/downlink_sender.log 2>&1
+  --port 50000 \
+  --duration 4 \
+  --interval 0.005 \
+  --payload-bytes 256 \
+  >"$LAUNCH_DIR/logs/downlink_sender.log" 2>&1 &
+DL_SENDER_PID=$!
+
+wait "$DL_SENDER_PID"
+wait "$UL_SENDER_PID"
 ```
 
-若 warm-up uplink 已結束，再啟動正式 uplink sender：
+Port `50000` 是 BS → UE downlink。第一筆 ACK 後的一般 DL payload 觸發 BS activation；UE 成功解碼帶 plan tag 的 DL payload 後才觸發 UE activation。若完全不送 port `50000`，即使已有 ACK，也不會形成完整動態測試。
+
+### 7.9 等待錄製視窗完成
+
+1000 frames/role 時，每個 BS／UE Dataset 最終各有 `2000` 筆 index。可在 Terminal 4 監看：
 
 ```bash
-cd ~/workarea/OpenISAC_Offline_Power_Control
-python3 -B offline/tests/send_udp_payloads.py \
-  --port 50002 --duration 30 --interval 0.005 --payload-bytes 256 \
-  > build/data/record_001/uplink_sender.log 2>&1
+BS_INDEX="$RECORDING/flat_awgn_snr20_bs/index.jsonl"
+UE_INDEX="$RECORDING/flat_awgn_snr20_ue/index.jsonl"
+
+RECORDING_COMPLETE=0
+for _ in $(seq 1 120); do
+  BS_COUNT=$(test -f "$BS_INDEX" && wc -l < "$BS_INDEX" || echo 0)
+  UE_COUNT=$(test -f "$UE_INDEX" && wc -l < "$UE_INDEX" || echo 0)
+  echo "BS=$BS_COUNT UE=$UE_COUNT"
+  if [ "$BS_COUNT" -ge 2000 ] && [ "$UE_COUNT" -ge 2000 ]; then
+    RECORDING_COMPLETE=1
+    break
+  fi
+  sleep 1
+done
+
+if [ "$RECORDING_COMPLETE" -ne 1 ]; then
+  echo "120 秒內未錄滿；請正常停止 UE、BS、Simulator，再依第 10 節除錯。" >&2
+fi
 ```
 
-第一筆 ACK 後的 downlink payload 會觸發 BS activation。UE 成功解碼帶 plan tag 的 payload 後才 activation。若完全不送 port `50000`，`activated_bs`／`activated_ue` 不會出現。
+上述 Dataset 名稱由 `flat_awgn` 與 `20 dB` 產生；若改了 profile 或 SNR，先用 `find "$RECORDING" -name index.jsonl` 取得實際路徑。
 
-### 7.5 固定模式
+### 7.10 固定模式的差異
 
-固定模式不需要 warm-up。UE 進入 NORMAL 後直接同時執行上一節的 DL／UL sender。
+固定模式仍採 `ChannelSimulator → UE 預熱 → BS → UE NORMAL`。它不需要 CSI candidate、announcement 或 ACK；UE 進入 NORMAL 後可直接同時送 port `50000` 與 `50002` 的一般 payload，再依相同方式等待錄製完成與驗證 Dataset。
 
-### 7.6 正常停止
+### 7.11 正常停止順序
 
-Sender 結束後：
+Sender 結束且錄製視窗完成後：
 
-1. UE 按一次 `Ctrl+C`，等待 recorder flush 完成。
-2. BS 按一次 `Ctrl+C`，等待 recorder flush 完成。
-3. ChannelSimulator 按一次 `Ctrl+C`。
+1. Terminal 2 的 UE 按一次 `Ctrl+C`，等待 recorder flush、程式返回 shell。
+2. Terminal 3 的 BS 按一次 `Ctrl+C`，等待 recorder flush、程式返回 shell。
+3. Terminal 1 的 ChannelSimulator 按一次 `Ctrl+C`。
 
-不要使用 `kill -9` 或直接關閉 terminal。
+正確停止順序：
 
-## 8. 驗證協商事件
-
-先找出 Dataset 根目錄：
-
-```bash
-find build/data/record_001 -name dataset.json -o -name events.jsonl
+```text
+UE → BS → ChannelSimulator
 ```
 
-檢查所有 Power Control 事件：
+不要直接關閉 Terminal，也不要先使用 `kill -9`。若必須從其他 Terminal 停止，先確認精確 PID：
 
 ```bash
-find build/data/record_001 -name events.jsonl -exec \
+readlink -f "/proc/$PID/exe"
+readlink -f "/proc/$PID/cwd"
+kill -INT "$PID"
+```
+
+不要只比對 `/proc/<PID>/comm`；Linux 可能把 `ChannelSimulator` 截斷成 `ChannelSimulato`。
+
+## 8. 驗證協商與 activation events
+
+先找出兩端 Dataset：
+
+```bash
+find "$RECORDING" -name dataset.json -o -name events.jsonl
+```
+
+列出所有 Power Control event：
+
+```bash
+find "$RECORDING" -name events.jsonl -exec \
   grep -H -E 'power_control_(candidate|plan_)' {} +
 ```
 
-成功的動態閉迴路應包含：
+成功的動態閉迴路至少應包含：
 
 BS Dataset：
 
@@ -434,32 +666,80 @@ power_control_plan_staged_ue
 power_control_plan_activated_ue
 ```
 
-`candidate_not_applied` 是 Phase 3 metadata 的預期狀態，表示該 candidate 本身不能跳過 Phase 4 直接改變波形；它不是 optimizer 失敗。
-
-## 9. Dataset 與四方向驗證
+可用 Python 統計各 event 次數：
 
 ```bash
-cd ~/workarea/OpenISAC_Offline_Power_Control
-python3 -B scripts/check_recording.py build/data/record_001
-python3 -B offline/tests/validate_power_control_isac_point.py \
-  build/data/record_001 \
-  --output build/data/record_001/analysis/point_validation.json \
-  --mode communication
-python3 -m json.tool \
-  build/data/record_001/analysis/point_validation.json
+python3 - "$RECORDING" <<'PY'
+import collections
+import json
+import pathlib
+import sys
+
+for path in sorted(pathlib.Path(sys.argv[1]).glob("**/events.jsonl")):
+    counts = collections.Counter()
+    with path.open(encoding="utf-8") as handle:
+        for line in handle:
+            event = json.loads(line).get("event")
+            if event and event.startswith("power_control_"):
+                counts[event] += 1
+    print(path)
+    for event, count in sorted(counts.items()):
+        print(f"  {event}: {count}")
+PY
 ```
 
-確認：
+`candidate_not_applied` 是 Phase 3 metadata 的預期狀態，表示 candidate 不能跳過 Phase 4 直接改變波形；它不是 optimizer 失敗。少量 `power_control_plan_ack_rejected` 只有在後續確實有 acknowledged、雙端 activation，且完整驗證通過時才可視為已恢復。
 
-- `valid: true`。
-- Downlink／uplink packet-sequence ground truth 存在。
-- `dynamic_plan_frames > 0`。
-- `dynamic_constellation_counts_by_role` 有 BS DL TX 與 UE DL RX。
-- `candidate_summaries[].constellation_counts` 有 optimizer 候選配置。
-- `packet_sequence_overlap.downlink` 與 `packet_sequence_overlap.uplink` 大於 0。
-- 四個 communication roles 存在：`bs_downlink_tx`、`ue_downlink_rx`、`ue_uplink_tx`、`bs_uplink_rx`。
+## 9. Dataset、四方向與執行期驗證
 
-`bs_uplink_rx` 仍只會是 QPSK，因為目前動態 Power Control 只套用在 downlink payload。
+### 9.1 執行驗證工具
+
+```bash
+cd "$ROOT"
+mkdir -p "$RECORDING/analysis" "$RESULT_DIR"
+
+python3 -B scripts/check_recording.py \
+  "$RECORDING" \
+  --output "$RECORDING/analysis/recording_check.json"
+
+python3 -B offline/tests/validate_power_control_isac_point.py \
+  "$RECORDING" \
+  --mode communication \
+  --output "$RESULT_DIR/point_validation.json"
+
+python3 -m json.tool "$RECORDING/analysis/recording_check.json"
+python3 -m json.tool "$RESULT_DIR/point_validation.json"
+```
+
+### 9.2 掃描 runtime log
+
+```bash
+grep -ERn \
+  'ERROR|RX frame queue full|err_beyond_cp|writer failure|dropping packet|invalid plan announcement' \
+  "$LAUNCH_DIR/logs" || true
+```
+
+`grep` 沒有輸出才是乾淨結果。不要因 `point_validation.json` 為 valid 就忽略 queue overflow、同步 reset 或 CP error。
+
+### 9.3 完整 PASS 條件
+
+下列條件必須同時成立：
+
+- `recording_check.json`：`health_ok: true`、`errors: []`。
+- `point_validation.json`：`valid: true`、`errors: []`。
+- 四個 role 都存在：`bs_downlink_tx`、`bs_uplink_rx`、`ue_downlink_rx`、`ue_uplink_tx`。
+- 四個 role 在本 baseline 都各有 `1000` frames。
+- `dynamic_plan_frames > 0`，而且 `bs_downlink_tx`、`ue_downlink_rx` 都有 dynamic-plan frame。
+- `dynamic_constellation_counts_by_role` 同時列出 BS DL TX 與 UE DL RX 實際使用的動態星座計數。
+- BS `power_control_plan_activated_bs > 0`。
+- UE `power_control_plan_activated_ue > 0`。
+- `packet_sequence_overlap.downlink > 0`、`packet_sequence_overlap.uplink > 0`。
+- recorder 的 `frames_dropped_queue_full`、`writer_failures`、`events_dropped_queue_full`、`frames_not_submitted` 全為 `0`。
+- runtime log 的錯誤關鍵字計數全為 `0`。
+
+只符合其中一部分不能宣告成功。例如「ACK accepted 但沒有 activation」、「validator valid 但 dynamic frames 為 0」，或「Dataset complete 但 UE 有 queue overflow」都仍是失敗。
+
+Flat-AWGN 20 dB 可能合法地得到所有 `1024` 個子載波皆為 `64QAM`、`power_linear` 約 `6.0`。單一星座不代表動態流程失敗；它只是平坦通道的最佳解。`bs_uplink_rx` 仍是 QPSK，因為目前動態 Power Control 只套用 downlink payload。
 
 ## 10. 常見問題
 
@@ -469,7 +749,7 @@ python3 -m json.tool \
 
 1. BS 是否加入 `logging.modules.sensing: info`。
 2. UE 是否加入 `logging.modules.demod: info`。
-3. grep 路徑是否為 `build/data/record_001/*.log`，不是舊的 `build/run/record_001`。
+3. grep 路徑是否為 `$LAUNCH_DIR/logs/bs.log`、`ue.log`；執行 log 不在 Dataset 目錄。
 4. UE 是否已進入 NORMAL。
 5. BS／UE／simulator uplink 是否全部啟用。
 6. 是否存在 `RX frame queue full`、同步 reset 或 optimizer failed。
@@ -503,17 +783,49 @@ UE 已收到 plan，但 uplink ACK 沒有回到 BS。檢查 uplink TDD window、
 
 `health_ok` 只驗證 recorder。UE 內部 `RX frame queue full`、錯誤 timing alignment 或同步 reset 仍會污染 EVM／SER。正式資料不得包含這些錯誤。
 
+### 10.9 啟動後找不到 `LDPC_504_1008.alist`
+
+從獨立 launch directory 啟動時，相對 asset 路徑不再指向 repository root。確認每個 Terminal 都有：
+
+```bash
+export OPENISAC_ASSET_DIR=/home/jasmine/workarea/OpenISAC_Offline_Power_Control
+```
+
+### 10.10 出現 `RX frame queue full` 或 `err_beyond_cp`
+
+先回到 flat-AWGN、`communication_full`、CFO/SFO/timing 全零。14-vCPU r08 的穩定設定是 UE `frame_queue_size: 128`、`sync_queue_size: 64`、demod core `[8]`、LDPC core `[9]`。仍有錯誤時不要提高 UDP 速率或切換 `isac_full`；先停止並使用新 `RUN_ID` 重跑乾淨 baseline。
+
+### 10.11 有 activation，但 `dynamic_plan_frames = 0`
+
+Activation 發生得太晚，recorder 已用完 frame budget。確認啟動順序為 Simulator → UE 預熱 → BS → UE NORMAL，ACK 後立即送 DL，並使用 `max_frames: 1000`。不要把 `max_frames` 縮成 400，也不建議改成無限錄製。
+
+### 10.12 Uplink／downlink overlap 為 0
+
+BS 與 UE 沒錄到相同 packet sequence。常見原因是 sender 在 UE `NORMAL` 前開始、UE 未預熱就先啟動 BS，或錄製視窗過短。不得用 `frame_stride > 1` 補救；必須保持 stride 1，修正啟動時序與 frame budget。
+
+### 10.13 尚未送 UDP，recorder 就開始
+
+`first_payload` 不保證只由外部 UDP 觸發。Power-control announcement 等已解碼控制活動也可能 arm recorder，因此不能靠把 `idle_waveform` 改成 zero 延後錄製。保持 `random_qpsk`，用正確啟動順序、1000-frame 視窗與 ACK 後立即 DL 控制有效資料區間。
+
+### 10.14 Dataset 太大或磁碟不足
+
+先停止新 Run，不要刪除仍在寫入的 Dataset。使用 `df -h "$ROOT/build/data"` 檢查空間；降低負載時優先縮短 sensing 範圍或分開實驗，不要把 communication `frame_stride` 改成大於 1。每次執行 preflight，並保留至少其估算值加安全餘量。
+
+更完整的實際失敗紀錄與 r01-r08 修正過程，參考 [VMware 動態模擬問題、修正與 r08 結果](VMware_Dynamic_Power_Control_Troubleshooting_zh-TW.md)。
+
 ## 11. 通訊、圖形與能量分析
 
 ```bash
+cd "$ROOT"
+
 python3 -B scripts/analyze_communication_recording.py \
-  build/data/record_001 \
-  --output build/data/record_001/analysis/communication \
+  "$RECORDING" \
+  --output "$RESULT_DIR/communication" \
   --no-open-plots
 
 python3 -B scripts/analyze_power_control_safety.py \
-  build/data/record_001 \
-  --output build/data/record_001/analysis/power_control
+  "$RECORDING" \
+  --output "$RESULT_DIR/power_control"
 ```
 
 通訊分析應包含 BS downlink TX、UE downlink RX、UE uplink TX、BS uplink RX。Downlink 星座圖依 QPSK、QAM、APSK 類型使用不同顏色並附圖例。

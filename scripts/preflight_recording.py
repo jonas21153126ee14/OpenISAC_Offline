@@ -293,6 +293,8 @@ def _recording_pair_issues(
         if bs_session != ue_session:
             errors.append(f"simulation.session 不一致：BS={bs_session!r}, UE={ue_session!r}")
     else:
+        n310_nodes: set[str] = set()
+        clock_pairs: dict[str, tuple[str, str]] = {}
         for label, config in (("BS", bs), ("UE", ue)):
             usrp = _mapping(config.get("usrp_device"), f"{label}.usrp_device")
             device_args = usrp.get("device_args")
@@ -302,6 +304,7 @@ def _recording_pair_issues(
             clock = _mapping(clock, f"{label}.clock/time")
             clock_source = clock.get("clock_source", "")
             time_source = clock.get("time_source", "")
+            clock_pairs[label] = (str(clock_source), str(time_source))
             if clock_source not in {"internal", "external", "gpsdo"}:
                 errors.append(
                     f"{label} clock_source={clock_source!r}，必須是 internal/external/gpsdo"
@@ -311,17 +314,14 @@ def _recording_pair_issues(
                     f"{label} time_source={time_source!r}，必須是 internal/external/gpsdo"
                 )
             if isinstance(device_args, str) and "type=n3xx" in device_args:
+                n310_nodes.add(label)
                 if "master_clock_rate=122.88e6" not in device_args:
                     errors.append(
                         f"{label} N310 基線必須使用 master_clock_rate=122.88e6"
                     )
                 rf = _mapping(config.get("rf_sampling"), f"{label}.rf_sampling")
-                if float(rf.get("sample_rate", 0.0) or 0.0) != 51_200_000.0:
-                    errors.append(f"{label} N310 基線 sample_rate 必須是 51200000")
-                if clock_source != "external" or time_source != "external":
-                    errors.append(
-                        f"{label} 雙 N310 必須使用 external clock 與 external PPS"
-                    )
+                if float(rf.get("sample_rate", 0.0) or 0.0) != 30_720_000.0:
+                    errors.append(f"{label} N310 基線 sample_rate 必須是 30720000")
                 if label == "BS":
                     downlink = _mapping(config.get("downlink"), "BS.downlink")
                     sensing = _mapping(config.get("sensing"), "BS.sensing")
@@ -338,9 +338,25 @@ def _recording_pair_issues(
                     downlink = _mapping(config.get("downlink"), "UE.downlink")
                     if downlink.get("rx_channel") not in range(4):
                         errors.append("UE N310 rx_channel 必須在 0..3")
+        if n310_nodes == {"BS", "UE"}:
+            if clock_pairs.get("BS") != clock_pairs.get("UE"):
+                errors.append(
+                    "BS/UE N310 clock_source 與 time_source 必須一致："
+                    f"BS={clock_pairs.get('BS')}, UE={clock_pairs.get('UE')}"
+                )
+            elif clock_pairs.get("BS") == ("internal", "internal"):
+                warnings.append(
+                    "BS/UE 使用獨立 internal/internal：可作短時間啟動與錄製，"
+                    "但不能宣稱跨 N310 頻率、秒邊界或相位同步"
+                )
+            elif clock_pairs.get("BS") != ("external", "external"):
+                warnings.append(
+                    "BS/UE 未使用 external/external：只有共用 10 MHz 或只有 PPS "
+                    "不是完整的雙 N310 相干同步"
+                )
         warnings.append(
             "USRP preflight 只能檢查 YAML；仍須執行 uhd_find_devices/uhd_usrp_probe，"
-            "並實際確認 10 MHz、PPS、RF 衰減與天線接線"
+        "並實際確認 clock/time source、RF 衰減與天線接線"
         )
 
     for label, config in (("BS", bs), ("UE", ue)):
@@ -401,6 +417,12 @@ def _recording_monostatic_issues(
         errors.append("BS.usrp_device.device_args 必須明確指定 N310")
     elif "type=n3xx" not in device_args:
         errors.append("N310 單站 device_args 必須包含 type=n3xx")
+    elif "master_clock_rate=122.88e6" not in device_args:
+        errors.append("N310 單站基線必須使用 master_clock_rate=122.88e6")
+
+    rf = _mapping(bs.get("rf_sampling"), "BS.rf_sampling")
+    if float(rf.get("sample_rate", 0.0) or 0.0) != 30_720_000.0:
+        errors.append("N310 單站基線 sample_rate 必須是 30720000")
 
     clock = _mapping(bs.get("clock_time"), "BS.clock_time")
     if clock.get("clock_source") != "internal" or clock.get("time_source") != "internal":
@@ -416,8 +438,11 @@ def _recording_monostatic_issues(
     channels = sensing.get("rx_channels")
     if not isinstance(channels, list) or len(channels) != 1:
         errors.append("N310 單站 sensing.rx_channels 必須只有一筆")
-    elif channels[0].get("usrp_channel") != 1:
-        errors.append("N310 單站基線使用 TX channel 0、sensing RX channel 1")
+    elif (
+        channels[0].get("usrp_channel") != 0
+        or channels[0].get("rx_antenna") != "RX2"
+    ):
+        errors.append("N310 單站基線使用 TX channel 0、sensing ch0/RX2")
 
     recorder = _mapping(bs.get("offline_recorder"), "BS.offline_recorder")
     if recorder.get("enable") is not True:
@@ -439,7 +464,7 @@ def _recording_monostatic_issues(
             errors.append(f"BS 設定快照不存在：{snapshot}")
 
     warnings.append(
-        "單站 preflight 只能檢查 YAML；仍須執行 uhd_usrp_probe，確認 RF0 TX、RF1 RX、"
+        "單站 preflight 只能檢查 YAML；仍須執行 uhd_usrp_probe，確認 RF0 TX/RX、RF0 RX2、"
         "衰減器／天線、MTU 9000 與實際 RX 無 overflow"
     )
     return errors, warnings

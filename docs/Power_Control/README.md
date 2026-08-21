@@ -51,6 +51,7 @@ BS announcement ──► UE stage／ACK ──► BS accept
 ## 5. 相關文件與設定
 
 - [Power Control 手動模擬操作](Manual_Power_Control_Simulation_zh-TW.md)
+- [VMware 動態模擬問題、修正與 r08 結果](VMware_Dynamic_Power_Control_Troubleshooting_zh-TW.md)
 - [完整 YAML 設定說明](../Config_Setting.md)
 - [Offline 系統介紹](../Offline/Offline_System_Architecture_zh-TW.md)
 - [兩台 N310／兩台 PC 實驗清單](../USRP_N310_2PC_4Antenna_Experiment_Checklist_zh-TW.md)

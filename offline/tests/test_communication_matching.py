@@ -35,6 +35,24 @@ class _Frame:
             "rf": {"time_source": "internal"},
         }
 
+    def load_npy(self, name, mmap_mode=None, required=False):
+        del name, mmap_mode, required
+        return None
+
+    def load_bytes(self, name, required=False):
+        del name, required
+        return None
+
+
+class _GridFrame:
+    def __init__(self, arrays, metadata):
+        self._arrays = arrays
+        self.metadata = metadata
+
+    def load_npy(self, name, mmap_mode=None, required=False):
+        del mmap_mode, required
+        return self._arrays.get(name)
+
 
 class _PlotFrame:
     def __init__(self, grid, resource_map, constellations=None):
@@ -144,6 +162,46 @@ class CommunicationMatchingTests(unittest.TestCase):
         self.assertEqual(symbols, 4)
         self.assertEqual(errors, 2)
 
+    def test_ser_uses_recorded_16qam_constellation_not_qpsk_quadrants(self):
+        alphabet = analysis.CONSTELLATION_POINTS["16QAM"]
+        tx_grid = analysis.np.asarray([[alphabet[0]]], dtype=analysis.np.complex64)
+        rx_grid = analysis.np.asarray([[alphabet[1]]], dtype=analysis.np.complex64)
+        resource = analysis.np.ones((1, 1), dtype=analysis.np.uint8)
+        metadata = {
+            "waveform": {"modulation": "per_subcarrier"},
+            "power_control": {
+                "constellation_names": ["16QAM"],
+                "power_linear": [1.0],
+            },
+        }
+        tx = _GridFrame(
+            {"tx_symbol_grid": tx_grid, "tx_resource_type": resource}, metadata
+        )
+        rx = _GridFrame({"rx_equalized_grid": rx_grid}, metadata)
+
+        metrics = analysis._payload_grid_metrics(tx, rx)
+
+        self.assertEqual(metrics["symbols"], 1)
+        self.assertEqual(metrics["symbol_errors"], 1)
+        self.assertEqual(metrics["ser"], 1.0)
+
+    def test_packet_sequence_anchor_counts_undecoded_packet_as_loss(self):
+        anchor_tx = _Frame("anchor_tx", time_ns=0, air_seq=1, tx=70)
+        anchor_rx = _Frame("anchor_rx", time_ns=1_000_000, air_seq=101, rx=70)
+        lost_tx = _Frame("lost_tx", time_ns=10_000_000, air_seq=2, tx=71)
+        lost_rx = _Frame("lost_rx", time_ns=11_000_000, air_seq=102)
+
+        metrics, rows = analysis._aggregate_link_metrics(
+            "downlink", [anchor_tx, lost_tx], [anchor_rx, lost_rx], {}
+        )
+
+        self.assertEqual(metrics["matching_key"], "packet_sequence+anchored_radio_time")
+        self.assertEqual(metrics["packets"], 2)
+        self.assertEqual(metrics["delivered_packets"], 1)
+        self.assertEqual(metrics["lost_packets"], 1)
+        self.assertEqual(metrics["per"], 0.5)
+        self.assertEqual(len(rows), 2)
+
     def test_long_radio_time_diagnostic_does_not_materialize_quadratic_pairs(self):
         frame_count = 10_000
         tx = [
@@ -167,6 +225,9 @@ class CommunicationMatchingTests(unittest.TestCase):
             {
                 "coded_ber": 0.0125,
                 "information_ber": 0.00625,
+                "ser": 0.025,
+                "per": 0.05,
+                "information_ber_coverage": 0.8,
                 "evm_db": -21.25,
                 "matched_frames": 321,
             }
@@ -174,6 +235,9 @@ class CommunicationMatchingTests(unittest.TestCase):
 
         self.assertIn("Coded BER: 0.012500 (1.25%)", text)
         self.assertIn("Payload BER: 0.006250 (0.62%)", text)
+        self.assertIn("SER: 0.025000 (2.50%)", text)
+        self.assertIn("PER: 0.050000 (5.00%)", text)
+        self.assertIn("Payload BER coverage: 80.00%", text)
         self.assertIn("EVM: -21.250 dB", text)
         self.assertIn("Matched frames: 321", text)
 

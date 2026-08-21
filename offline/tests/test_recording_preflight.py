@@ -189,7 +189,7 @@ class RecordingPreflightTests(unittest.TestCase):
             bs.update(
                 {
                     "radio": {"radio_backend": "uhd"},
-                    "rf_sampling": {"sample_rate": 51_200_000},
+                    "rf_sampling": {"sample_rate": 30_720_000},
                     "usrp_device": {
                         "device_args": (
                             "type=n3xx,addr=192.168.20.2,"
@@ -203,7 +203,9 @@ class RecordingPreflightTests(unittest.TestCase):
                     "uplink": {"enabled": False},
                 }
             )
-            bs["sensing"]["rx_channels"] = [{"usrp_channel": 1}]
+            bs["sensing"]["rx_channels"] = [
+                {"usrp_channel": 0, "rx_antenna": "RX2"}
+            ]
             bs["offline_recorder"].update(
                 {
                     "enable": True,
@@ -220,7 +222,7 @@ class RecordingPreflightTests(unittest.TestCase):
             self.assertEqual(errors, [])
             self.assertTrue(warnings)
 
-    def test_n310_pair_requires_external_pps(self):
+    def test_n310_pair_allows_internal_clocks_with_warning(self):
         with tempfile.TemporaryDirectory() as temporary:
             launch = Path(temporary)
             for name in ("BS.yaml", "UE.yaml"):
@@ -231,7 +233,7 @@ class RecordingPreflightTests(unittest.TestCase):
                 config.update(
                     {
                         "radio": {"radio_backend": "uhd"},
-                        "rf_sampling": {"sample_rate": 51_200_000},
+                        "rf_sampling": {"sample_rate": 30_720_000},
                         "usrp_device": {
                             "device_args": (
                                 "type=n3xx,addr=192.168.20.2,"
@@ -239,7 +241,7 @@ class RecordingPreflightTests(unittest.TestCase):
                             )
                         },
                         "clock_time": {
-                            "clock_source": "external",
+                            "clock_source": "internal",
                             "time_source": "internal",
                         },
                         "uplink": {"enabled": False},
@@ -258,11 +260,14 @@ class RecordingPreflightTests(unittest.TestCase):
                         "yaml_snapshots": ["BS.yaml", "UE.yaml"],
                     }
                 )
-            bs["sensing"]["rx_channels"] = [{"usrp_channel": 1}]
+            bs["sensing"]["rx_channels"] = [
+                {"usrp_channel": 0, "rx_antenna": "RX2"}
+            ]
 
-            errors, _ = preflight._recording_pair_issues(bs, ue, launch)
+            errors, warnings = preflight._recording_pair_issues(bs, ue, launch)
 
-            self.assertTrue(any("external PPS" in item for item in errors))
+            self.assertEqual(errors, [])
+            self.assertTrue(any("internal/internal" in item for item in warnings))
 
 
 if __name__ == "__main__":

@@ -22,7 +22,6 @@ from offline import (
     compare_iq_and_grid,
     error_vector_magnitude,
     schema,
-    symbol_error_rate,
 )
 from offline_analysis_common import (
     COMMUNICATION_ROLES,
@@ -34,8 +33,6 @@ from offline_analysis_common import (
     issue_rows,
     live_message,
     open_plot,
-    payload_symbols,
-    qpsk_quadrant,
     read_json_if_present,
     write_json,
 )
@@ -57,6 +54,65 @@ CONSTELLATION_COLORS = {
 }
 NON_PAYLOAD_LABEL = "Control / pilot / other RE"
 UNKNOWN_CONSTELLATION_LABEL = "Unknown constellation"
+_NEAREST_NEIGHBOR_WORKING_SET_BYTES = 64 * 1024 * 1024
+
+
+def _gray_to_binary(gray: int) -> int:
+    value = gray
+    while gray:
+        gray >>= 1
+        value ^= gray
+    return value
+
+
+def _finish_constellation(symbols: np.ndarray) -> np.ndarray:
+    values = np.asarray(symbols, dtype=np.complex128)
+    values = values - np.mean(values)
+    energy = float(np.mean(np.abs(values) ** 2))
+    if not math.isfinite(energy) or energy <= 0.0:
+        raise ValueError("constellation has invalid average energy")
+    return values / math.sqrt(energy)
+
+
+def _square_qam(bits_per_symbol: int) -> np.ndarray:
+    axis_bits = bits_per_symbol // 2
+    side = 1 << axis_bits
+    mask = side - 1
+    symbols = np.empty(1 << bits_per_symbol, dtype=np.complex128)
+    for label in range(symbols.size):
+        i_level = (side - 1) - 2 * _gray_to_binary((label >> axis_bits) & mask)
+        q_level = (side - 1) - 2 * _gray_to_binary(label & mask)
+        symbols[label] = complex(i_level, q_level)
+    return _finish_constellation(symbols)
+
+
+def _apsk(
+    bits_per_symbol: int,
+    points_per_ring: tuple[int, ...],
+    radii: tuple[float, ...],
+) -> np.ndarray:
+    symbols: list[complex] = []
+    for ring, radius in enumerate(radii):
+        count = points_per_ring[ring]
+        phase_offset = 0.0 if ring % 2 == 0 else math.pi / count
+        for index in range(count):
+            phase = 2.0 * math.pi * index / count + phase_offset
+            symbols.append(complex(radius * math.cos(phase), radius * math.sin(phase)))
+    if len(symbols) != 1 << bits_per_symbol:
+        raise ValueError("APSK ring population does not match bit width")
+    return _finish_constellation(np.asarray(symbols))
+
+
+# Must mirror src/power_control/Constellation.cpp exactly.
+CONSTELLATION_POINTS = {
+    "QPSK": _square_qam(2),
+    "16QAM": _square_qam(4),
+    "64QAM": _square_qam(6),
+    "256QAM": _square_qam(8),
+    "8APSK": _apsk(3, (4, 4), (1.0, 2.85)),
+    "16APSK": _apsk(4, (4, 12), (1.0, 1.90)),
+    "32APSK": _apsk(5, (8, 8, 16), (1.0, 1.50, 2.00)),
+}
 COMMUNICATION_PLOT_ROLES = (
     (
         schema.ROLE_BS_DOWNLINK_TX,
@@ -455,6 +511,39 @@ def _match_by_anchored_radio_time(
     }
 
 
+def _verified_frame_matches(
+    tx_frames: list[Any], rx_frames: list[Any]
+) -> tuple[list[tuple[Any, Any]], dict[tuple[Path, Path], str], dict[str, Any] | None]:
+    """Match decoded anchors, then extend only with their measured time offset."""
+
+    anchors = _match_by_packet_sequence(tx_frames, rx_frames)
+    methods = {
+        (tx.path, rx.path): "packet_sequence" for tx, rx in anchors
+    }
+    if not anchors:
+        return [], methods, None
+    used_tx = {tx.path for tx, _ in anchors}
+    used_rx = {rx.path for _, rx in anchors}
+    remaining_tx = [frame for frame in tx_frames if frame.path not in used_tx]
+    remaining_rx = [frame for frame in rx_frames if frame.path not in used_rx]
+    extended, detail = _match_by_anchored_radio_time(
+        remaining_tx, remaining_rx, anchors
+    )
+    if detail and detail.get("accepted"):
+        for tx, rx in extended:
+            methods[(tx.path, rx.path)] = "packet_sequence_anchored_radio_time"
+    else:
+        extended = []
+    matches = anchors + extended
+    matches.sort(
+        key=lambda pair: (
+            int(pair[0].identity.get("radio_time_ns", 0)),
+            str(pair[0].path),
+        )
+    )
+    return matches, methods, detail
+
+
 def _load_bit_bytes(frame: Any, artifact: str) -> np.ndarray | None:
     raw = frame.load_bytes(artifact, required=False)
     if raw is None:
@@ -523,6 +612,144 @@ def _qpsk_ser_from_coded_bits(
     return errors, int(reference.shape[0])
 
 
+def _nearest_constellation_labels(
+    samples: np.ndarray, alphabet: np.ndarray
+) -> np.ndarray:
+    values = np.asarray(samples).reshape(-1)
+    points = np.asarray(alphabet).reshape(-1)
+    labels = np.empty(values.size, dtype=np.intp)
+    if values.size == 0 or points.size == 0:
+        return labels
+    complex_bytes = np.dtype(np.result_type(values.dtype, points.dtype)).itemsize
+    distance_bytes = np.dtype(np.float64).itemsize
+    bytes_per_row = max(1, points.size * (complex_bytes + distance_bytes))
+    chunk_rows = max(1, _NEAREST_NEIGHBOR_WORKING_SET_BYTES // bytes_per_row)
+    for start in range(0, values.size, chunk_rows):
+        stop = min(values.size, start + chunk_rows)
+        labels[start:stop] = np.argmin(
+            np.abs(values[start:stop, None] - points[None, :]), axis=1
+        )
+    return labels
+
+
+def _payload_grid_metrics(tx_frame: Any, rx_frame: Any) -> dict[str, Any]:
+    """Return EVM and modulation-aware SER for one verified TX/RX frame."""
+
+    tx_grid = np.asarray(
+        tx_frame.load_npy("tx_symbol_grid", mmap_mode=None, required=True)
+    )
+    resource = np.asarray(
+        tx_frame.load_npy("tx_resource_type", mmap_mode=None, required=True)
+    )
+    rx_grid = np.asarray(
+        rx_frame.load_npy("rx_equalized_grid", mmap_mode=None, required=True)
+    )
+    if tx_grid.shape != resource.shape or tx_grid.shape != rx_grid.shape:
+        raise ValueError(
+            f"TX/RX grid shape mismatch: tx={tx_grid.shape}, "
+            f"map={resource.shape}, rx={rx_grid.shape}"
+        )
+    mask = (
+        (resource == schema.RESOURCE_TYPE_PAYLOAD)
+        & np.isfinite(tx_grid.real)
+        & np.isfinite(tx_grid.imag)
+        & np.isfinite(rx_grid.real)
+        & np.isfinite(rx_grid.imag)
+        & (np.abs(tx_grid) > 1.0e-8)
+    )
+    if not np.any(mask):
+        raise ValueError("matched frame has no finite, populated payload resource elements")
+
+    subcarrier_grid = np.broadcast_to(
+        np.arange(tx_grid.shape[0])[:, None], tx_grid.shape
+    )
+    reference = tx_grid[mask]
+    received = rx_grid[mask]
+    subcarriers = subcarrier_grid[mask]
+    names_by_subcarrier = _constellation_names_for_subcarriers(
+        tx_frame, tx_grid.shape[0]
+    )
+    plan = tx_frame.metadata.get("power_control", {})
+    raw_powers = plan.get("power_linear") if isinstance(plan, dict) else None
+    if (
+        isinstance(raw_powers, list)
+        and len(raw_powers) == tx_grid.shape[0]
+    ):
+        powers_by_subcarrier = np.asarray(raw_powers, dtype=np.float64)
+    else:
+        powers_by_subcarrier = np.ones(tx_grid.shape[0], dtype=np.float64)
+
+    symbol_errors = 0
+    symbol_count = 0
+    unknown_symbols = 0
+    labels = names_by_subcarrier[subcarriers]
+    powers = powers_by_subcarrier[subcarriers]
+    for raw_name in np.unique(labels):
+        name = str(raw_name)
+        named = labels == raw_name
+        if name not in CONSTELLATION_POINTS:
+            unknown_symbols += int(np.count_nonzero(named))
+            continue
+        for power in np.unique(powers[named]):
+            selected = named & (powers == power)
+            if not math.isfinite(float(power)) or float(power) <= 0.0:
+                unknown_symbols += int(np.count_nonzero(selected))
+                continue
+            alphabet = CONSTELLATION_POINTS[name] * math.sqrt(float(power))
+            tx_labels = _nearest_constellation_labels(reference[selected], alphabet)
+            rx_labels = _nearest_constellation_labels(received[selected], alphabet)
+
+            # Packet marker/mini-header RE are unit-power QPSK even when the
+            # data plan uses a higher-order alphabet. tx_resource_type cannot
+            # distinguish them, so identify them from their recorded TX point.
+            nearest_tx = alphabet[tx_labels]
+            spacing = float(
+                np.min(
+                    np.abs(alphabet[:, None] - alphabet[None, :])
+                    + np.eye(alphabet.size) * 1.0e9
+                )
+            )
+            on_plan = np.abs(reference[selected] - nearest_tx) <= 1.0e-3 * spacing
+            if np.any(on_plan):
+                symbol_errors += int(
+                    np.count_nonzero(tx_labels[on_plan] != rx_labels[on_plan])
+                )
+                symbol_count += int(np.count_nonzero(on_plan))
+            if np.any(~on_plan):
+                qpsk = CONSTELLATION_POINTS["QPSK"]
+                control_ref = reference[selected][~on_plan]
+                control_rx = received[selected][~on_plan]
+                control_tx_labels = _nearest_constellation_labels(control_ref, qpsk)
+                control_rx_labels = _nearest_constellation_labels(control_rx, qpsk)
+                control_distance = np.abs(control_ref - qpsk[control_tx_labels])
+                qpsk_spacing = float(
+                    np.min(
+                        np.abs(qpsk[:, None] - qpsk[None, :])
+                        + np.eye(qpsk.size) * 1.0e9
+                    )
+                )
+                valid_control = control_distance <= 1.0e-3 * qpsk_spacing
+                symbol_errors += int(
+                    np.count_nonzero(
+                        control_tx_labels[valid_control]
+                        != control_rx_labels[valid_control]
+                    )
+                )
+                symbol_count += int(np.count_nonzero(valid_control))
+                unknown_symbols += int(np.count_nonzero(~valid_control))
+
+    evm = error_vector_magnitude(reference, received)
+    return {
+        "reference": reference,
+        "received": received,
+        "evm": evm,
+        "symbol_errors": symbol_errors,
+        "symbols": symbol_count,
+        "unknown_symbols": unknown_symbols,
+        "ser": None if symbol_count == 0 else symbol_errors / symbol_count,
+    }
+
+
 def _packet_payload_pairs(
     tx_frame: Any, rx_frame: Any
 ) -> list[tuple[int, bytes, bytes]]:
@@ -574,16 +801,19 @@ def _aggregate_link_metrics(
     backend_by_frame: dict[Path, str],
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     # Ground-truth performance metrics require evidence that both captures
-    # describe the same transmitted data. A common decoded protocol sequence
-    # provides that evidence. Periodic frame streams can have identical cadence
-    # and a stable time offset while sampling different packets, so radio time
-    # and local air_frame_seq are diagnostics only and must never create metric
-    # pairs on their own.
-    matches = _match_by_packet_sequence(tx_frames, rx_frames)
-    pair_methods: dict[tuple[Path, Path], str] = {
-        (tx.path, rx.path): "packet_sequence" for tx, rx in matches
-    }
-    matching_key = "packet_sequence" if matches else None
+    # describe the same transmitted data. A decoded packet sequence is the
+    # anchor. Its measured radio-time offset may then extend the match to frames
+    # whose packets failed decoding; unanchored time/cadence remains diagnostic.
+    matches, pair_methods, anchored_alignment = _verified_frame_matches(
+        tx_frames, rx_frames
+    )
+    matching_key = None
+    if matches:
+        matching_key = (
+            "packet_sequence+anchored_radio_time"
+            if any(value == "packet_sequence_anchored_radio_time" for value in pair_methods.values())
+            else "packet_sequence"
+        )
 
     # Keep time alignment as troubleshooting evidence only. In particular,
     # frame_stride > 1 can produce two perfectly periodic but disjoint packet
@@ -604,6 +834,7 @@ def _aggregate_link_metrics(
     block_errors = block_count = 0
     information_bit_errors = information_bit_count = 0
     packet_errors = packet_count = 0
+    delivered_packet_count = packet_comparison_count = lost_packet_count = 0
     metric_errors: list[str] = []
     ser_sources: set[str] = set()
     for tx, rx in matches:
@@ -620,27 +851,30 @@ def _aggregate_link_metrics(
             "rx_frame": str(rx.path),
             "matched_packet_sequences": ";".join(str(value) for value in common_sequences),
             "matched_packets": len(common_sequences),
-            "ground_truth_valid": bool(common_sequences),
+            "ground_truth_valid": pair_method in {
+                "packet_sequence",
+                "packet_sequence_anchored_radio_time",
+            },
         }
         try:
-            reference, received = payload_symbols(tx, rx)
-            evm = error_vector_magnitude(reference, received)
-            ser = symbol_error_rate(qpsk_quadrant(reference), qpsk_quadrant(received))
+            grid_metrics = _payload_grid_metrics(tx, rx)
+            evm = grid_metrics["evm"]
             evm_error_energy += evm.numerator
             evm_reference_energy += evm.denominator
-            symbol_errors += ser.numerator
-            symbol_count += ser.denominator
+            symbol_errors += int(grid_metrics["symbol_errors"])
+            symbol_count += int(grid_metrics["symbols"])
             row.update(
                 {
-                    "payload_symbols": ser.denominator,
-                    "symbol_errors": ser.numerator,
-                    "ser": ser.rate,
-                    "ser_source": "payload_grid",
+                    "payload_symbols": int(grid_metrics["symbols"]),
+                    "symbol_errors": int(grid_metrics["symbol_errors"]),
+                    "unknown_modulation_symbols": int(grid_metrics["unknown_symbols"]),
+                    "ser": grid_metrics["ser"],
+                    "ser_source": "recorded_constellation_nearest_neighbor",
                     "evm_rms": evm.rate,
                     "evm_db": evm.evm_db,
                 }
             )
-            ser_sources.add("payload_grid")
+            ser_sources.add("recorded_constellation_nearest_neighbor")
         except Exception as exc:
             row["symbol_metric_error"] = str(exc)
 
@@ -677,7 +911,8 @@ def _aggregate_link_metrics(
                         "bler": current_block_errors / current_blocks,
                     }
                 )
-                if "ser" not in row:
+                modulation = tx.metadata.get("waveform", {}).get("modulation")
+                if "ser" not in row and modulation in {None, "QPSK"}:
                     current_symbol_errors, current_symbols = _qpsk_ser_from_coded_bits(
                         tx_coded[:count], rx_hard[:count]
                     )
@@ -696,13 +931,26 @@ def _aggregate_link_metrics(
                             }
                         )
                         ser_sources.add("coded_bit_pairs_from_llr")
+                elif "ser" not in row:
+                    row["symbol_metric_error"] = (
+                        "adaptive modulation SER requires matched TX/RX symbol grids; "
+                        "coded-bit pairs are not modulation symbols"
+                    )
 
-        packet_payloads = _packet_payload_pairs(tx, rx)
-        row_packet_errors = 0
+        tx_sequences = _packet_sequences(tx, "tx_packets")
+        rx_sequences = _packet_sequences(rx, "rx_packets")
+        delivered_sequences = tx_sequences & rx_sequences
+        lost_sequences = tx_sequences - rx_sequences
+        packet_count += len(tx_sequences)
+        delivered_packet_count += len(delivered_sequences)
+        lost_packet_count += len(lost_sequences)
+        packet_errors += len(lost_sequences)
+        row_packet_errors = len(lost_sequences)
         row_information_errors = 0
         row_information_bits = 0
+        packet_payloads = _packet_payload_pairs(tx, rx)
         for sequence, tx_payload, decoded in packet_payloads:
-            packet_count += 1
+            packet_comparison_count += 1
             different = tx_payload != decoded
             packet_errors += int(different)
             row_packet_errors += int(different)
@@ -716,12 +964,15 @@ def _aggregate_link_metrics(
             information_bit_count += denominator
             row_information_errors += errors
             row_information_bits += denominator
-        if packet_payloads:
+        if tx_sequences:
             row.update(
                 {
-                    "packets": len(packet_payloads),
+                    "packets": len(tx_sequences),
+                    "delivered_packets": len(delivered_sequences),
+                    "lost_packets": len(lost_sequences),
+                    "payload_compared_packets": len(packet_payloads),
                     "packet_errors": row_packet_errors,
-                    "per": row_packet_errors / len(packet_payloads),
+                    "per": row_packet_errors / len(tx_sequences),
                     "information_bits": row_information_bits,
                     "information_bit_errors": row_information_errors,
                     "information_ber": (
@@ -737,10 +988,10 @@ def _aggregate_link_metrics(
             "TX/RX 沒有共同 packet_sequence；radio_time_ns 與 air_frame_seq 只供診斷，"
             "未以資料夾順序猜測，因此 ground-truth BER/BLER/PER/SER/EVM 不可用。"
         )
-    elif packet_count == 0:
+    elif information_bit_count == 0:
         metric_errors.append(
             "幀已可靠配對，但 RX Dataset 沒有 decoded_payload/rx_packets；"
-            "SER、coded BER 與 EVM 可計算，資訊 BER/PER 不可用。"
+            "SER、coded BER、EVM 與封包遺失率仍可計算，資訊 BER 不可用。"
         )
     result: dict[str, Any] = {
         "tx_frames": len(tx_frames),
@@ -754,12 +1005,13 @@ def _aggregate_link_metrics(
             for tx, rx in matches
         ),
         "ground_truth_valid": bool(matches),
-        "ground_truth_requirement": "common packet_sequence",
+        "ground_truth_requirement": "packet_sequence or packet-sequence-anchored radio_time_ns",
         "time_aligned_frames": diagnostic_time_aligned_frames,
         "diagnostic_time_aligned_frames": diagnostic_time_aligned_frames,
         "diagnostic_time_alignment_only": True,
         "matching_key": matching_key,
         "timestamp_alignment": timestamp_alignment,
+        "anchored_timestamp_alignment": anchored_alignment,
         "ser": None if symbol_count == 0 else symbol_errors / symbol_count,
         "ser_source": "+".join(sorted(ser_sources)) if ser_sources else None,
         "symbol_errors": symbol_errors,
@@ -781,6 +1033,12 @@ def _aggregate_link_metrics(
         "per": None if packet_count == 0 else packet_errors / packet_count,
         "packet_errors": packet_errors,
         "packets": packet_count,
+        "delivered_packets": delivered_packet_count,
+        "lost_packets": lost_packet_count,
+        "payload_compared_packets": packet_comparison_count,
+        "information_ber_coverage": (
+            None if packet_count == 0 else packet_comparison_count / packet_count
+        ),
         "unavailable_reasons": metric_errors,
     }
     if evm_reference_energy > 0.0:
@@ -894,10 +1152,15 @@ def _constellation_metric_text(link: dict[str, Any]) -> str:
 
     evm = link.get("evm_db")
     evm_text = "N/A" if evm is None else f"{float(evm):.3f} dB"
+    coverage = link.get("information_ber_coverage")
+    coverage_text = "N/A" if coverage is None else f"{float(coverage):.2%}"
     return "\n".join(
         (
             f"Coded BER: {rate('coded_ber')}",
             f"Payload BER: {rate('information_ber')}",
+            f"SER: {rate('ser')}",
+            f"PER: {rate('per')}",
+            f"Payload BER coverage: {coverage_text}",
             f"EVM: {evm_text}",
             f"Matched frames: {int(link.get('matched_frames', 0) or 0)}",
         )
@@ -974,6 +1237,7 @@ def _collect_constellation_plot_data(
     *,
     payload_only: bool,
     transmitter_role: bool,
+    matched_tx_by_rx: dict[Path, Any] | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     point_chunks: list[np.ndarray] = []
     label_chunks: list[np.ndarray] = []
@@ -992,6 +1256,21 @@ def _collect_constellation_plot_data(
             )
             resource_map = None if resource_value is None else np.asarray(resource_value)
             fallback_names = None
+        elif matched_tx_by_rx is not None:
+            matched_tx = matched_tx_by_rx.get(frame.path)
+            if matched_tx is None:
+                resource_map = None
+                fallback_names = None
+            else:
+                resource_value = matched_tx.load_npy(
+                    "tx_resource_type", mmap_mode=None, required=False
+                )
+                resource_map = (
+                    None if resource_value is None else np.asarray(resource_value)
+                )
+                fallback_names = _constellation_names_for_subcarriers(
+                    matched_tx, grid.shape[0]
+                )
         else:
             resource_map, fallback_names = _matching_tx_context(
                 tx_context, frame_index, grid.shape
@@ -1064,6 +1343,12 @@ def _plot_constellations(
     import matplotlib.pyplot as plt
 
     created: list[str] = []
+    matched_tx_by_rx: dict[Path, Any] = {}
+    for _, tx_role, rx_role in LINKS:
+        verified, _, _ = _verified_frame_matches(
+            frames_by_role.get(tx_role, []), frames_by_role.get(rx_role, [])
+        )
+        matched_tx_by_rx.update({rx.path: tx for tx, rx in verified})
     for role, direction, tx_role, artifact_name, stage_label in COMMUNICATION_PLOT_ROLES:
         role_frames = frames_by_role.get(role, [])
         if not role_frames:
@@ -1079,6 +1364,7 @@ def _plot_constellations(
                 maximum_points,
                 payload_only=payload_only,
                 transmitter_role=transmitter_role,
+                matched_tx_by_rx=matched_tx_by_rx,
             )
             if not points.size:
                 if payload_only:
@@ -1209,7 +1495,9 @@ def _communication_anomalies(
                 f"{direction} 配對比例 {ratio:.1%} 低於門檻 {ratio_floor:.1%} "
                 f"({matched}/{denominator})",
             )
-        if not bool(metrics.get("ground_truth_valid")) or metrics.get("matching_key") != "packet_sequence":
+        if not bool(metrics.get("ground_truth_valid")) or not str(
+            metrics.get("matching_key") or ""
+        ).startswith("packet_sequence"):
             add(
                 "unverified_ground_truth",
                 f"{direction} 沒有經 packet_sequence 驗證的 TX/RX ground truth；"
@@ -1352,8 +1640,9 @@ def analyze(
     health_ok = not any(item["severity"] == "error" for item in anomalies)
     metric_policy = {
         "ground_truth_matching": (
-            "common decoded packet_sequence is required; radio_time_ns and air_frame_seq "
-            "are diagnostic only; folder order is never used"
+            "a decoded packet_sequence anchors the link; its measured radio_time_ns offset "
+            "may match undecoded frames; unanchored time, air_frame_seq, and folder order "
+            "never establish ground truth"
         ),
         "maximum_ber": maximum_ber,
         "maximum_ser": maximum_ser,

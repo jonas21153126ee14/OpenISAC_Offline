@@ -51,7 +51,7 @@ python3 -B scripts/preflight_recording.py \
 位置：`~/workarea/OpenISAC_Offline/build`
 
 ```bash
-stdbuf -oL -eL ./ChannelSimulator 2>&1 | tee -i data/record_001/channelsimulator.log
+stdbuf -oL -eL ./ChannelSimulator 2>&1 | tee -i data/sim_record_run001/channelsimulator.log
 ```
 Ready 的唯一判準是：
 ```text
@@ -63,7 +63,7 @@ Ready 的唯一判準是：
 位置：`~/workarea/OpenISAC_Offline/build`
 
 ```bash
-stdbuf -oL -eL ./BS 2>&1 | tee -i data/record_001/bs.log
+stdbuf -oL -eL ./BS 2>&1 | tee -i data/sim_record_run001/bs.log
 ```
 
 ### Terminal 3：UE
@@ -71,10 +71,10 @@ stdbuf -oL -eL ./BS 2>&1 | tee -i data/record_001/bs.log
 位置：`~/workarea/OpenISAC_Offline/build`
 
 ```bash
-stdbuf -oL -eL ./UE 2>&1 | tee -i data/record_001/ue.log
+stdbuf -oL -eL ./UE 2>&1 | tee -i data/sim_record_run001/ue.log
 ```
 
-### Terminal 4：等待 UE Ready，送 DL/UL payload
+### Terminal 4、5：等待 UE Ready，送 DL/UL payload
 
 位置：`~/workarea/OpenISAC_Offline`
 
@@ -82,32 +82,16 @@ stdbuf -oL -eL ./UE 2>&1 | tee -i data/record_001/ue.log
 python3 -B offline/tests/send_udp_payloads.py \
   --host 127.0.0.1 --port 50000 \
   --duration 30 --interval 0.001 --payload-bytes 256 \
-  > build/run/sim_record_run001/downlink_sender.log 2>&1 &
-dl_pid=$!
+  2>&1 | tee -i build/data/sim_record_run001/downlink_sender.log
 
 python3 -B offline/tests/send_udp_payloads.py \
   --host 127.0.0.1 --port 50002 \
   --duration 30 --interval 0.001 --payload-bytes 256 \
-  > build/run/sim_record_run001/uplink_sender.log 2>&1 &
-ul_pid=$!
-
-wait "$dl_pid"
-wait "$ul_pid"
+  2>&1 | tee -i build/data/sim_record_run001/uplink_sender.log
 ```
 
 `50000` 是 BS 的 DL 應用輸入；`50002` 是 UE 的 UL 應用輸入。`duration` 是送流秒數，不是
 frame 數；`interval 0.001` 是每 1 ms 嘗試送一個 datagram；`payload-bytes 256` 是應用 payload。
-
-### Terminal 5：即時 log
-
-位置：`~/workarea/OpenISAC_Offline`
-
-```bash
-tail -F \
-  build/run/sim_record_run001/channelsimulator.log \
-  build/run/sim_record_run001/bs.log \
-  build/run/sim_record_run001/ue.log
-```
 
 量測期間不得持續出現 `seq mismatch`、queue full、writer failure 或 TX underflow。
 

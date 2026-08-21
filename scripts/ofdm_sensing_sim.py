@@ -79,16 +79,16 @@ def default_config_path():
     candidates = [
         repo_root / "config" / "UE_Sim_Record.yaml",
         repo_root / "config" / "BS_Sim_Record.yaml",
-        repo_root / "config" / "UE_N310_Bistatic.yaml",
-        repo_root / "config" / "BS_N310_Monostatic.yaml",
+        repo_root / "config" / "UE_N310_Monostatic_2USRP_SISO_Recording.yaml",
+        repo_root / "config" / "BS_N310_Monostatic_2USRP_SISO_Recording.yaml",
         Path("config") / "UE_Sim_Record.yaml",
         Path("config") / "BS_Sim_Record.yaml",
-        Path("config") / "UE_N310_Bistatic.yaml",
-        Path("config") / "BS_N310_Monostatic.yaml",
+        Path("config") / "UE_N310_Monostatic_2USRP_SISO_Recording.yaml",
+        Path("config") / "BS_N310_Monostatic_2USRP_SISO_Recording.yaml",
         Path("UE_Sim_Record.yaml"),
         Path("BS_Sim_Record.yaml"),
-        Path("UE_N310_Bistatic.yaml"),
-        Path("BS_N310_Monostatic.yaml"),
+        Path("UE_N310_Monostatic_2USRP_SISO_Recording.yaml"),
+        Path("BS_N310_Monostatic_2USRP_SISO_Recording.yaml"),
     ]
     for c in candidates:
         if c.exists():

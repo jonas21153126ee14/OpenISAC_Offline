@@ -89,7 +89,7 @@
   limiter（依設備需求）並先計算最壞輸入功率；
 - [ ] RX connector 的最壞輸入保持低於 -15 dBm，首次 conducted test 建議另留至少 10 dB margin；
 - [ ] 首次 OTA 將 BS 與 UE `tx_gain` 設為 `-30` dB，RX gain 設低，再逐次增加；
-- [ ] `config/BS_N310_Bistatic.yaml` 目前寫有 `tx_gain: 30`，**不可原樣作為 2.4 GHz 首次發射值**；
+- [ ] 兩台 N310 新範本以 `tx_gain: 0` 起始；仍必須依實際天線、衰減與法規校正；
 - [ ] 每增加一次 TX gain 前，檢查 spectrum、RX saturation、ADC clipping、EVM 與 sensing leakage；
 - [ ] N310 散熱通風正常，記錄開機後暖機時間與溫度；
 - [ ] 保存 RF power、occupied bandwidth、out-of-band emission、noise floor 與天線端估計 EIRP。
@@ -185,8 +185,8 @@ BS PC：
 ```bash
 RUN_ID=<RUN_ID>
 mkdir -p "build/data/${RUN_ID}" "build/run/${RUN_ID}"
-cp config/BS_N310_Bistatic.yaml build/BS.yaml
-cp config/UE_N310_Bistatic.yaml build/UE.yaml
+cp config/BS_N310_Monostatic_2USRP_SISO_Recording.yaml build/BS.yaml
+cp config/UE_N310_Monostatic_2USRP_SISO_Recording.yaml build/UE.yaml
 ```
 
 UE PC 也複製相同兩份檔案。兩端都需保存 BS/UE YAML，Recorder 才能建立完整 config snapshot。
@@ -405,7 +405,7 @@ python3 -B scripts/analyze_sensing_recording.py \
 - [ ] roles 同時包含 `bs_downlink_tx`、`ue_downlink_rx`、`ue_uplink_tx`、`bs_uplink_rx`、
   `bs_monostatic_rx_ch0` 與 `ue_bistatic`；其中 role 名稱的 `ch0` 是第一條 sensing logical channel，
   本實驗同時對應實體 `usrp_channel: 0`；
-- [ ] DL/UL `matching_key=packet_sequence`、`ground_truth_valid=true`、matched packets > 0；
+- [ ] DL/UL `matching_key` 為 `packet_sequence` 或 `packet_sequence+anchored_radio_time`、`ground_truth_valid=true`、matched packets > 0；
 - [ ] 正常 link level 的 matched-frame coverage >= 80%，coded BER、information BER、SER 可計算；
 - [ ] bring-up 階段 BER/SER 不高於 10%；正式效能門檻另依應用需求設定；
 - [ ] BS/UE sensing `processed_batches > 0`，RD 圖軸與 target 幾何合理；
@@ -441,7 +441,7 @@ python3 -B scripts/analyze_sensing_recording.py \
 | CUDA/LDPC 啟動失敗 | GPU driver、CUDA、backend | 確認 `nvidia-smi`；無可用 GPU 時將 UE `cuda_ldpc_decoder_backend: cpu` 並重新 preflight/build |
 | Recorder drops | SSD、queue、`isac_full` 資料量 | 使用本機 SSD、增 queue、降低 max frames／frame rate；有 drop 的 Run 不列入正式結果 |
 | Dataset status `recording` | 強制終止或 flush 未完成 | 用 `Ctrl+C` 正常停止並等待；保留故障 Run，不手動把 status 改成 complete |
-| matched packets = 0 | 合併錯 Run、header 未解碼、payload 未送 | 核對 Run ID/config hash與 sender log；只能用共同 `packet_sequence`，不可用 frame index 硬配 |
+| matched packets = 0 | 合併錯 Run、header 未解碼、payload 未送 | 核對 Run ID/config hash與 sender log；必須先有共同 `packet_sequence` anchor，不可用 frame index 硬配 |
 | BER 很低但 coverage 很低 | 只配到少數成功 packets | BER 必須與 matched coverage、PER/BLER 一起判讀；先修同步／link，不可只報 BER |
 | 假警報很多 | clutter、CFAR、MTI、leakage | 先用 B2 no-target 建立 false-alarm baseline，再調 CFAR/MTI；調參後另建 Run |
 | 兩次結果差異很大 | 環境、AGC、gain、時脈、target 軌跡 | 固定 AGC/gain、記錄幾何與暖機時間，至少重複 3 次並呈現全部結果 |

@@ -1,5 +1,6 @@
 #include <uhd/utils/safe_main.hpp>  // UHD_SAFE_MAIN entry macro only
 #include <fftw3.h>
+#include <algorithm>
 #include <iostream>
 #include <vector>
 #include <complex>
@@ -620,6 +621,7 @@ private:
     DataSender<std::complex<float>, AlignedAlloc> _uplink_self_pdf_sender;
     LatencyAccumulator _latency_accumulator;
     std::vector<std::unique_ptr<SensingChannel>> _sensing_channels;
+    bool _sensing_startup_epochs_ready{false};
     std::shared_ptr<AggregatedSensingDataSender> _aggregated_sensing_sender;
     std::shared_ptr<std::atomic<uint64_t>> _shared_batch_reset_symbol =
         std::make_shared<std::atomic<uint64_t>>(0);
@@ -896,6 +898,7 @@ private:
     }
 
     void _build_sensing_channels() {
+        _sensing_startup_epochs_ready = false;
         _aggregated_sensing_sender.reset();
         if (radio_is_sim(_cfg) && !_cfg.simulation.enable_sensing_rx) {
             _sensing_channels.clear();
@@ -3759,8 +3762,27 @@ private:
                         _offline_recorder.emit_event(std::move(event));
                     }
                 } else if (frame_to_send.symbols) {
-                    for (auto& ch : _sensing_channels) {
-                        ch->enqueue_tx_symbols(frame_to_send.symbols, frame_start_symbol, air_frame_seq);
+                    if (!_sensing_startup_epochs_ready) {
+                        _sensing_startup_epochs_ready = std::all_of(
+                            _sensing_channels.begin(),
+                            _sensing_channels.end(),
+                            [](const auto& channel) {
+                                return channel->startup_rx_epoch_observed();
+                            });
+                        if (_sensing_startup_epochs_ready && !_sensing_channels.empty()) {
+                            LOG_RT_INFO_M(SensingAggregate)
+                                << "[Sensing Aggregate] all RX startup epochs observed; "
+                                << "enabling common TX epoch selection at frame_seq="
+                                << air_frame_seq;
+                        }
+                    }
+                    if (_sensing_startup_epochs_ready) {
+                        for (auto& ch : _sensing_channels) {
+                            ch->enqueue_tx_symbols(
+                                frame_to_send.symbols,
+                                frame_start_symbol,
+                                air_frame_seq);
+                        }
                     }
                 }
                 if (frame_to_send.offline_capture && complete_send) {
@@ -3838,7 +3860,7 @@ int UHD_SAFE_MAIN(int argc, char *[]) {
     if (!path_exists(default_config_file)) {
         LOG_G_ERROR_M(Config) << "Config file '" << default_config_file
                       << "' not found. Copy a sample file from the repository config directory, "
-                      << "such as 'BS_N310_Monostatic.yaml' or 'BS_N310_Bistatic.yaml', to '" << default_config_file
+                      << "such as 'BS_N310_Monostatic_2USRP_SISO_Recording.yaml', to '" << default_config_file
                       << "' and edit it before starting BS.";
         return 1;
     }
