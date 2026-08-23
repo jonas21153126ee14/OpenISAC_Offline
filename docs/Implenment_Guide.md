@@ -181,7 +181,7 @@ ss -lunp | grep -E ':(50000|50001|50002|50003)\b' || true
 
 ---
 
-## 5. 10GbE NIC 初始化
+## 5. 10GbE NIC (Network Interface Card) 初始化
 
 ### 5.1 找出專用 NIC
 

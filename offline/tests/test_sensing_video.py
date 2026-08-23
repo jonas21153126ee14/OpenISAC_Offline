@@ -91,6 +91,62 @@ class SensingVideoTests(unittest.TestCase):
             any(item["code"] == "missing_side_sensing" for item in anomalies)
         )
 
+    def test_missing_runtime_rd_is_warning_when_offline_replay_is_available(self):
+        datasets = [
+            {
+                "dataset_id": "offline_only",
+                "status": "complete",
+                "validation_issues": [],
+                "recorder_stats": {},
+            }
+        ]
+        frames = [
+            {
+                "role": "bs_monostatic_rx_ch0",
+                "local_capture_index": 0,
+                "runtime_rd_available": False,
+                "exact_replay_input": True,
+                "runtime_offline_correlation": None,
+            }
+        ]
+
+        anomalies = sensing._sensing_anomalies(datasets, frames, [])
+
+        issue = next(item for item in anomalies if item["code"] == "runtime_rd_missing")
+        self.assertEqual(issue["severity"], "warning")
+
+    def test_runtime_comparison_uses_recorded_mti_state(self):
+        radar_on = object()
+        radar_off = object()
+        common = dict(
+            sample_rate_hz=50.0e6,
+            carrier_frequency_hz=2.4e9,
+            fft_size=128,
+            cp_length=32,
+        )
+
+        selected_on = sensing._select_recorded_rd_replay(
+            sensing.RadarProcessingConfig(**common, enable_mti=True),
+            radar_on,
+            radar_off,
+            pre_mti_available=True,
+            post_mti_available=True,
+        )
+        selected_off = sensing._select_recorded_rd_replay(
+            sensing.RadarProcessingConfig(**common, enable_mti=False),
+            radar_on,
+            radar_off,
+            pre_mti_available=True,
+            post_mti_available=True,
+        )
+
+        self.assertIs(selected_on[0], radar_on)
+        self.assertEqual(selected_on[3], "mti_on")
+        self.assertIs(selected_off[0], radar_off)
+        self.assertEqual(selected_off[3], "mti_off")
+        self.assertTrue(selected_on[1])
+        self.assertTrue(selected_off[1])
+
     def test_rd_evaluation_ignores_peaks_outside_physical_window(self):
         rd = np.ones((32, 128), dtype=np.complex64)
         rd[2, 50] = 100.0 + 0.0j

@@ -12,7 +12,11 @@ if str(_SCRIPTS) not in sys.path:
     sys.path.insert(0, str(_SCRIPTS))
 
 from sensing_targets import OsCfarParams, run_os_cfar_2d
-from analyze_sensing_recording import _estimate_los_reference_bin
+from analyze_sensing_recording import (
+    _bistatic_reference_bin,
+    _estimate_los_reference_bin,
+    _resolution_metrics,
+)
 from offline import RadarProcessingConfig
 
 
@@ -105,6 +109,67 @@ class SensingCfarTests(unittest.TestCase):
         )
         self.assertEqual(observed, los_bin)
         self.assertGreater(confidence, 3.0)
+
+    def test_bistatic_reference_scales_with_zero_padded_range_fft(self):
+        frame = type(
+            "Frame",
+            (),
+            {
+                "metadata": {
+                    "ofdm": {"fft_size": 128},
+                    "sensing": {
+                        "range_fft_size": 256,
+                        "range_reference_bin": 17,
+                        "range_reference": "los_tracking_excess_path",
+                    },
+                }
+            },
+        )()
+
+        reference, source = _bistatic_reference_bin(
+            {"root": "."}, frame, "ue_bistatic"
+        )
+
+        self.assertEqual(reference, 34)
+        self.assertEqual(source, "los_tracking_excess_path")
+
+        subcarrier = np.arange(128, dtype=np.float32)[None, :]
+        channel = np.repeat(
+            np.exp(-2j * np.pi * subcarrier * 17 / 128), 32, axis=0
+        ).astype(np.complex64)
+        observed, confidence = _estimate_los_reference_bin(
+            channel,
+            RadarProcessingConfig(
+                sample_rate_hz=50.0e6,
+                carrier_frequency_hz=2.4e9,
+                fft_size=128,
+                cp_length=32,
+                range_fft_size=256,
+            ),
+            nominal_bin=reference,
+        )
+        self.assertEqual(observed, 34)
+        self.assertGreater(confidence, 3.0)
+
+    def test_resolution_is_not_zero_padding_bin_spacing(self):
+        metrics = _resolution_metrics(
+            RadarProcessingConfig(
+                sample_rate_hz=50.0e6,
+                carrier_frequency_hz=2.4e9,
+                fft_size=128,
+                cp_length=32,
+                range_fft_size=256,
+                doppler_fft_size=64,
+            ),
+            slow_time_symbols=32,
+            range_axis_m=np.arange(256, dtype=np.float64) * 1.5,
+            velocity_axis_mps=np.fft.fftfreq(64) * 64.0,
+        )
+
+        self.assertEqual(metrics["range_bin_spacing_m"], 1.5)
+        self.assertEqual(metrics["range_resolution_m"], 3.0)
+        self.assertEqual(metrics["velocity_bin_spacing_mps"], 1.0)
+        self.assertEqual(metrics["velocity_resolution_mps"], 2.0)
 
 
 if __name__ == "__main__":

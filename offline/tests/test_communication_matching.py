@@ -54,6 +54,64 @@ class _GridFrame:
         return self._arrays.get(name)
 
 
+class _BitFrame:
+    def __init__(self, *, metadata, coded_bits=None, llr=None):
+        self.metadata = metadata
+        self._coded_bits = coded_bits
+        self._llr = llr
+
+    def load_npy(self, name, mmap_mode=None, required=False):
+        del mmap_mode, required
+        return self._llr if name == "llr" else None
+
+    def load_bytes(self, name, required=False):
+        del required
+        return self._coded_bits if name == "tx_coded_bits" else None
+
+
+class _AdaptiveLinkFrame:
+    def __init__(self, name: str, *, transmitter: bool, coded=None, llr=None):
+        self.path = Path(name)
+        self.identity = {"radio_time_ns": 1_000_000, "air_frame_seq": 3}
+        packet = {
+            "packet_sequence": 19,
+            "payload_offset": 0,
+            "payload_size": 1,
+        }
+        if transmitter:
+            packet.update(
+                {
+                    "coded_bit_offset": 0,
+                    "coded_bit_count": int(coded.size),
+                    "qpsk_offset": 0,
+                    "qpsk_count": 0,
+                }
+            )
+        self.metadata = {
+            "tx_packets": [packet] if transmitter else [],
+            "rx_packets": [] if transmitter else [packet],
+            "waveform": {"modulation": "per_subcarrier", "ldpc_n": 1008},
+            "power_control": {"constellation_names": ["16QAM"]},
+        }
+        self._transmitter = transmitter
+        self._coded = coded
+        self._llr = llr
+
+    def load_npy(self, name, mmap_mode=None, required=False):
+        del mmap_mode, required
+        return self._llr if name == "llr" else None
+
+    def load_bytes(self, name, required=False):
+        del required
+        if self._transmitter and name == "tx_coded_bits":
+            return self._coded
+        if self._transmitter and name == "tx_payload":
+            return b"\x5a"
+        if not self._transmitter and name == "decoded_payload":
+            return b"\x5a"
+        return None
+
+
 class _PlotFrame:
     def __init__(self, grid, resource_map, constellations=None):
         self._arrays = {
@@ -161,6 +219,77 @@ class CommunicationMatchingTests(unittest.TestCase):
 
         self.assertEqual(symbols, 4)
         self.assertEqual(errors, 2)
+
+    def test_power_control_coded_bits_align_without_legacy_qpsk_counts(self):
+        coded = analysis.np.asarray([0, 1, 1, 0, 1, 0], dtype=analysis.np.uint8)
+        hard = analysis.np.asarray([0, 0, 1, 0, 1, 1], dtype=analysis.np.uint8)
+        control = analysis.np.ones(analysis.PACKET_CONTROL_BITS, dtype=analysis.np.float32)
+        llr = analysis.np.concatenate(
+            (
+                control,
+                analysis.np.where(hard[:4] == 0, 1.0, -1.0),
+                control,
+                analysis.np.where(hard[4:] == 0, 1.0, -1.0),
+            )
+        )
+        packets = [
+            {
+                "coded_bit_offset": 0,
+                "coded_bit_count": 4,
+                "qpsk_offset": 0,
+                "qpsk_count": 0,
+            },
+            {
+                "coded_bit_offset": 4,
+                "coded_bit_count": 2,
+                "qpsk_offset": 0,
+                "qpsk_count": 0,
+            },
+        ]
+        tx = _BitFrame(metadata={"tx_packets": packets}, coded_bits=coded)
+        rx = _BitFrame(metadata={}, llr=llr)
+
+        aligned = analysis._coded_bits_from_llr(tx, rx)
+
+        self.assertIsNotNone(aligned)
+        reference, received = aligned
+        analysis.np.testing.assert_array_equal(reference, coded)
+        analysis.np.testing.assert_array_equal(received, hard)
+
+    def test_downlink_aggregate_reports_power_control_coded_ber(self):
+        coded = analysis.np.asarray([0, 1, 1, 0], dtype=analysis.np.uint8)
+        hard = analysis.np.asarray([0, 0, 1, 0], dtype=analysis.np.uint8)
+        llr = analysis.np.concatenate(
+            (
+                analysis.np.ones(
+                    analysis.PACKET_CONTROL_BITS, dtype=analysis.np.float32
+                ),
+                analysis.np.where(hard == 0, 1.0, -1.0),
+            )
+        )
+        tx = _AdaptiveLinkFrame("tx", transmitter=True, coded=coded)
+        rx = _AdaptiveLinkFrame("rx", transmitter=False, llr=llr)
+
+        metrics, rows = analysis._aggregate_link_metrics(
+            "downlink", [tx], [rx], {}
+        )
+
+        self.assertEqual(metrics["coded_ber"], 0.25)
+        self.assertEqual(metrics["coded_bits"], 4)
+        self.assertEqual(metrics["coded_ber_coverage"], 1.0)
+        self.assertEqual(rows[0]["coded_bit_source"], "hard decisions derived from payload-resource LLR")
+
+    def test_matched_frame_coverage_is_relative_to_transmitted_frames(self):
+        tx0 = _Frame("tx0", time_ns=0, air_seq=1, tx=7)
+        tx1 = _Frame("tx1", time_ns=10_000_000, air_seq=2, tx=8)
+        rx0 = _Frame("rx0", time_ns=1_000_000, air_seq=101, rx=7)
+
+        metrics, _ = analysis._aggregate_link_metrics(
+            "downlink", [tx0, tx1], [rx0], {}
+        )
+
+        self.assertEqual(metrics["matched_frames"], 1)
+        self.assertEqual(metrics["matched_frame_coverage"], 0.5)
 
     def test_ser_uses_recorded_16qam_constellation_not_qpsk_quadrants(self):
         alphabet = analysis.CONSTELLATION_POINTS["16QAM"]

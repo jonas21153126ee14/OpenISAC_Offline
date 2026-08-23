@@ -276,7 +276,7 @@ def _bistatic_reference_bin(
     sensing = frame.metadata.get("sensing", {})
     recorded = sensing.get("range_reference_bin")
     if isinstance(recorded, int) and recorded >= 0:
-        return recorded, str(
+        return _range_fft_bin(frame, recorded), str(
             sensing.get("range_reference", "los_tracking_excess_path")
         )
     config_path = Path(str(dataset["root"])) / "configs" / "UE.yaml"
@@ -286,9 +286,24 @@ def _bistatic_reference_bin(
         config = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
         sync = config.get("sync_tracking", {})
         desired = int(sync.get("desired_peak_pos", 0))
-        return max(0, desired), "los_tracking_excess_path_from_config"
+        return _range_fft_bin(frame, max(0, desired)), "los_tracking_excess_path_from_config"
     except (ImportError, OSError, TypeError, ValueError):
         return 0, "legacy_unreferenced_delay"
+
+
+def _range_fft_bin(frame: Any, time_domain_bin: int) -> int:
+    """Map an FFT-size delay bin to a possibly zero-padded range-FFT bin."""
+
+    ofdm = frame.metadata.get("ofdm", {})
+    sensing = frame.metadata.get("sensing", {})
+    try:
+        fft_size = int(ofdm["fft_size"])
+        range_fft_size = int(sensing.get("range_fft_size", fft_size))
+    except (KeyError, TypeError, ValueError):
+        return max(0, int(time_domain_bin))
+    if fft_size <= 0 or range_fft_size <= 0:
+        return max(0, int(time_domain_bin))
+    return max(0, int(round(int(time_domain_bin) * range_fft_size / fft_size)))
 
 
 def _estimate_los_reference_bin(
@@ -304,12 +319,21 @@ def _estimate_los_reference_bin(
     active = channel[:, : config.fft_size]
     if config.range_window:
         active = active * np.hamming(config.fft_size).astype(np.float32)[None, :]
-    profiles = np.fft.ifft(active, n=int(config.range_fft_size), axis=1)
+    profiles = np.fft.ifft(
+        active, n=int(config.range_fft_size or config.fft_size), axis=1
+    )
     # Static LOS is coherent over slow time; moving target returns largely
     # cancel here. This is more stable than choosing the strongest post-MTI RD
     # bin and follows sync drift on both simulation and physical radios.
     coherent = np.abs(np.mean(profiles, axis=0))
-    search_radius = max(8, min(64, int(config.cp_length) // 2))
+    range_scale = float(config.range_fft_size or config.fft_size) / config.fft_size
+    search_radius = max(
+        int(round(8 * range_scale)),
+        min(
+            int(round(64 * range_scale)),
+            int(round(int(config.cp_length) * range_scale / 2.0)),
+        ),
+    )
     start = max(0, int(nominal_bin) - search_radius)
     stop = min(coherent.size, int(nominal_bin) + search_radius + 1)
     if start >= stop or not np.isfinite(coherent[start:stop]).any():
@@ -321,6 +345,77 @@ def _estimate_los_reference_bin(
         0.0 if background <= 0.0 else peak / background
     )
     return observed, confidence
+
+
+def _resolution_metrics(
+    config: RadarProcessingConfig,
+    slow_time_symbols: int,
+    range_axis_m: np.ndarray,
+    velocity_axis_mps: np.ndarray,
+) -> dict[str, float | None]:
+    """Separate zero-padded bin spacing from physical sensing resolution."""
+
+    ranges = np.asarray(range_axis_m, dtype=np.float64)
+    velocities = np.sort(np.asarray(velocity_axis_mps, dtype=np.float64))
+    range_spacing = (
+        None if ranges.size < 2 else float(np.median(np.diff(ranges)))
+    )
+    velocity_spacing = (
+        None if velocities.size < 2 else float(np.median(np.diff(velocities)))
+    )
+    range_fft_size = int(config.range_fft_size or config.fft_size)
+    doppler_fft_size = int(config.doppler_fft_size or slow_time_symbols)
+    return {
+        "range_bin_spacing_m": range_spacing,
+        "range_resolution_m": (
+            None
+            if range_spacing is None
+            else range_spacing * range_fft_size / int(config.fft_size)
+        ),
+        "velocity_bin_spacing_mps": velocity_spacing,
+        "velocity_resolution_mps": (
+            None
+            if velocity_spacing is None or slow_time_symbols <= 0
+            else velocity_spacing * doppler_fft_size / slow_time_symbols
+        ),
+    }
+
+
+def _select_recorded_rd_replay(
+    config: RadarProcessingConfig,
+    radar_on: Any,
+    radar_off: Any,
+    *,
+    pre_mti_available: bool,
+    post_mti_available: bool,
+) -> tuple[Any, bool, str, str]:
+    """Select the offline RD that matches the MTI state used at recording."""
+
+    if config.enable_mti:
+        if radar_on is None:
+            raise ValueError("MTI-on RD is unavailable")
+        return (
+            radar_on,
+            post_mti_available,
+            (
+                "sensing_channel_post_mti"
+                if post_mti_available
+                else "sensing_channel_pre_mti_stateful_reconstruction"
+            ),
+            "mti_on",
+        )
+    if radar_off is None:
+        raise ValueError("MTI-off RD is unavailable")
+    return (
+        radar_off,
+        post_mti_available or pre_mti_available,
+        (
+            "sensing_channel_post_mti"
+            if post_mti_available
+            else "sensing_channel_pre_mti_no_mti"
+        ),
+        "mti_off",
+    )
 
 
 def _plot_rd(
@@ -779,7 +874,12 @@ def _sensing_anomalies(
             continue
         unavailable = sum(not bool(row.get("runtime_rd_available")) for row in rows)
         if unavailable:
-            add("runtime_rd_missing", f"{side} 端有 {unavailable}/{len(rows)} 個 batch 缺少 runtime rd_complex")
+            add(
+                "runtime_rd_missing",
+                f"{side} 端有 {unavailable}/{len(rows)} 個 batch 缺少 runtime rd_complex；"
+                "離線 RD 仍可重算，但無法比較 runtime/offline",
+                severity="warning",
+            )
         for row in rows:
             correlation = row.get("runtime_offline_correlation")
             if (
@@ -979,33 +1079,58 @@ def analyze(selected: Path, output: Path, args: argparse.Namespace) -> dict[str,
                 pre_mti_array = (
                     None if channel_pre_mti is None else np.asarray(channel_pre_mti)
                 )
-                exact_replay_input = channel_post_mti is not None and config.enable_mti
-                if exact_replay_input:
-                    replay_channel = np.asarray(channel_post_mti)
-                    radar_on = range_doppler_from_channel(
-                        replay_channel,
-                        replace(config, enable_mti=False),
+                post_mti_array = (
+                    None if channel_post_mti is None else np.asarray(channel_post_mti)
+                )
+                analysis_channel = (
+                    pre_mti_array if pre_mti_array is not None else post_mti_array
+                )
+                key = (str(dataset["root"]), role, generation)
+                mti_filter = mti_filters.setdefault(key, OpenISACMTIFilter())
+                radar_post = (
+                    None
+                    if post_mti_array is None
+                    else range_doppler_from_channel(
+                        post_mti_array, replace(config, enable_mti=False)
                     )
-                    replay_source = "sensing_channel_post_mti"
+                )
+                radar_on = None
+                radar_off = None
+                if pre_mti_array is not None:
+                    if config.enable_mti and radar_post is not None:
+                        radar_on = radar_post
+                        # Preserve state continuity in case a later legacy batch
+                        # lacks the exact post-MTI artifact.
+                        mti_filter.apply(pre_mti_array[:, : config.fft_size])
+                    else:
+                        radar_on = range_doppler_from_channel(
+                            pre_mti_array,
+                            replace(config, enable_mti=True),
+                            mti_filter=mti_filter,
+                        )
+                    radar_off = (
+                        radar_post
+                        if not config.enable_mti and radar_post is not None
+                        else range_doppler_from_channel(
+                            pre_mti_array, replace(config, enable_mti=False)
+                        )
+                    )
+                elif config.enable_mti:
+                    radar_on = radar_post
                 else:
-                    replay_channel = (
-                        pre_mti_array
-                        if pre_mti_array is not None
-                        else np.asarray(channel_post_mti)
-                    )
-                    key = (str(dataset["root"]), role, generation)
-                    mti_filter = mti_filters.setdefault(key, OpenISACMTIFilter())
+                    radar_off = radar_post
                     radar_on = range_doppler_from_channel(
-                        replay_channel,
+                        post_mti_array,
                         replace(config, enable_mti=True),
                         mti_filter=mti_filter,
                     )
-                    replay_source = "sensing_channel_pre_mti_stateful_reconstruction"
-                radar_off = (
-                    None
-                    if pre_mti_array is None
-                    else range_doppler_from_channel(
-                        pre_mti_array, replace(config, enable_mti=False)
+                recorded_radar, exact_replay_input, replay_source, runtime_mode = (
+                    _select_recorded_rd_replay(
+                        config,
+                        radar_on,
+                        radar_off,
+                        pre_mti_available=pre_mti_array is not None,
+                        post_mti_available=post_mti_array is not None,
                     )
                 )
                 rd = np.asarray(radar_on.rd_complex)
@@ -1030,15 +1155,14 @@ def analyze(selected: Path, output: Path, args: argparse.Namespace) -> dict[str,
                 reference_bin = min(reference_bin, rd.shape[1] - 1)
                 reference_range_m = float(radar_on.range_axis_m[reference_bin])
                 range_axis_m = np.asarray(radar_on.range_axis_m) - reference_range_m
-                range_step = (
-                    None if range_axis_m.size < 2
-                    else float(np.median(np.diff(range_axis_m)))
+                resolutions = _resolution_metrics(
+                    config,
+                    int(analysis_channel.shape[0]),
+                    range_axis_m,
+                    radar_on.velocity_axis_mps,
                 )
-                sorted_velocity = np.sort(radar_on.velocity_axis_mps)
-                velocity_step = (
-                    None if sorted_velocity.size < 2
-                    else float(np.median(np.diff(sorted_velocity)))
-                )
+                range_step = resolutions["range_resolution_m"]
+                velocity_step = resolutions["velocity_resolution_mps"]
                 minimum_detection_bin = reference_bin + 2 if reference_bin else 1
                 mti_on = _evaluate_rd_view(
                     rd,
@@ -1066,7 +1190,9 @@ def analyze(selected: Path, output: Path, args: argparse.Namespace) -> dict[str,
                 reported_peak_row = int(mti_on["peak_row"])
                 reported_peak_col = int(mti_on["peak_col"])
                 shown_hits = int(mti_on["shown_hits"])
-                comparison = _runtime_comparison(frame, rd)
+                comparison = _runtime_comparison(
+                    frame, np.asarray(recorded_radar.rd_complex)
+                )
                 comparison["exact_input_state"] = exact_replay_input
                 truth_evaluation = _evaluate_truth_for_mode(
                     mti_on["detections"],
@@ -1101,11 +1227,12 @@ def analyze(selected: Path, output: Path, args: argparse.Namespace) -> dict[str,
                     "local_capture_index": frame.index_entry["local_capture_index"],
                     "air_frame_seq": frame.identity.get("air_frame_seq"),
                     "generation": generation,
-                    "slow_time_symbols": int(replay_channel.shape[0]),
-                    "channel_bins": int(replay_channel.shape[1]),
+                    "slow_time_symbols": int(analysis_channel.shape[0]),
+                    "channel_bins": int(analysis_channel.shape[1]),
                     "rd_doppler_bins": int(rd.shape[0]),
                     "rd_range_bins": int(rd.shape[1]),
                     "range_resolution_m": range_step,
+                    "range_bin_spacing_m": resolutions["range_bin_spacing_m"],
                     "minimum_range_m": 0.0,
                     "maximum_range_m": float(args.maximum_range_m),
                     "range_reference_bin": reference_bin,
@@ -1116,6 +1243,9 @@ def analyze(selected: Path, output: Path, args: argparse.Namespace) -> dict[str,
                     "sync_correction_enabled": bool(args.sync_correction),
                     "sync_correction_applied": sync_correction_applied,
                     "velocity_resolution_mps": velocity_step,
+                    "velocity_bin_spacing_mps": resolutions[
+                        "velocity_bin_spacing_mps"
+                    ],
                     "minimum_velocity_mps": -float(args.maximum_absolute_velocity_mps),
                     "maximum_velocity_mps": float(args.maximum_absolute_velocity_mps),
                     "peak_range_m": float(range_axis_m[reported_peak_col]),
@@ -1139,6 +1269,8 @@ def analyze(selected: Path, output: Path, args: argparse.Namespace) -> dict[str,
                     "runtime_offline_nmse": comparison.get("scale_aligned_nmse"),
                     "exact_replay_input": exact_replay_input,
                     "replay_source": replay_source,
+                    "recorded_mti_enabled": bool(config.enable_mti),
+                    "runtime_comparison_mode": runtime_mode,
                     "truth_evaluation": truth_evaluation,
                     "truth_evaluation_mti_off": truth_evaluation_mti_off,
                     "calibration_applied": bool(
@@ -1170,7 +1302,13 @@ def analyze(selected: Path, output: Path, args: argparse.Namespace) -> dict[str,
                             "doppler_bin": row_index,
                             "range_bin": col_index,
                             "range_resolution_m": range_step,
+                            "range_bin_spacing_m": resolutions[
+                                "range_bin_spacing_m"
+                            ],
                             "velocity_resolution_mps": velocity_step,
+                            "velocity_bin_spacing_mps": resolutions[
+                                "velocity_bin_spacing_mps"
+                            ],
                             "frame": str(frame.path),
                             "mti_mode": "mti_on",
                         }

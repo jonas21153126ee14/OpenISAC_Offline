@@ -55,6 +55,10 @@ CONSTELLATION_COLORS = {
 NON_PAYLOAD_LABEL = "Control / pilot / other RE"
 UNKNOWN_CONSTELLATION_LABEL = "Unknown constellation"
 _NEAREST_NEIGHBOR_WORKING_SET_BYTES = 64 * 1024 * 1024
+# LdpcPacketFraming::kControlBits in include/OFDMCore.hpp.  Receiver LLRs are
+# stored as protocol control bits followed by coded payload bits for each
+# packet, independent of the payload constellation.
+PACKET_CONTROL_BITS = 256
 
 
 def _gray_to_binary(gray: int) -> int:
@@ -555,7 +559,14 @@ def _load_bit_bytes(frame: Any, artifact: str) -> np.ndarray | None:
 
 
 def _coded_bits_from_llr(tx_frame: Any, rx_frame: Any) -> tuple[np.ndarray, np.ndarray] | None:
-    """Align packet payload coded bits with receiver payload-resource LLRs."""
+    """Align packet coded bits with the receiver's packet-ordered LLR stream.
+
+    ``qpsk_offset``/``qpsk_count`` describe the legacy QPSK resource stream.
+    Power-Control packets deliberately record ``qpsk_count == 0`` because their
+    coded bits occupy a variable number of QPSK/QAM/APSK resource elements.
+    LLRs, however, are always emitted in bit order as 256 control bits followed
+    by ``coded_bit_count`` payload bits.  Align in that invariant bit domain.
+    """
 
     llr = rx_frame.load_npy("llr", mmap_mode=None, required=False)
     if llr is None:
@@ -567,28 +578,28 @@ def _coded_bits_from_llr(tx_frame: Any, rx_frame: Any) -> tuple[np.ndarray, np.n
     llr_values = np.asarray(llr).reshape(-1)
     references: list[np.ndarray] = []
     received: list[np.ndarray] = []
+    llr_packet_offset = 0
     for packet in packets:
         if not isinstance(packet, dict):
-            continue
+            break
         try:
             coded_offset = int(packet["coded_bit_offset"])
             coded_count = int(packet["coded_bit_count"])
-            qpsk_offset = int(packet["qpsk_offset"])
-            qpsk_count = int(packet["qpsk_count"])
         except (KeyError, TypeError, ValueError):
-            continue
-        if coded_count <= 0 or coded_count % 2 != 0:
-            continue
-        coded_qpsk = coded_count // 2
-        control_qpsk = qpsk_count - coded_qpsk
-        llr_start = 2 * (qpsk_offset + control_qpsk)
+            break
+        llr_start = llr_packet_offset + PACKET_CONTROL_BITS
+        llr_packet_offset = llr_start + coded_count
         if (
-            control_qpsk < 0
+            coded_count < 0
             or coded_offset < 0
             or coded_offset + coded_count > tx_coded.size
             or llr_start < 0
             or llr_start + coded_count > llr_values.size
         ):
+            # A truncated/malformed packet makes all following sequential LLR
+            # offsets ambiguous.  Keep only complete packets before it.
+            break
+        if coded_count == 0:
             continue
         references.append(tx_coded[coded_offset : coded_offset + coded_count])
         received.append((llr_values[llr_start : llr_start + coded_count] < 0).astype(np.uint8))
@@ -831,6 +842,7 @@ def _aggregate_link_metrics(
     evm_reference_energy = 0.0
     symbol_errors = symbol_count = 0
     coded_bit_errors = coded_bit_count = 0
+    expected_coded_bit_count = 0
     block_errors = block_count = 0
     information_bit_errors = information_bit_count = 0
     packet_errors = packet_count = 0
@@ -879,6 +891,8 @@ def _aggregate_link_metrics(
             row["symbol_metric_error"] = str(exc)
 
         tx_coded = _load_bit_bytes(tx, "tx_coded_bits")
+        if tx_coded is not None:
+            expected_coded_bit_count += int(tx_coded.size)
         rx_hard = _load_bit_bytes(rx, "rx_hard_bits")
         coded_source = "rx_hard_bits"
         if tx_coded is not None and rx_hard is None:
@@ -997,6 +1011,9 @@ def _aggregate_link_metrics(
         "tx_frames": len(tx_frames),
         "rx_frames": len(rx_frames),
         "matched_frames": len(matches),
+        "matched_frame_coverage": (
+            None if not tx_frames else len(matches) / len(tx_frames)
+        ),
         "matched_packets": sum(
             len(
                 _packet_sequences(tx, "tx_packets")
@@ -1021,6 +1038,12 @@ def _aggregate_link_metrics(
         "coded_ber": None if coded_bit_count == 0 else coded_bit_errors / coded_bit_count,
         "coded_bit_errors": coded_bit_errors,
         "coded_bits": coded_bit_count,
+        "expected_coded_bits": expected_coded_bit_count,
+        "coded_ber_coverage": (
+            None
+            if expected_coded_bit_count == 0
+            else coded_bit_count / expected_coded_bit_count
+        ),
         "bler": None if block_count == 0 else block_errors / block_count,
         "block_errors": block_errors,
         "blocks": block_count,
@@ -1069,6 +1092,8 @@ def _receiver_diagnostics(frames_by_role: dict[str, list[Any]]) -> tuple[dict[st
         replay_max_abs = replay_max_rms = 0.0
         dd_error_energy = 0.0
         dd_reference_energy = 0.0
+        dd_qpsk_frames = 0
+        dd_skipped_non_qpsk_frames = 0
         for frame in frames:
             for artifact in ("llr", "llr_i16"):
                 values = frame.load_npy(artifact, mmap_mode=None, required=False)
@@ -1076,27 +1101,37 @@ def _receiver_diagnostics(frames_by_role: dict[str, list[Any]]) -> tuple[dict[st
                     array = np.asarray(values)
                     llr_values += int(array.size)
                     finite_llr = finite_llr and bool(np.isfinite(array).all())
+                    break
             payload = frame.load_bytes("decoded_payload", required=False)
             decoded_bytes += 0 if payload is None else len(payload)
             equalized = frame.load_npy("rx_equalized_grid", mmap_mode=None, required=False)
             if equalized is not None and resource_map is not None:
-                equalized = np.asarray(equalized)
-                if equalized.shape == resource_map.shape:
-                    mask = (
-                        (resource_map == schema.RESOURCE_TYPE_PAYLOAD)
-                        & np.isfinite(equalized.real)
-                        & np.isfinite(equalized.imag)
-                        & (np.abs(equalized) > 1.0e-8)
-                    )
-                    values = equalized[mask]
-                    if values.size:
-                        level = np.float32(1.0 / math.sqrt(2.0))
-                        ideal = (
-                            np.where(values.real < 0.0, -level, level)
-                            + 1j * np.where(values.imag < 0.0, -level, level)
+                waveform = frame.metadata.get("waveform", {})
+                modulation = waveform.get("modulation") if isinstance(waveform, dict) else None
+                power_control = frame.metadata.get("power_control")
+                if modulation not in {None, "QPSK"} or isinstance(power_control, dict):
+                    dd_skipped_non_qpsk_frames += 1
+                else:
+                    equalized = np.asarray(equalized)
+                    if equalized.shape == resource_map.shape:
+                        mask = (
+                            (resource_map == schema.RESOURCE_TYPE_PAYLOAD)
+                            & np.isfinite(equalized.real)
+                            & np.isfinite(equalized.imag)
+                            & (np.abs(equalized) > 1.0e-8)
                         )
-                        dd_error_energy += float(np.vdot(values - ideal, values - ideal).real)
-                        dd_reference_energy += float(np.vdot(ideal, ideal).real)
+                        values = equalized[mask]
+                        if values.size:
+                            dd_qpsk_frames += 1
+                            level = np.float32(1.0 / math.sqrt(2.0))
+                            ideal = (
+                                np.where(values.real < 0.0, -level, level)
+                                + 1j * np.where(values.imag < 0.0, -level, level)
+                            )
+                            dd_error_energy += float(
+                                np.vdot(values - ideal, values - ideal).real
+                            )
+                            dd_reference_energy += float(np.vdot(ideal, ideal).real)
             if frame.has_artifact("rx_raw_iq") and frame.has_artifact("rx_symbol_grid"):
                 row = {"role": role, "frame": str(frame.path)}
                 try:
@@ -1131,8 +1166,10 @@ def _receiver_diagnostics(frames_by_role: dict[str, list[Any]]) -> tuple[dict[st
             "decision_directed_qpsk_snr_db_approx": (
                 None if dd_evm is None or dd_evm == 0.0 else -20.0 * math.log10(dd_evm)
             ),
+            "decision_directed_qpsk_frames": dd_qpsk_frames,
+            "decision_directed_skipped_non_qpsk_frames": dd_skipped_non_qpsk_frames,
             "decision_directed_note": (
-                "uses nearest ideal QPSK point on payload resources; does not replace ground-truth SER/BER"
+                "legacy QPSK frames only; adaptive QAM/APSK frames are skipped because a QPSK decision metric is invalid; does not replace ground-truth SER/BER"
             ),
             "replay_compared_frames": replay_ok + replay_failed,
             "replay_allclose_frames": replay_ok,
@@ -1154,9 +1191,14 @@ def _constellation_metric_text(link: dict[str, Any]) -> str:
     evm_text = "N/A" if evm is None else f"{float(evm):.3f} dB"
     coverage = link.get("information_ber_coverage")
     coverage_text = "N/A" if coverage is None else f"{float(coverage):.2%}"
+    coded_coverage = link.get("coded_ber_coverage")
+    coded_coverage_text = (
+        "N/A" if coded_coverage is None else f"{float(coded_coverage):.2%}"
+    )
     return "\n".join(
         (
             f"Coded BER: {rate('coded_ber')}",
+            f"Coded BER coverage: {coded_coverage_text}",
             f"Payload BER: {rate('information_ber')}",
             f"SER: {rate('ser')}",
             f"PER: {rate('per')}",
@@ -1482,7 +1524,9 @@ def _communication_anomalies(
         if tx_frames == 0 or rx_frames == 0:
             add("missing_link_role", f"{direction} 缺少 TX 或 RX 紀錄：TX={tx_frames}, RX={rx_frames}")
             continue
-        denominator = min(tx_frames, rx_frames)
+        # Coverage is relative to transmitted frames.  Using min(TX, RX)
+        # incorrectly reports 100% when receiver captures are missing.
+        denominator = tx_frames
         ratio = matched / denominator if denominator else 0.0
         if matched == 0:
             add(
@@ -1494,6 +1538,13 @@ def _communication_anomalies(
                 "low_match_ratio",
                 f"{direction} 配對比例 {ratio:.1%} 低於門檻 {ratio_floor:.1%} "
                 f"({matched}/{denominator})",
+            )
+        coded_coverage = metrics.get("coded_ber_coverage")
+        if coded_coverage is not None and float(coded_coverage) < ratio_floor:
+            add(
+                "low_coded_ber_coverage",
+                f"{direction} coded BER coverage {float(coded_coverage):.1%} "
+                f"低於門檻 {ratio_floor:.1%}",
             )
         if not bool(metrics.get("ground_truth_valid")) or not str(
             metrics.get("matching_key") or ""
@@ -1616,9 +1667,11 @@ def analyze(
         current = link_reports[direction]
         live_message(
             f"{direction}: matched_frames={current['matched_frames']} "
+            f"matched_coverage={current['matched_frame_coverage']} "
             f"matched_packets={current['matched_packets']} key={current['matching_key']} "
             f"ground_truth_valid={current['ground_truth_valid']} "
             f"SER={current['ser']} coded_BER={current['coded_ber']} "
+            f"coded_coverage={current['coded_ber_coverage']} "
             f"payload_BER={current['information_ber']} EVM(dB)={current['evm_db']}",
             level="INFO",
         )
@@ -1725,15 +1778,21 @@ def main(argv: list[str] | None = None) -> int:
     bs = report["links"]
     print(
         f"  DL TX: matched={bs['downlink']['matched_frames']} "
+        f"coverage={bs['downlink']['matched_frame_coverage']} "
         f"packets={bs['downlink']['matched_packets']} key={bs['downlink']['matching_key']} "
-        f"coded_BER={bs['downlink']['coded_ber']} payload_BER={bs['downlink']['information_ber']} "
+        f"coded_BER={bs['downlink']['coded_ber']} "
+        f"coded_coverage={bs['downlink']['coded_ber_coverage']} "
+        f"payload_BER={bs['downlink']['information_ber']} "
         f"SER={bs['downlink']['ser']} EVM(dB)={bs['downlink']['evm_db']}",
         flush=True,
     )
     print(
         f"  UL RX: matched={bs['uplink']['matched_frames']} "
+        f"coverage={bs['uplink']['matched_frame_coverage']} "
         f"packets={bs['uplink']['matched_packets']} key={bs['uplink']['matching_key']} "
-        f"coded_BER={bs['uplink']['coded_ber']} payload_BER={bs['uplink']['information_ber']} "
+        f"coded_BER={bs['uplink']['coded_ber']} "
+        f"coded_coverage={bs['uplink']['coded_ber_coverage']} "
+        f"payload_BER={bs['uplink']['information_ber']} "
         f"SER={bs['uplink']['ser']} EVM(dB)={bs['uplink']['evm_db']}",
         flush=True,
     )
@@ -1741,8 +1800,10 @@ def main(argv: list[str] | None = None) -> int:
     for direction, endpoint in (("downlink", "DL RX"), ("uplink", "UL TX")):
         metrics = report["links"][direction]
         print(
-            f"  {endpoint}: matched={metrics['matched_frames']} packets={metrics['matched_packets']} "
+            f"  {endpoint}: matched={metrics['matched_frames']} "
+            f"coverage={metrics['matched_frame_coverage']} packets={metrics['matched_packets']} "
             f"key={metrics['matching_key']} coded_BER={metrics['coded_ber']} "
+            f"coded_coverage={metrics['coded_ber_coverage']} "
             f"payload_BER={metrics['information_ber']} "
             f"SER={metrics['ser']} EVM(dB)={metrics['evm_db']}",
             flush=True,
