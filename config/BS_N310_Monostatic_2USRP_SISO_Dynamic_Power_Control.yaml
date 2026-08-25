@@ -124,7 +124,7 @@ sensing:
   range_fft_size: 1024  # Range FFT size
   doppler_fft_size: 100  # Doppler FFT size
   output_mode: dense  # dense or compact_mask
-  backend_processing_enabled: true  # Preserve BS monostatic runtime RD too
+  backend_processing_enabled: false  # Defer RD/CFAR/micro-Doppler analysis to the offline analyzer
   symbol_stride: 20  # Default STRD applied at startup before runtime commands
   paired_frame_queue_size: 64  # Per-channel RX/TX pairing queue capacity; keep above tx_circular_buffer_size for RX startup/alignment headroom
 
@@ -134,6 +134,7 @@ network_output:
   udp_input_port: 50000  # BS downlink payload UDP bind port
   mono_sensing_ip: 0.0.0.0  # Monostatic sensing ZMQ listen IP
   mono_sensing_port: 8888  # Monostatic sensing ZMQ listen port
+  mono_sensing_output_enabled: false  # Disable live sensing ZMQ output; Power Control traffic remains enabled
   uplink_channel_ip: 0.0.0.0  # Uplink channel-estimate ZMQ listen IP
   uplink_channel_port: 12358  # Uplink channel-estimate output port
   uplink_pdf_ip: 0.0.0.0  # Uplink delay-spectrum ZMQ listen IP
@@ -170,4 +171,3 @@ offline_recorder:
   frame_stride: 1
   drop_policy: drop_newest
   yaml_snapshots: [BS.yaml, UE.yaml]
-

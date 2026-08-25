@@ -173,7 +173,7 @@ sensing:
   range_fft_size: 1024  # Range FFT size
   doppler_fft_size: 100  # Doppler FFT size
   output_mode: dense  # dense or compact_mask
-  backend_processing_enabled: true  # Compute runtime RD so recorder can preserve rd_complex for exact replay comparison
+  backend_processing_enabled: false  # Defer RD/CFAR/micro-Doppler analysis to the offline analyzer
   symbol_stride: 20  # Default STRD applied at startup before runtime commands
   paired_frame_queue_size: 64  # Per-channel RX/TX pairing queue capacity; keep above tx_circular_buffer_size for RX startup/alignment headroom
 
@@ -195,7 +195,7 @@ network_output:
   udp_egress_pacer_max_delay_ms: 0  # UDP egress pacer max queued packet age in ms; 0 disables age drops
   mono_sensing_ip: 0.0.0.0  # Monostatic sensing ZMQ listen IP
   mono_sensing_port: 8888  # Monostatic sensing ZMQ listen port
-  mono_sensing_output_enabled: true  # Enable monostatic sensing ZMQ output
+  mono_sensing_output_enabled: false  # Disable live sensing ZMQ output; control and communication UDP remain enabled
   uplink_channel_ip: 0.0.0.0  # Uplink channel-estimate ZMQ listen IP
   uplink_channel_port: 12358  # Uplink channel-estimate output port
   uplink_pdf_ip: 0.0.0.0  # Uplink delay-spectrum ZMQ listen IP

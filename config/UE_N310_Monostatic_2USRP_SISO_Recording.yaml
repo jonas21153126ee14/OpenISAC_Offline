@@ -129,7 +129,7 @@ sensing:
   range_fft_size: 1024  # Range FFT size
   doppler_fft_size: 100  # Doppler FFT size
   output_mode: dense  # dense or compact_mask
-  backend_processing_enabled: true  # Preserve UE bistatic runtime RD for exact Offline comparison
+  backend_processing_enabled: false  # Defer RD/CFAR/micro-Doppler analysis to the offline analyzer
   symbol_stride: 20  # Default STRD applied at startup before runtime commands
 
 # ===== Network =====
@@ -140,7 +140,7 @@ network_output:
   udp_egress_pacer_target_mbps: 0  # UDP egress pacer target Mbps; 0 = auto-estimate
   udp_egress_pacer_queue_packets: 10240  # UDP egress pacer queue capacity in datagrams
   udp_egress_pacer_max_delay_ms: 0  # UDP egress pacer max queued packet age in ms; 0 disables age drops
-  bi_sensing_output_enabled: true  # Enable bistatic sensing ZMQ output
+  bi_sensing_output_enabled: false  # Disable live sensing ZMQ output; communication UDP remains enabled
   bi_sensing_ip: 0.0.0.0  # Bistatic sensing/control ZMQ bind IP
   bi_sensing_port: 8889  # Bistatic sensing ZMQ output port
   control_port: 10001  # ZMQ port for runtime control commands
@@ -195,4 +195,3 @@ offline_recorder:
   frame_stride: 1
   drop_policy: drop_newest
   yaml_snapshots: [BS.yaml, UE.yaml]
-

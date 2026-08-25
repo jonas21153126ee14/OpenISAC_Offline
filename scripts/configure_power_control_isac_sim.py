@@ -113,9 +113,11 @@ def configure(
     bs["simulation"]["enable_sensing_rx"] = sensing_enabled
     bs["sensing"]["rx_channel_count"] = 1 if sensing_enabled else 0
     bs["sensing"]["rx_channels"] = bs["sensing"]["rx_channels"][:1] if sensing_enabled else []
-    bs["network_output"]["mono_sensing_output_enabled"] = sensing_enabled
+    bs["sensing"]["backend_processing_enabled"] = False
+    bs["network_output"]["mono_sensing_output_enabled"] = False
     ue["sensing"]["bi_enabled"] = sensing_enabled
-    ue["network_output"]["bi_sensing_output_enabled"] = sensing_enabled
+    ue["sensing"]["backend_processing_enabled"] = False
+    ue["network_output"]["bi_sensing_output_enabled"] = False
     recorder_profile = "sensing_full" if sensing_enabled else "communication_full"
 
     for node, side, stride, limit in (
