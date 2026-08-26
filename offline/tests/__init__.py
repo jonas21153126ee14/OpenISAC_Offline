@@ -1,1 +1,0 @@
-"""Offline schema contract tests."""
