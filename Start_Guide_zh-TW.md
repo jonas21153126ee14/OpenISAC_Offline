@@ -109,9 +109,13 @@ python3 -B scripts/check_recording.py \
   build/data/sim_record_run001
 ```
 
-## 4. 通訊效能分析與 matched
+## 4. 通訊效能分析與 Power Control
 
 Terminal：`~/workarea/OpenISAC_Offline`
+
+### 4.1 四組分析指令
+
+1. 一般通訊分析（原本用法）：
 
 ```bash
 python3 -B scripts/analyze_communication_recording.py
@@ -119,8 +123,38 @@ python3 -B scripts/analyze_communication_recording.py
 
 選擇實驗父資料夾。分析器即時輸出 DL/UL matched、BER、SER、EVM 與異常；星座圖產生後會立即
 開啟。每張 all-RE 與 payload-only 星座圖左上角也會標示該方向的 coded BER、payload BER、EVM
-與 matched frames，不必在圖片與 JSON 之間來回比對。SSH/headless 可加 `--no-open-plots`，檔案
-仍會保存。
+與 matched frames。圖中點位的時間範圍會涵蓋完整錄製並優先保留不同 plan 層，再按星座分層取樣，
+不會只取錄製開頭。SSH/headless 可加 `--no-open-plots`，檔案仍會保存。
+
+2. 彙整已完成的完整 SNR/channel sweep：
+
+```bash
+python3 -B scripts/summarize_power_control_isac_sweep.py \
+  build/data/<SWEEP_RAW_ROOT> \
+  --point-results build/results/<SWEEP_ID>/points \
+  --output build/results/<SWEEP_ID>/summary
+```
+
+3. 依星座種類產生疊圖與分面 PNG：
+
+```bash
+python3 -B scripts/plot_constellation_iq.py \
+  build/data/<RUN_ID> \
+  --output build/data/<RUN_ID>/analysis/constellation_iq
+```
+
+輸出 `constellation_scatter.png` 與 `constellation_scatter_by_type.png`；後者依實際出現的星座分面。
+
+4. Power Control 數位波形與配置安全檢查：
+
+```bash
+python3 -B scripts/analyze_power_control_safety.py \
+  build/data/<RUN_ID> \
+  --output build/data/<RUN_ID>/analysis/power_control
+```
+
+matched 的完整配對原理與門檻已移至
+[通訊 Frame Matching](docs/Offline/Communication_Frame_Matching_zh-TW.md)。
 
 主要輸出：
 
@@ -137,50 +171,9 @@ analysis/communication/
 └── constellation_bs_uplink_rx_payload_only.png
 ```
 
-### 4.1 matched 如何運作
-
-每個 TX packet 在進入 LDPC/QPSK 前都有協定層 16-bit `packet_sequence`。Recorder 在 TX frame 的
-`tx_packets` 保存 sequence、payload offset/size、coded-bit offset 與 QPSK offset。RX 只有在真正
-解碼出 packet header 後，才把相同 sequence 與 decoded payload 範圍寫入 `rx_packets`。
-
-分析器的步驟是：
-
-1. 取 TX frame 與 RX frame 的共同 `packet_sequence`；
-2. 共同 packet 越多的 frame pair 分數越高；
-3. 做一對一 maximum-overlap assignment，同一 TX 或 RX frame 不可重複使用；
-4. 以已驗證 pair 的 radio-time offset 延伸配對未解碼 frame，將遺失 packet 納入 PER；
-5. SER 依錄製的逐子載波 QPSK/QAM/APSK 與 power 做最近鄰判決；
-6. 未經 packet anchor 的 `radio_time_ns`、`air_frame_seq` 與資料夾順序都不建立 ground truth。
-
-這樣正確的原因是 sequence 來自實際傳輸 packet header，而不是兩個獨立程序的 local frame 編號。
-兩條週期相同但內容不同的 frame stream 可能有漂亮的時間 offset，卻不能證明資料相同；共同 decoded
-sequence 才能證明 TX/RX 描述同一個封包。frame 一對一限制也避免一個成功 RX 被重複計分。
-
-合格條件：
-
-- `matching_key` 是 `packet_sequence` 或 `packet_sequence+anchored_radio_time`；
-- `ground_truth_valid: true`；
-- `matched_packets > 0`；
-- `matched_frames / min(tx_frames, rx_frames) >= 80%`；
-- coded BER、payload BER、SER 都可計算且不超過 10%。
-
-高雜訊時，只有可由已解碼 packet anchor 驗證時間 offset 的 RX 才會延伸配對；未解碼 packet 會計入 PER loss，
-payload BER 仍只代表可比較 payload，必須和 `information_ber_coverage`、coded BER、SER、matched coverage 一起看。`*_all_re.png` 包含 sync、pilot、guard 與 zero RE，
-不會只有四群；QPSK payload 請看 `*_payload_only.png`。
-
 ### 4.2 Power Control／APSK 分析應看到什麼
 
-先執行一般錄製與通訊分析，再做 Power Control 安全檢查：
-
-```bash
-python3 -B scripts/check_recording.py \
-  build/data/sim_record_run001
-python3 -B scripts/analyze_communication_recording.py \
-  build/data/sim_record_run001 --no-open-plots
-python3 -B scripts/analyze_power_control_safety.py \
-  build/data/sim_record_run001 \
-  --output build/data/sim_record_run001/analysis/power_control
-```
+先執行上述一般通訊分析與 Power Control 安全檢查。
 
 正確結果必須同時符合：
 
@@ -202,8 +195,9 @@ python3 -B scripts/analyze_power_control_safety.py \
 - APSK-only 的 `*_payload_only.png` 應呈現相對應的 2-ring 或 3-ring 點群；mixed plan 會把不同
   子載波與功率的星座疊在同一張圖上，因此不應期待單一乾淨星座。all-RE 圖還包含 sync、pilot、
   guard 與 zero RE，不能用來判定 APSK 幾何；
-- 第二篇論文 A-F 尚未實作，因此現有報告中正確的名稱只會是 QPSK、16/64/256QAM、
-  8/16/32APSK；若出現 A-F 或其他新 ID，現行 Dataset schema 應視為不相容，而不是成功。
+- 第二篇論文的 A/B/C-64APSK 與 D/E/F-16APSK 已實作；加上三種 offset 版本及原有
+  QPSK、16/64/256QAM、8/16/32APSK，目前 Dataset schema 與 TX/RX 支援 constellation ID 1–16。
+  只有不在此 16 種清單內的名稱或 ID 才應視為不相容。
 
 若執行完整 SNR/channel sweep，`scripts/summarize_power_control_isac_sweep.py` 另外輸出
 `fig4_allocation_<profile>.csv/png`、`four_direction_snr_sweep.csv/json`、

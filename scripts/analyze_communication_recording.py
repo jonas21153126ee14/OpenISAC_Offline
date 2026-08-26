@@ -63,6 +63,7 @@ CONSTELLATION_COLORS = {
 }
 NON_PAYLOAD_LABEL = "Control / pilot / other RE"
 UNKNOWN_CONSTELLATION_LABEL = "Unknown constellation"
+MAX_CONSTELLATION_PLOT_FRAME_STRATA = 256
 _NEAREST_NEIGHBOR_WORKING_SET_BYTES = 64 * 1024 * 1024
 # LdpcPacketFraming::kControlBits in include/OFDMCore.hpp.  Receiver LLRs are
 # stored as protocol control bits followed by coded payload bits for each
@@ -240,7 +241,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument(
         "--max-constellation-points", type=int, default=200_000,
-        help="每個 receiver role 最多繪製的點數（預設 200000）",
+        help=(
+            "每張圖跨完整錄製分層／均勻取樣後最多繪製的點數"
+            "（預設 200000）"
+        ),
     )
     return parser.parse_args(argv)
 
@@ -1343,6 +1347,95 @@ def _matching_tx_context(
     return None, None
 
 
+def _uniform_positions(size: int, count: int) -> np.ndarray:
+    """Return deterministic positions spread across the complete input range."""
+    if size <= 0 or count <= 0:
+        return np.asarray([], dtype=np.int64)
+    count = min(size, count)
+    if count == 1:
+        return np.asarray([(size - 1) // 2], dtype=np.int64)
+    return np.rint(np.linspace(0, size - 1, count)).astype(np.int64)
+
+
+def _constellation_plot_frame_stratum(frame: Any) -> tuple[Any, ...]:
+    metadata = frame.metadata if isinstance(frame.metadata, dict) else {}
+    plan = metadata.get("power_control")
+    if isinstance(plan, dict):
+        raw_names = plan.get("constellation_names")
+        names = (
+            tuple(dict.fromkeys(str(name) for name in raw_names))
+            if isinstance(raw_names, list)
+            else ()
+        )
+        return ("power_control", str(plan.get("plan_id")), names)
+    waveform = metadata.get("waveform")
+    modulation = waveform.get("modulation") if isinstance(waveform, dict) else None
+    return ("waveform", str(modulation or "unknown"))
+
+
+def _constellation_plot_frame_indices(
+    frames: list[Any], maximum_points: int
+) -> np.ndarray:
+    """Select plan strata and uniformly distributed frames over the recording."""
+    frame_budget = min(
+        len(frames), max(0, maximum_points), MAX_CONSTELLATION_PLOT_FRAME_STRATA
+    )
+    if frame_budget <= 0:
+        return np.asarray([], dtype=np.int64)
+
+    indices_by_stratum: dict[tuple[Any, ...], list[int]] = defaultdict(list)
+    for frame_index, frame in enumerate(frames):
+        indices_by_stratum[_constellation_plot_frame_stratum(frame)].append(frame_index)
+    representatives = [
+        indices[int(_uniform_positions(len(indices), 1)[0])]
+        for indices in indices_by_stratum.values()
+    ]
+    if len(representatives) > frame_budget:
+        positions = _uniform_positions(len(representatives), frame_budget)
+        return np.asarray(
+            sorted(representatives[int(position)] for position in positions),
+            dtype=np.int64,
+        )
+
+    selected = set(representatives)
+    remaining = frame_budget - len(selected)
+    if remaining:
+        available = [index for index in range(len(frames)) if index not in selected]
+        positions = _uniform_positions(len(available), remaining)
+        selected.update(available[int(position)] for position in positions)
+    return np.asarray(sorted(selected), dtype=np.int64)
+
+
+def _stratified_constellation_indices(
+    labels: np.ndarray, maximum_points: int, *, phase: int = 0
+) -> np.ndarray:
+    """Balance label coverage, then sample uniformly within each label."""
+    label_count = int(labels.size)
+    if maximum_points <= 0 or label_count == 0:
+        return np.asarray([], dtype=np.int64)
+    if label_count <= maximum_points:
+        return np.arange(label_count, dtype=np.int64)
+
+    ordered_labels = _ordered_constellation_labels(labels)
+    if ordered_labels:
+        offset = phase % len(ordered_labels)
+        ordered_labels = ordered_labels[offset:] + ordered_labels[:offset]
+    base, extra = divmod(maximum_points, max(1, len(ordered_labels)))
+    selected: set[int] = set()
+    for label_index, label in enumerate(ordered_labels):
+        candidates = np.flatnonzero(labels == label)
+        quota = min(int(candidates.size), base + (label_index < extra))
+        positions = _uniform_positions(int(candidates.size), quota)
+        selected.update(int(candidates[int(position)]) for position in positions)
+
+    remaining = maximum_points - len(selected)
+    if remaining:
+        candidates = [index for index in range(label_count) if index not in selected]
+        positions = _uniform_positions(len(candidates), remaining)
+        selected.update(candidates[int(position)] for position in positions)
+    return np.asarray(sorted(selected), dtype=np.int64)
+
+
 def _collect_constellation_plot_data(
     frames: list[Any],
     artifact_name: str,
@@ -1355,8 +1448,21 @@ def _collect_constellation_plot_data(
 ) -> tuple[np.ndarray, np.ndarray]:
     point_chunks: list[np.ndarray] = []
     label_chunks: list[np.ndarray] = []
-    remaining = maximum_points
-    for frame_index, frame in enumerate(frames):
+    frame_indices = _constellation_plot_frame_indices(frames, maximum_points)
+    if not frame_indices.size:
+        return (
+            np.asarray([], dtype=np.complex64),
+            np.asarray([], dtype=object),
+        )
+    points_per_frame, extra_points = divmod(maximum_points, len(frame_indices))
+    extra_positions = set(
+        int(position)
+        for position in _uniform_positions(len(frame_indices), extra_points)
+    )
+    for selected_position, frame_index_value in enumerate(frame_indices):
+        frame_index = int(frame_index_value)
+        frame = frames[frame_index]
+        frame_point_budget = points_per_frame + (selected_position in extra_positions)
         value = frame.load_npy(artifact_name, mmap_mode=None, required=False)
         if value is None:
             continue
@@ -1411,17 +1517,14 @@ def _collect_constellation_plot_data(
                 payload_flags, flat_labels, NON_PAYLOAD_LABEL
             ).astype(object, copy=False)
 
-        if flat_points.size > remaining:
-            stride = max(1, math.ceil(flat_points.size / max(1, remaining)))
-            selected = slice(None, None, stride)
-            flat_points = flat_points[selected][:remaining]
-            flat_labels = flat_labels[selected][:remaining]
+        selected = _stratified_constellation_indices(
+            flat_labels, frame_point_budget, phase=selected_position
+        )
+        flat_points = flat_points[selected]
+        flat_labels = flat_labels[selected]
         if flat_points.size:
             point_chunks.append(flat_points)
             label_chunks.append(flat_labels)
-            remaining -= int(flat_points.size)
-        if remaining <= 0:
-            break
 
     if not point_chunks:
         return (
@@ -1504,7 +1607,7 @@ def _plot_constellations(
                     s=2,
                     alpha=0.14 if constellation == NON_PAYLOAD_LABEL else 0.35,
                     color=color,
-                    label=f"{constellation} ({count} RE)",
+                    label=f"{constellation} ({count} sampled RE)",
                     rasterized=True,
                     zorder=1 if constellation == NON_PAYLOAD_LABEL else 2,
                 )
@@ -1514,7 +1617,10 @@ def _plot_constellations(
             ax.set_xlabel("In-phase")
             ax.set_ylabel("Quadrature")
             label = "payload-only" if payload_only else "all recorded RE"
-            ax.set_title(f"{role}: {stage_label} {label} ({points.size} RE)")
+            ax.set_title(
+                f"{role}: {stage_label} {label}\n"
+                f"full-recording stratified sample ({points.size} RE)"
+            )
             ax.text(
                 0.02,
                 0.98,
@@ -1794,6 +1900,11 @@ def analyze(
         "receiver_diagnostics": receiver_report,
         "replay_frames": replay_rows,
         "plots": plots_created,
+        "constellation_plot_sampling": {
+            "method": "uniform_over_recording_then_balanced_by_constellation",
+            "maximum_points_per_plot": max_points,
+            "maximum_sampled_frames_per_plot": MAX_CONSTELLATION_PLOT_FRAME_STRATA,
+        },
         "node_reports": {
             "bs": str(output / "bs_communication_report.json"),
             "ue": str(output / "ue_communication_report.json"),
