@@ -8,6 +8,7 @@ power_control:
 
   optimizer_average_power: 6.0
   optimizer_peak_power: 10.0
+  # Candidate-only paper-comparison point. For the r10 mixed-plan start at 4.5.
   optimizer_minimum_average_rate: 6.0
   optimizer_ber_threshold: 0.0001
   optimizer_communication_noise: 0.0094

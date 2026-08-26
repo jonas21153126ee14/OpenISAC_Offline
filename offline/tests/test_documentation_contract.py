@@ -100,8 +100,42 @@ class DocumentationContractTests(unittest.TestCase):
         self.assertIn("./BS", text)
         self.assertIn("./UE", text)
         self.assertIn("dynamic_constellation_counts_by_role", text)
+        self.assertIn("--capture-mode isac", text)
+        self.assertIn("graded_multitap_tdl", text)
+        self.assertIn("codex_isac_full_graded5_snr22_rmin4p5_r10", text)
         self.assertNotIn("PowerControlCase2Report", text)
         self.assertNotIn("OPENISAC_BUILD_POWER_CONTROL_PHASE_TESTS", text)
+
+    def test_power_control_handbooks_use_effective_payload_coverage(self):
+        paths = (
+            DOCS / "Implenment_Guide.md",
+            DOCS / "N310_Monostatic_Implementation_Manual_zh-TW.md",
+            DOCS / "N310_Monostatic_Troubleshooting_Manual_zh-TW.md",
+            DOCS / "USRP_N310_2PC_4Antenna_Experiment_Checklist_zh-TW.md",
+        )
+        for path in paths:
+            text = path.read_text(encoding="utf-8")
+            self.assertIn("effective_payload_tx_frames", text, path.relative_to(ROOT))
+            self.assertNotIn("matched_frames / rx_frames", text, path.relative_to(ROOT))
+            self.assertNotIn("matched_frames/rx_frames", text, path.relative_to(ROOT))
+            self.assertNotIn("matched/rx", text, path.relative_to(ROOT))
+
+    def test_fixed_mixed16_example_covers_all_subcarriers(self):
+        path = DOCS / "Power_Control" / "config" / "Power_Control_Phase1_Mixed16.yaml"
+        text = path.read_text(encoding="utf-8")
+        allocations = [
+            (int(first), int(last), constellation)
+            for first, last, constellation in re.findall(
+                r"first_subcarrier:\s*(\d+).*?last_subcarrier:\s*(\d+).*?constellation:\s*([^,}\s]+)",
+                text,
+            )
+        ]
+        self.assertEqual(len(allocations), 16)
+        self.assertEqual(allocations[0][0], 0)
+        self.assertEqual(allocations[-1][1], 1023)
+        for previous, current in zip(allocations, allocations[1:]):
+            self.assertEqual(previous[1] + 1, current[0])
+        self.assertEqual(len({entry[2] for entry in allocations}), 16)
 
     def test_documents_do_not_reference_retired_configs_or_docs(self):
         candidates = list(ROOT.glob("*.md")) + list(DOCS.rglob("*.md"))

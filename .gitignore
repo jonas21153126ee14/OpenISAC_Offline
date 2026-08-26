@@ -1,4 +1,23 @@
+# Local build trees and generated CMake state
 /build*/
+/build_codex/
+/cmake-build-*/
+/CMakeFiles/
+/CMakeCache.txt
+/Testing/
+
+# Local simulation, VMware and hardware-run outputs
+/vmware_results/
+/data/
+/results/
+/recordings/
+/runs/
+/launch/
+/launch_*/
+
+# Development-only validation suite; not required in an implementation package
+/offline/tests/
+
 capture/*.mat
 capture/plot_results
 *.log
@@ -12,6 +31,19 @@ measurement/
 .DS_Store
 *.pyc
 __pycache__/
+.pytest_cache/
+.coverage
+htmlcov/
+coverage.xml
+
+# Local editor, profiler and temporary files
+*.tmp
+*.temp
+*.prof
+*.trace
+*.swp
+*.swo
+*~
 site/node_modules/
 site/.astro/
 site/dist/

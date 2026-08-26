@@ -72,13 +72,14 @@ python3 -B scripts/configure_power_control_isac_sim.py \
   --bs-output "$LAUNCH_DIR/BS.yaml" \
   --ue-output "$LAUNCH_DIR/UE.yaml" \
   --recording "$RECORDING" \
-  --channel-profile flat_awgn \
-  --snr-db 20 \
+  --channel-profile graded_multitap_tdl \
+  --snr-db 22 \
   --bs-frame-stride 1 \
   --ue-frame-stride 1 \
   --bs-max-frames 1000 \
   --ue-max-frames 1000 \
-  --capture-mode communication
+  --capture-mode isac \
+  --minimum-average-rate 4.5
 
 cp build/BS build/UE build/ChannelSimulator "$LAUNCH_DIR/"
 test ! -f build/fftw_wisdom.dat || cp build/fftw_wisdom.dat "$LAUNCH_DIR/"
@@ -86,7 +87,7 @@ test ! -f build/fftw_wisdom.dat || cp build/fftw_wisdom.dat "$LAUNCH_DIR/"
 
 BS、UE 不接受 YAML 路徑參數，只讀取目前工作目錄的 `BS.yaml`、`UE.yaml`。使用獨立 `LAUNCH_DIR` 可以保存該 Run 的 YAML、執行 log 與 PID，不會覆寫 `build/BS.yaml`、`build/UE.yaml` 或其他使用者工作。
 
-### 2.4 手動修改並核對 r08 穩定參數
+### 2.4 手動核對 bounded `isac_full` 參數
 
 開啟兩份設定：
 
@@ -95,7 +96,7 @@ nano "$LAUNCH_DIR/BS.yaml"
 nano "$LAUNCH_DIR/UE.yaml"
 ```
 
-設定產生器的短測試 cadence 較激進；在 VMware 上請手動改成下列 r08 穩定值。
+設定產生器的短測試 cadence 較激進；正式 VMware 模擬請使用下列 bounded `isac_full` 設定。
 
 BS：
 
@@ -113,7 +114,7 @@ cpu_cores:
   main_cpu_core: 7
 
 offline_recorder:
-  profile: communication_full
+  profile: isac_full
   queue_capacity_frames: 1024
   start_trigger: first_payload
   start_frame: 0
@@ -145,7 +146,7 @@ cpu_cores:
   main_cpu_core: 7
 
 offline_recorder:
-  profile: communication_full
+  profile: isac_full
   queue_capacity_frames: 1024
   start_trigger: first_payload
   start_frame: 0
@@ -160,7 +161,7 @@ offline_recorder:
 - `yaml_snapshots: [BS.yaml, UE.yaml]` 保持不變。
 - `simulation.session` 兩端相同，但不可與仍在執行的舊 Run 相同。
 - `frame_stride` 必須是 `1`，否則 preflight 會拒絕，且無法可靠保留共同 `packet_sequence`。
-- 不建議 `max_frames: 0`。無界限錄製容易耗盡 VM 磁碟；1000 frames/role 的 r08 Dataset 約為 6.4 GiB。
+- 不建議 `max_frames: 0`。無界限錄製容易耗盡 VM 磁碟；`isac_full` 大小依 sensing batch 數而異，啟動前必須確認空間。
 - CPU core 編號必須存在。14-vCPU VM 只能使用 `0-13`；不要使用 core `14`、`15`。
 
 若 VM 的 vCPU 數或既有 CPU 配置不同，先執行 `nproc` 與 `lscpu -e`，再選擇未超出範圍且不重疊的 demod／LDPC worker core。
@@ -211,6 +212,7 @@ logging:
 
 - `config/BS_N310_Monostatic_2USRP_SISO_Fixed_Constellation_Power_Control.yaml`
 - `config/UE_N310_Monostatic_2USRP_SISO_Fixed_Constellation_Power_Control.yaml`
+- 文件片段：`docs/Power_Control/config/Power_Control_Phase1_Mixed16.yaml`
 
 兩端各把 1024 個 subcarrier 均分成 16 段，每種星座 64 個 subcarrier，並使用相同 plan：
 
@@ -276,7 +278,7 @@ power_control:
   optimizer_sensing_mode: MF
   optimizer_average_power: 6.0
   optimizer_peak_power: 10.0
-  optimizer_minimum_average_rate: 6.0
+  optimizer_minimum_average_rate: 4.5
   optimizer_ber_threshold: 0.0001
   optimizer_communication_noise: 0.0094
   optimizer_coherent_symbols: 16
@@ -404,11 +406,40 @@ simulation:
     - {delay_samples: 5, gain_db: -41.33, phase_deg: 180.0}
 ```
 
-先用 `profile: communication_full` 驗證 handshake。確認沒有 `RX frame queue full`、`err_beyond_cp` 或 recorder drops 後，再改成兩端一致的 `profile: isac_full` 進行完整 ISAC 實驗。
+正式模擬的 BS／UE 必須同時使用 `profile: isac_full`，並驗證 communication 與 sensing roles。
+只有在定位 handshake／主機負載問題時，才可另開不列入正式結果的 `communication_full` 診斷 Run；修正後必須重新以 `isac_full` 錄製與驗收。
 
 `target_snr_db` 主要控制 downlink／sensing。BS optimizer 使用 reciprocal uplink CSI，因此不能只根據 `target_snr_db` 推論 optimizer 實際看到的 uplink SNR。Deep-notch 的相對 tap delay、gain 與 phase 才是 subcarrier gain 形狀的主要來源。
 
 Deep-notch 只提高產生混合星座／不同功率的機會，不保證 optimizer 一定選出多種星座。若必須確認 16 種 modem，使用第 4 節固定配置。
+
+### 6.1 VMware r10 已驗證的混合星座設定
+
+```text
+RUN_ID: codex_isac_full_graded5_snr22_rmin4p5_r10
+profile: isac_full
+channel_profile: graded_multitap_tdl
+target_snr_db: 22
+optimizer_average_power: 6.0
+optimizer_peak_power: 10.0
+optimizer_minimum_average_rate: 4.5
+optimizer_ber_threshold: 1e-4
+max_frames: 1000（每個 communication role）
+```
+
+通訊 taps 為 `(delay, gain dB, phase deg)`：`(0,-38.862,0)`、`(2,-40.862,165)`、
+`(6,-43.862,70)`、`(13,-46.862,-110)`、`(23,-50.862,25)`。
+
+`plan_id=3003` 實際在 1024 個 subcarrier 使用 7 種星座：`32APSK=581`、
+`D-16APSK=135`、`QPSK=104`、`D-16APSK-offset=75`、`16APSK=68`、
+`A-64APSK=51`、`256QAM=10`。這是 optimizer 的正常最優選擇；不要求用滿全部 16 種。
+
+驗證結果：`valid=true`；DL `714/715=99.86%`，UL `687/702=97.86%`，分母皆為
+`effective_payload_tx_frames`。BS monostatic 與 UE bistatic 皆有資料，recorder drop／writer failure 為 0；
+另有一次 BS TX underflow，必須如實保留，不能宣稱完全無 underflow。
+
+本機結果：`vmware_results/codex_isac_full_graded5_snr22_rmin4p5_r10/`；subcarrier-to-constellation 圖使用
+`scripts/plot_power_control_recording_allocation.py` 產生，結果在 `allocation/fig4_allocation_graded_multitap_tdl.png`。
 
 ## 7. 完整手動啟動流程
 
@@ -807,7 +838,7 @@ export OPENISAC_ASSET_DIR=/home/jasmine/workarea/OpenISAC_Offline_Power_Control
 
 ### 10.10 出現 `RX frame queue full` 或 `err_beyond_cp`
 
-先回到 flat-AWGN、`communication_full`、CFO/SFO/timing 全零。14-vCPU r08 的穩定設定是 UE `frame_queue_size: 128`、`sync_queue_size: 64`、demod core `[8]`、LDPC core `[9]`。仍有錯誤時不要提高 UDP 速率或切換 `isac_full`；先停止並使用新 `RUN_ID` 重跑乾淨 baseline。
+先停止正式 Run。除錯時可另用 flat-AWGN、`communication_full`、CFO/SFO/timing 全零定位問題；14-vCPU 的穩定起點是 UE `frame_queue_size: 128`、`sync_queue_size: 64`、demod core `[8]`、LDPC core `[9]`。修正後必須使用新 `RUN_ID` 回到 `isac_full` 重跑，診斷 Run 不列入正式結果。
 
 ### 10.11 有 activation，但 `dynamic_plan_frames = 0`
 

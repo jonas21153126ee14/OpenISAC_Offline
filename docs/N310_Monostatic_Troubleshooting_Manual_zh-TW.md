@@ -492,13 +492,17 @@ python3 -B scripts/analyze_communication_recording.py \
 
 解法：先恢復共同 packet-sequence anchor；不能用資料夾順序、frame index 或未驗證 timestamp 強配。
 
-### 13-2 matched 有資料，但低於接收 frames 的 80%
+### 13-2 matched 有資料，但低於有效 payload TX frames 的 80%
 
 本實驗使用：
 
 ```text
-matched_frames / rx_frames >= 0.80
+matched_frames / effective_payload_tx_frames >= 0.80
 ```
+
+有效 payload 只接受 wire flags `0x00`、`0x04`；control-only frame 與其他 flags 不計入分母。
+直接使用 analyzer／validator 輸出的 `effective_payload_tx_frames` 與 `matched_frame_coverage`，不得改用
+`rx_frames` 或 `min(tx_frames, rx_frames)`。
 
 依序檢查 recorder drop、sync reset、TX/RX capture overlap、payload duration、packet header decode、
 合併錯 Run。先修最早發生的 drop/reset，再重錄；只報少數 matched frames 的低 BER 不算通過。
@@ -630,7 +634,7 @@ constellation counts；不可手動改分析報告說有 64QAM。
 3. 回歸前一個已通過 Phase 仍通過。
 4. 同一修正至少連續三個 Run 可重現。
 5. Dataset complete、recorder 無 drop/failure。
-6. 通訊 `matched/rx >= 80%`；sensing `processed_batches > 0`。
+6. 通訊 `matched/effective_payload_tx_frames >= 80%`；sensing `processed_batches > 0`。
 7. 保存 before/after YAML、logs、分析報告及修正說明。
 
 若缺少其中任何一項，只能記錄為「暫時恢復」或「尚未定位」，不能寫成問題已解決。

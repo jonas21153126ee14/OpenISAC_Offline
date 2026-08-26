@@ -6,7 +6,8 @@ power_control:
   optimizer_sensing_mode: MF
   optimizer_average_power: 1.0
   optimizer_peak_power: 4.0
-  optimizer_minimum_average_rate: 8.0
+  # Conservative N310 protocol smoke; increase to 4.0/4.5 only after calibration.
+  optimizer_minimum_average_rate: 2.0
   optimizer_ber_threshold: 0.0001
   optimizer_communication_noise: 0.000001
   optimizer_coherent_symbols: 16

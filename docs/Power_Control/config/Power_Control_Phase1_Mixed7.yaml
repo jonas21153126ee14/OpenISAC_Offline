@@ -1,5 +1,5 @@
-# Power_Control_Phase1 section fragment for fft_size=1024.
-# Merge the identical section into both BS and UE YAML files.
+# Legacy seven-constellation compatibility example for fft_size=1024.
+# New validation must use Power_Control_Phase1_Mixed16.yaml instead.
 power_control:
   enabled: true
   plan_id: 1002

@@ -1015,8 +1015,8 @@ python3 -B scripts/analyze_sensing_recording.py \
 
 - BS/UE Dataset 都 `complete`；
 - Recorder drops/failures 全為 0；
-- downlink matched-frame coverage ≥ 80%；
-- 啟用 uplink時 uplink matched coverage 也 ≥ 80%；
+- downlink `matched/effective_payload_tx_frames ≥ 80%`；
+- 啟用 uplink時 uplink 也須 `matched/effective_payload_tx_frames ≥ 80%`；有效 payload flags 僅為 `0x00`、`0x04`；
 - `ground_truth_valid=true` 且以共同 `packet_sequence` matching；
 - BS monostatic、UE bistatic processed batches > 0；
 - 沒有持續 sync reset、CFO runaway、U/O/D/S/L；
@@ -1073,7 +1073,7 @@ UE PC 同樣檢查 `ue.log`。單一初始化 warning 可保存後判讀；持�
 | UE 無法 NORMAL | RF signal、freq/rate、antenna | CFO、gain、sync logs | 先放寬所有同步門檻 |
 | UE 提早錄製 | `recording_armed_*` event | announcement/ACK/control payload | 認為 first_payload 只等外部 UDP |
 | Dataset 不 complete | 是否強制停止 | writer/queue/disk log | 手動改 manifest status |
-| matched coverage <80% | sender時序、sync reset、共同 sequence | frame budget、CPU/NIC drop | 只報少數 matched frame 的低 BER |
+| matched/effective payload TX coverage <80% | sender時序、sync reset、共同 sequence | frame budget、CPU/NIC drop | 改用 RX frames 當分母或只報少數 matched frame 的低 BER |
 | Sensing 無回波 | RX2 實際選擇、RF leakage、geometry | alignment、range window、MTI | 從 TX-only資料推測 RX 回波 |
 
 完整逐條排查請使用 [N310 Monostatic 逐步排錯手冊](N310_Monostatic_Troubleshooting_Manual_zh-TW.md)。
@@ -1116,7 +1116,7 @@ UE PC 同樣檢查 `ue.log`。單一初始化 warning 可保存後判讀；持�
 - [ ] Recorder drop/failure 為 0；
 - [ ] NIC counters 無異常增量；
 - [ ] 無持續 U/O/D/S/L、reference unlock、sync reset；
-- [ ] communication matched coverage ≥ 80%；
+- [ ] communication `matched/effective_payload_tx_frames ≥ 80%`；有效 payload flags 僅為 `0x00`、`0x04`；
 - [ ] sensing processed batches > 0；
 - [ ] config、log、RF量測、CPU/NIC狀態與分析報告齊全；
 - [ ] internal clock、smoke、正式同步 Run 標籤沒有混用。

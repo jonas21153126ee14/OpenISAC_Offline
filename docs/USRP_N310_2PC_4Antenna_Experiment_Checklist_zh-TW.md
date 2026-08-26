@@ -406,7 +406,7 @@ python3 -B scripts/analyze_sensing_recording.py \
   `bs_monostatic_rx_ch0` 與 `ue_bistatic`；其中 role 名稱的 `ch0` 是第一條 sensing logical channel，
   本實驗同時對應實體 `usrp_channel: 0`；
 - [ ] DL/UL `matching_key` 為 `packet_sequence` 或 `packet_sequence+anchored_radio_time`、`ground_truth_valid=true`、matched packets > 0；
-- [ ] 正常 link level 的 matched-frame coverage >= 80%，coded BER、information BER、SER 可計算；
+- [ ] 正常 link level 的 `matched/effective_payload_tx_frames >= 80%`；有效 payload flags 僅為 `0x00`、`0x04`，coded BER、information BER、SER 可計算；
 - [ ] bring-up 階段 BER/SER 不高於 10%；正式效能門檻另依應用需求設定；
 - [ ] BS/UE sensing `processed_batches > 0`，RD 圖軸與 target 幾何合理；
 - [ ] RF 輸入／輸出、頻譜與法規門檻合格，沒有 RX saturation；
@@ -535,10 +535,11 @@ P1 通過後，以新 Run 逐步測：
 
 1. `minimum_average_rate=2`：最低風險同步啟用；
 2. `minimum_average_rate=4`：觀察 16QAM/APSK 或 mixed plan；
-3. `minimum_average_rate=6`：64QAM 已可獨立滿足約束；只能觀察 optimizer 是否因 CSI/目標函數額外選到
+3. `minimum_average_rate=4.5`：VMware r10 已驗證可在頻率選擇性通道產生 7 種星座；N310 仍須依校正後 CSI／noise 驗證；
+4. `minimum_average_rate=6`：64QAM 已可獨立滿足約束；只能觀察 optimizer 是否因 CSI/目標函數額外選到
    256QAM，不能把「必須出現 256QAM」當成通過條件；
-4. MF 與 RF 分開測試，不可在同一 Run 中途切換後混合統計；
-5. 快速 100/31/41 grid 只作即時 smoke；正式論文對照另測 5000/201/301，並記錄計算延遲。
+5. MF 與 RF 分開測試，不可在同一 Run 中途切換後混合統計；
+6. 快速 100/31/41 grid 只作即時 smoke；正式論文對照另測 5000/201/301，並記錄計算延遲。
 
 每一點都與相同場景的 no-PC Run 配對。若提高 rate 後 optimizer 無 feasible plan、ACK 失敗、
 BER 劣化或 RX 飽和，回退上一個已通過設定，不再提高 TX gain。

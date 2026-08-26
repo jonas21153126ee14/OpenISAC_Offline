@@ -1,7 +1,8 @@
-# VMware 動態星座與動態功率模擬：問題、修正與最終結果
+# VMware 動態星座與動態功率模擬：問題、修正與 r08／r10 結果
 
 本文件記錄在 VMware Ubuntu 的
-`/home/jasmine/workarea/OpenISAC_Offline_Power_Control` 進行動態星座與動態功率模擬時，實際遇到的問題、判定根因、成功修正方式，以及最終 `r08` 驗證結果。
+`/home/jasmine/workarea/OpenISAC_Offline_Power_Control` 進行動態星座與動態功率模擬時，實際遇到的問題、判定根因與修正方式。
+`r08` 保留為 flat-AWGN／`communication_full` 歷史基準；最新的頻率選擇性 `isac_full` 驗證為 `r10`。
 
 ## 1. 最終結論
 
@@ -471,3 +472,34 @@ r08 尚不能確認：
 - 重負載 `isac_full` 下 sensing 與 communication 同時長時間穩定。
 
 因此本次結果是「**平坦 AWGN 20 dB、bounded communication_full 的動態星座／動態數位功率控制正確**」，不是所有通道與硬體條件的全面證明。
+
+## 8. r10 頻率選擇性 `isac_full` 驗證
+
+`r08 尚不能確認` 是歷史邊界；下列項目已由 r10 補足，但仍不代表 N310 RF 實機驗證。
+
+```text
+RUN_ID: codex_isac_full_graded5_snr22_rmin4p5_r10
+Remote Dataset: /home/jasmine/workarea/OpenISAC_Offline_Power_Control_constellation16_r10/build_r10/data/codex_isac_full_graded5_snr22_rmin4p5_r10
+Local result: vmware_results/codex_isac_full_graded5_snr22_rmin4p5_r10
+Capture profile: isac_full
+Channel profile: graded_multitap_tdl
+Target SNR: 22 dB
+Average/peak power: 6.0/10.0
+Minimum average rate: 4.5
+BER threshold: 1e-4
+```
+
+通訊 taps `(delay samples, gain dB, phase deg)`：`(0,-38.862,0)`、`(2,-40.862,165)`、
+`(6,-43.862,70)`、`(13,-46.862,-110)`、`(23,-50.862,25)`。
+
+結果為 **PASS**：
+
+- `point_validation.json`: `valid=true`。
+- DL coverage `714/715=99.86%`；UL coverage `687/702=97.86%`。分母為有效 payload TX frames，僅接受 wire flags `0x00`、`0x04`。
+- `plan_id=3003` 使用 7 種星座：`32APSK=581`、`D-16APSK=135`、`QPSK=104`、
+  `D-16APSK-offset=75`、`16APSK=68`、`A-64APSK=51`、`256QAM=10`。
+- BS DL TX、UE DL RX、UE UL TX、BS UL RX 各錄製 1000 frames；BS monostatic 1107、UE bistatic 1106。
+- recorder drop、writer failure、queue-full 與 `err_beyond_cp` 均為 0；BS 有一次 `TX Underflow: 83456 samples`，因此只接受「少量 underflow」而非零 underflow。
+
+subcarrier-to-constellation 圖由 `scripts/plot_power_control_recording_allocation.py` 產生：
+`allocation/fig4_allocation_graded_multitap_tdl.png`。

@@ -397,10 +397,12 @@ fan-out 後再測。
 
 ## 5. Phase 2：固定星座階梯
 
-依序測試：
+依序測試全部 16 種已支援星座：
 
 ```text
-QPSK → 8APSK → 16QAM → 16APSK → 32APSK → 64QAM → 256QAM
+QPSK → 16QAM → 64QAM → 256QAM → 8APSK → 16APSK → 32APSK →
+A-64APSK → B-64APSK → C-64APSK → D-16APSK → E-16APSK → F-16APSK →
+B-64APSK-offset → C-64APSK-offset → D-16APSK-offset
 ```
 
 每個星座至少三次 Run，保持 RF gain、幾何、payload、時間與同步方式不變。BS、UE 必須使用完全
@@ -447,7 +449,7 @@ power_control:
   optimizer_sensing_mode: MF
   optimizer_average_power: 1.0
   optimizer_peak_power: 4.0
-  optimizer_minimum_average_rate: 8.0
+  optimizer_minimum_average_rate: 2.0
   optimizer_ber_threshold: 0.0001
   optimizer_communication_noise: 0.000001
   optimizer_coherent_symbols: 16
@@ -463,6 +465,11 @@ power_control:
   dynamic_announcement_interval_frames: 16
   dynamic_maximum_announcement_retries: 0
 ```
+
+`2.0` 只作 N310 protocol smoke。通過後依 `2.0 → 4.0 → 4.5` 逐級測試；VMware r10 的混合星座
+是在 average/peak power `6.0/10.0`、Rmin `4.5` 下驗證，不能直接等同此低功率硬體起點。
+不要把 `8.0` 當成混合星座預設值：它等於候選集合的最高頻譜效率，容易把解推向全頻
+`256QAM`，且在實際通道下可能無可行解。
 
 UE 使用相同 dynamic timing 欄位，但保持：
 
@@ -531,11 +538,14 @@ python3 -B scripts/analyze_sensing_recording.py \
 
 正式報告不能加 `--allow-anomalies`。
 
-目前 analyzer 的 match ratio 使用 `matched/min(tx,rx)`；本實驗另行強制：
+目前 analyzer 與 validator 的 matched-frame coverage 定義為：
 
 ```text
-matched_frames / rx_frames >= 0.80
+matched_frames / effective_payload_tx_frames >= 0.80
 ```
+
+`effective_payload_tx_frames` 只計入可解碼的普通使用者 payload wire flags `0x00`、`0x04`；
+control-only frame 與其他 flags 不得進入分母。
 
 檢查：
 
@@ -548,9 +558,9 @@ r = json.loads(Path("analysis/communication/communication_report.json").read_tex
 failed = False
 for direction, m in r["links"].items():
     matched = int(m["matched_frames"])
-    received = int(m["rx_frames"])
-    ratio = matched / received if received else 0.0
-    print(direction, f"matched={matched}", f"rx={received}", f"ratio={ratio:.2%}")
+    payload_tx = int(m["effective_payload_tx_frames"])
+    ratio = matched / payload_tx if payload_tx else 0.0
+    print(direction, f"matched={matched}", f"payload_tx={payload_tx}", f"ratio={ratio:.2%}")
     failed |= ratio < 0.80
 raise SystemExit(1 if failed else 0)
 PY
@@ -569,7 +579,7 @@ PY
 ### 8.2 通訊
 
 - DL、UL `rx_frames > 0`。
-- `matched_frames/rx_frames >= 80%`。
+- `matched_frames/effective_payload_tx_frames >= 80%`；有效 payload flags 僅為 `0x00`、`0x04`。
 - `ground_truth_valid=true`，matching 由共同 `packet_sequence` anchor 建立。
 - 固定星座由 DL TX/RX metadata 與 constellation plot 證明，不用 UL QPSK 診斷代替。
 - BER/SER/EVM 符合實驗前定義的門檻。
@@ -602,7 +612,7 @@ constellation；optimizer 最後只選 QPSK 只能證明協定 activation，不�
 - `bs_monostatic_rx_ch0`、`processed_batches > 0`。
 - no-target、static-target、moving-target 三組基準皆至少三次。
 - range zero／system delay 已校正。
-- 開啟 dynamic 後仍可重現 target peak，且通訊 coverage 保持 80% 以上。
+- 開啟 dynamic 後仍可重現 target peak，且通訊 `matched/effective_payload_tx_frames` 保持 80% 以上。
 
 ## 9. 未通過時的處理原則
 
