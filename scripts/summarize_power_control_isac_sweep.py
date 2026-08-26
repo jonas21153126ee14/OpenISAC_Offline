@@ -27,12 +27,21 @@ from offline import DatasetLoader, schema
 
 COLORS = {
     "QPSK": "#1f4e9e",
-    "8PSK": "#17becf",
+    "8APSK": "#17becf",
     "16APSK": "#9bd7ea",
     "16QAM": "#2ca02c",
     "32APSK": "#d95f5f",
     "64QAM": "#f2b134",
     "256QAM": "#8e63b6",
+    "A-64APSK": "#7f7f7f",
+    "B-64APSK": "#bcbd22",
+    "C-64APSK": "#17becf",
+    "D-16APSK": "#393b79",
+    "E-16APSK": "#637939",
+    "F-16APSK": "#8c6d31",
+    "B-64APSK-offset": "#843c39",
+    "C-64APSK-offset": "#7b4173",
+    "D-16APSK-offset": "#3182bd",
 }
 
 
@@ -59,12 +68,27 @@ def _sensing_metrics(path: Path) -> dict[str, Any]:
 
 def _collect_row(raw: Path, result: Path) -> dict[str, Any]:
     run = _read(result / "run.json")
-    communication_validation = _read(result / "communication" / "point_validation.json")
-    sensing_validation = _read(result / "sensing" / "point_validation.json")
-    communication = _read(result / "communication" / "communication" / "communication_report.json")
-    safety = _read(result / "communication" / "safety" / "power_control_safety.json")
-    bs_sensing = _sensing_metrics(result / "sensing" / "sensing" / "bs_sensing_report.json")
-    ue_sensing = _sensing_metrics(result / "sensing" / "sensing" / "ue_sensing_report.json")
+    if (result / "isac" / "point_validation.json").is_file():
+        isac_validation = _read(result / "isac" / "point_validation.json")
+        communication_validation = sensing_validation = isac_validation
+        communication_root = sensing_root = result / "isac"
+    else:
+        communication_validation = _read(
+            result / "communication" / "point_validation.json"
+        )
+        sensing_validation = _read(result / "sensing" / "point_validation.json")
+        communication_root = result / "communication"
+        sensing_root = result / "sensing"
+    communication = _read(
+        communication_root / "communication" / "communication_report.json"
+    )
+    safety = _read(communication_root / "safety" / "power_control_safety.json")
+    bs_sensing = _sensing_metrics(
+        sensing_root / "sensing" / "bs_sensing_report.json"
+    )
+    ue_sensing = _sensing_metrics(
+        sensing_root / "sensing" / "ue_sensing_report.json"
+    )
     downlink = communication["links"]["downlink"]
     uplink = communication["links"]["uplink"]
     bs_truth = bs_sensing.get("truth_metrics", {})
@@ -299,7 +323,17 @@ def main() -> int:
         try:
             allocations.append(
                 _plot_allocation(
-                    args.raw_root / str(candidates[0]["point"]) / "communication",
+                    args.raw_root
+                    / str(candidates[0]["point"])
+                    / (
+                        "isac"
+                        if (
+                            args.raw_root
+                            / str(candidates[0]["point"])
+                            / "isac"
+                        ).is_dir()
+                        else "communication"
+                    ),
                     args.output,
                     profile,
                 )

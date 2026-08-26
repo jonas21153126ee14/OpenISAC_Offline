@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run paired communication_full and sensing_full simulations for one channel/SNR point.
+# Run one bounded isac_full dynamic Power-Control simulation point.
 set -euo pipefail
 
 if [[ $# -lt 5 || $# -gt 6 ]]; then
@@ -13,6 +13,7 @@ CHANNEL_PROFILE="$3"
 SNR_DB="$4"
 RESULT_DIR="$(realpath -m "$5")"
 RUN_SECONDS="${6:-10}"
+MINIMUM_AVERAGE_RATE="${POWER_CONTROL_MINIMUM_AVERAGE_RATE:-6.0}"
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(realpath "$SCRIPT_DIR/../..")"
 export OPENISAC_ASSET_DIR="$ROOT_DIR"
@@ -28,7 +29,7 @@ run_mode() {
     local recording="$OUTPUT_DIR/$mode"
     local analysis="$RESULT_DIR/$mode"
     local token="${CHANNEL_PROFILE}_snr${SNR_DB}_${mode}"
-    local log_dir="$BUILD_DIR/run/$token"
+    local log_dir="$RESULT_DIR/logs/$token"
     mkdir -p "$recording" "$analysis" "$log_dir"
 
     python3 -B "$ROOT_DIR/scripts/configure_power_control_isac_sim.py" \
@@ -39,9 +40,10 @@ run_mode() {
         --recording "$recording" \
         --channel-profile "$CHANNEL_PROFILE" \
         --snr-db "$SNR_DB" \
-        --capture-mode "$mode"
+        --capture-mode "$mode" \
+        --minimum-average-rate "$MINIMUM_AVERAGE_RATE"
     cp "$recording/run.json" "$analysis/run.json"
-    if [[ "$mode" == "communication" ]]; then
+    if [[ "$mode" == "communication" || "$mode" == "isac" ]]; then
         cp "$recording/run.json" "$RESULT_DIR/run.json"
     fi
 
@@ -51,18 +53,12 @@ run_mode() {
     sleep 2
     ./UE >"$log_dir/${token}_ue.log" 2>&1 &
     local ue_pid=$!
-    sleep 0.5
+    sleep 3
     ./BS >"$log_dir/${token}_bs.log" 2>&1 &
     local bs_pid=$!
     sleep 0.5
-    python3 -B "$SCRIPT_DIR/send_udp_payloads.py" \
-        --port 50000 --duration "$((RUN_SECONDS + 2))" --interval 0.02 \
-        >"$log_dir/${token}_downlink_udp.log" 2>&1 &
-    local dl_udp_pid=$!
-    python3 -B "$SCRIPT_DIR/send_udp_payloads.py" \
-        --port 50002 --duration "$((RUN_SECONDS + 2))" --interval 0.02 \
-        >"$log_dir/${token}_uplink_udp.log" 2>&1 &
-    local ul_udp_pid=$!
+    local dl_udp_pid=""
+    local ul_udp_pid=""
 
     stop_processes() {
         kill -INT "$bs_pid" "$ue_pid" 2>/dev/null || true
@@ -77,7 +73,9 @@ run_mode() {
         kill -TERM "$bs_pid" "$ue_pid" 2>/dev/null || true
         sleep 1
         kill -KILL "$bs_pid" "$ue_pid" 2>/dev/null || true
-        kill -TERM "$dl_udp_pid" "$ul_udp_pid" 2>/dev/null || true
+        for pid in "$dl_udp_pid" "$ul_udp_pid"; do
+            [[ -n "$pid" ]] && kill -TERM "$pid" 2>/dev/null || true
+        done
         kill -INT "$sim_pid" 2>/dev/null || true
         for _ in $(seq 1 10); do
             if ! kill -0 "$sim_pid" 2>/dev/null; then return; fi
@@ -88,6 +86,58 @@ run_mode() {
         kill -KILL "$sim_pid" 2>/dev/null || true
     }
     trap stop_processes EXIT INT TERM
+
+    local bs_root=""
+    local ue_root=""
+    local acknowledged=false
+    for _ in $(seq 1 360); do
+        for candidate in "$recording"/*_bs; do
+            if [[ -d "$candidate" ]]; then bs_root="$candidate"; break; fi
+        done
+        for candidate in "$recording"/*_ue; do
+            if [[ -d "$candidate" ]]; then ue_root="$candidate"; break; fi
+        done
+        if [[ -n "$bs_root" && -f "$bs_root/events.jsonl" ]] &&
+           grep -q 'power_control_plan_acknowledged' "$bs_root/events.jsonl"; then
+            acknowledged=true
+            break
+        fi
+        kill -0 "$bs_pid" 2>/dev/null && kill -0 "$ue_pid" 2>/dev/null || break
+        sleep 0.5
+    done
+    if [[ "$acknowledged" != true ]]; then
+        echo "$token did not acknowledge a dynamic plan" >&2
+        exit 1
+    fi
+
+    python3 -B "$SCRIPT_DIR/send_udp_payloads.py" \
+        --port 50000 --duration 2 --interval 0.1 \
+        >"$log_dir/${token}_activation_downlink_udp.log" 2>&1
+    local activated=false
+    for _ in $(seq 1 120); do
+        if [[ -n "$bs_root" && -n "$ue_root" &&
+              -f "$bs_root/events.jsonl" && -f "$ue_root/events.jsonl" ]] &&
+           grep -q 'power_control_plan_activated_bs' "$bs_root/events.jsonl" &&
+           grep -q 'power_control_plan_activated_ue' "$ue_root/events.jsonl"; then
+            activated=true
+            break
+        fi
+        kill -0 "$bs_pid" 2>/dev/null && kill -0 "$ue_pid" 2>/dev/null || break
+        sleep 0.5
+    done
+    if [[ "$activated" != true ]]; then
+        echo "$token did not activate the acknowledged plan" >&2
+        exit 1
+    fi
+
+    python3 -B "$SCRIPT_DIR/send_udp_payloads.py" \
+        --port 50000 --duration "$((RUN_SECONDS + 2))" --interval 0.02 \
+        >"$log_dir/${token}_downlink_udp.log" 2>&1 &
+    dl_udp_pid=$!
+    python3 -B "$SCRIPT_DIR/send_udp_payloads.py" \
+        --port 50002 --duration "$((RUN_SECONDS + 2))" --interval 0.02 \
+        >"$log_dir/${token}_uplink_udp.log" 2>&1 &
+    ul_udp_pid=$!
 
     sleep "$RUN_SECONDS"
     stop_processes
@@ -102,16 +152,26 @@ run_mode() {
         echo "$token emitted an OpenISAC error" >&2
         exit 1
     fi
+    local validation_args=(
+        "$recording"
+        --mode "$mode"
+        --output "$analysis/point_validation.json"
+        --minimum-matched-frame-coverage 0.8
+    )
+    if [[ "$mode" == "communication" || "$mode" == "isac" ]]; then
+        validation_args+=(--minimum-role-frames 1000)
+    fi
     python3 -B "$SCRIPT_DIR/validate_power_control_isac_point.py" \
-        "$recording" --mode "$mode" --output "$analysis/point_validation.json"
+        "${validation_args[@]}"
 
-    if [[ "$mode" == "communication" ]]; then
+    if [[ "$mode" == "communication" || "$mode" == "isac" ]]; then
         python3 -B "$ROOT_DIR/scripts/analyze_communication_recording.py" \
             "$recording" --output "$analysis/communication" \
             --no-plots --no-open-plots --allow-anomalies
         python3 -B "$ROOT_DIR/scripts/analyze_power_control_safety.py" \
             "$recording" --output "$analysis/safety"
-    else
+    fi
+    if [[ "$mode" == "sensing" || "$mode" == "isac" ]]; then
         python3 -B "$ROOT_DIR/scripts/analyze_sensing_recording.py" \
             "$recording" --output "$analysis/sensing" \
             --no-plots --no-videos --no-open-plots --allow-anomalies
@@ -119,11 +179,13 @@ run_mode() {
     echo "Power Control $mode point complete: $token"
 }
 
-for selected_mode in ${POWER_CONTROL_ISAC_MODES:-communication sensing}; do
-    if [[ "$selected_mode" != "communication" && "$selected_mode" != "sensing" ]]; then
+for selected_mode in ${POWER_CONTROL_ISAC_MODES:-isac}; do
+    if [[ "$selected_mode" != "communication" &&
+          "$selected_mode" != "sensing" &&
+          "$selected_mode" != "isac" ]]; then
         echo "POWER_CONTROL_ISAC_MODES contains invalid mode: $selected_mode" >&2
         exit 2
     fi
     run_mode "$selected_mode"
 done
-echo "Power Control paired full-ISAC point complete: ${CHANNEL_PROFILE}_snr${SNR_DB}"
+echo "Power Control isac_full point complete: ${CHANNEL_PROFILE}_snr${SNR_DB}"

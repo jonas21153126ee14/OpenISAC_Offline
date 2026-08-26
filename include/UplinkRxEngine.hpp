@@ -1242,10 +1242,11 @@ public:
                         payload_ptr, payload_ptr + hdr.payload_len);
                     artifacts.rx_packets.push_back(packet);
                 }
-                if (_offline_recorder != nullptr) {
+                if (_offline_recorder != nullptr &&
+                    LdpcPacketFraming::is_user_payload_flags(hdr.flags)) {
                     _offline_recorder->notify_payload_activity(
                         openisac::offline::PayloadDirection::Uplink,
-                        "BS uplink RX decoded its first payload");
+                        "BS uplink RX decoded its first user payload");
                 }
                 // ARQ intercept: if callback set and returns true, skip UDP output
                 if (!_arq_payload_intercept ||

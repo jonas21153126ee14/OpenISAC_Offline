@@ -85,7 +85,7 @@ Phase3CsiAccumulator::ingest_channel_estimate(
             throw std::invalid_argument(
                 "Power_Control_Phase3 channel estimate contains NaN/Inf");
         }
-        measured[index] = std::max(gain, config_.channel_gain_floor);
+        measured[index] = gain;
     }
 
     ++observation_count_;
@@ -109,22 +109,34 @@ Phase3CsiAccumulator::ingest_channel_estimate(
     if (!due) return std::nullopt;
 
     Phase3CsiSnapshot snapshot;
-    snapshot.channel_power_gains = smoothed_power_gains_;
     snapshot.source_air_frame = source_air_frame;
     snapshot.observation_count = observation_count_;
     snapshot.update_sequence = update_sequence_++;
     snapshot.raw_mean_gain = std::accumulate(
-        snapshot.channel_power_gains.begin(),
-        snapshot.channel_power_gains.end(),
+        smoothed_power_gains_.begin(),
+        smoothed_power_gains_.end(),
         0.0) / static_cast<double>(fft_size_);
     if (!(snapshot.raw_mean_gain > 0.0) ||
         !std::isfinite(snapshot.raw_mean_gain)) {
         throw std::runtime_error(
             "Power_Control_Phase3 CSI mean gain is invalid");
     }
+    const auto raw_extrema = std::minmax_element(
+        smoothed_power_gains_.begin(),
+        smoothed_power_gains_.end());
+    snapshot.raw_minimum_gain = *raw_extrema.first;
+    snapshot.raw_maximum_gain = *raw_extrema.second;
+    snapshot.channel_power_gains = smoothed_power_gains_;
+    for (auto& gain : snapshot.channel_power_gains) {
+        gain = std::max(gain, config_.channel_gain_floor);
+    }
     if (config_.normalize_mean_gain) {
+        const double optimizer_input_mean = std::accumulate(
+            snapshot.channel_power_gains.begin(),
+            snapshot.channel_power_gains.end(),
+            0.0) / static_cast<double>(fft_size_);
         const double scale =
-            config_.target_mean_gain / snapshot.raw_mean_gain;
+            config_.target_mean_gain / optimizer_input_mean;
         for (auto& gain : snapshot.channel_power_gains) gain *= scale;
     }
     snapshot.normalized_mean_gain = std::accumulate(

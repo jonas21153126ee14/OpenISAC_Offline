@@ -1,0 +1,150 @@
+#include "power_control/AllocationPlan.hpp"
+#include "power_control/Constellation.hpp"
+#include "power_control/Phase1Modem.hpp"
+#include "power_control/Phase2Optimizer.hpp"
+#include "power_control/Phase4PlanProtocol.hpp"
+
+#include <cmath>
+#include <cstdint>
+#include <iostream>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+namespace {
+
+void require(bool condition, const std::string& message) {
+    if (!condition) throw std::runtime_error(message);
+}
+
+std::vector<std::uint8_t> label_bits(std::uint16_t label, std::uint8_t width) {
+    std::vector<std::uint8_t> bits;
+    bits.reserve(width);
+    for (std::uint8_t bit = 0; bit < width; ++bit) {
+        bits.push_back(static_cast<std::uint8_t>(
+            (label >> (width - bit - 1U)) & 1U));
+    }
+    return bits;
+}
+
+bool symbols_differ(
+    const openisac::power_control::ConstellationDefinition& left,
+    const openisac::power_control::ConstellationDefinition& right)
+{
+    if (left.points.size() != right.points.size()) return true;
+    for (std::size_t index = 0; index < left.points.size(); ++index) {
+        if (std::abs(left.points[index].symbol - right.points[index].symbol) >
+            1.0e-12) {
+            return true;
+        }
+    }
+    return false;
+}
+
+}  // namespace
+
+int main() {
+    using namespace openisac::power_control;
+    try {
+        const auto& catalog = constellation_catalog();
+        require(catalog.size() == 16U, "catalog does not contain 16 constellations");
+
+        AllocationPlan all_plan;
+        all_plan.plan_id = 16;
+        all_plan.constellation_ids.reserve(catalog.size());
+        all_plan.power_linear.assign(catalog.size(), 1.0);
+        for (const auto& constellation : catalog) {
+            all_plan.constellation_ids.push_back(constellation.id);
+            require(
+                constellation.points.size() ==
+                    (1U << constellation.bits_per_symbol),
+                constellation.name + " point count does not match its rate");
+
+            std::complex<double> mean{};
+            double average_energy = 0.0;
+            for (const auto& point : constellation.points) {
+                mean += point.symbol;
+                average_energy += std::norm(point.symbol);
+            }
+            mean /= static_cast<double>(constellation.points.size());
+            average_energy /= static_cast<double>(constellation.points.size());
+            require(std::abs(mean) < 1.0e-12, constellation.name + " is not centered");
+            require(
+                std::abs(average_energy - 1.0) < 1.0e-12,
+                constellation.name + " is not unit-energy normalized");
+            const double required_snr =
+                required_symbol_snr(constellation.id, 1.0e-4);
+            require(
+                std::isfinite(required_snr) && required_snr > 0.0,
+                constellation.name + " has no valid optimizer BER model");
+
+            AllocationPlan plan;
+            plan.constellation_ids = {constellation.id};
+            plan.power_linear = {1.7};
+            const std::vector<int> resources{0};
+            for (std::uint16_t label = 0; label < constellation.points.size(); ++label) {
+                const auto expected = label_bits(label, constellation.bits_per_symbol);
+                const std::vector<std::complex<float>> sample{
+                    modulate_payload_label(plan, 0, label)};
+                require(
+                    hard_demodulate_payload_bits(
+                        plan, resources, 0, sample, expected.size()) == expected,
+                    constellation.name + " noiseless hard-RX round trip failed");
+
+                std::vector<float> llrs;
+                append_payload_max_log_llrs(
+                    plan,
+                    resources,
+                    0,
+                    sample.data(),
+                    sample.size(),
+                    expected.size(),
+                    1.0e-3,
+                    llrs);
+                require(llrs.size() == expected.size(), "LLR width mismatch");
+                for (std::size_t bit = 0; bit < expected.size(); ++bit) {
+                    require(
+                        (llrs[bit] < 0.0F) == (expected[bit] != 0U),
+                        constellation.name + " noiseless soft-RX bit failed");
+                }
+            }
+        }
+
+        all_plan.average_power = allocation_average_power(all_plan);
+        all_plan.peak_power = 1.0;
+        const auto restored = deserialize_allocation_plan(
+            serialize_allocation_plan(all_plan));
+        require(
+            restored.constellation_ids == all_plan.constellation_ids,
+            "16-constellation wire round trip failed");
+        const auto phase4_bytes = make_phase4_plan_announcement(all_plan, 0x5AU);
+        const auto phase4_message = parse_phase4_message(
+            phase4_bytes.data(), phase4_bytes.size(), catalog.size());
+        require(
+            phase4_message.plan.has_value() &&
+                phase4_message.plan->constellation_ids == all_plan.constellation_ids,
+            "16-constellation Phase4 announcement round trip failed");
+
+        require(
+            symbols_differ(
+                constellation_definition(ConstellationId::Apsk64B),
+                constellation_definition(ConstellationId::Apsk64BOffset)),
+            "B-64APSK offset geometry was lost");
+        require(
+            symbols_differ(
+                constellation_definition(ConstellationId::Apsk64C),
+                constellation_definition(ConstellationId::Apsk64COffset)),
+            "C-64APSK offset geometry was lost");
+        require(
+            symbols_differ(
+                constellation_definition(ConstellationId::Apsk16D),
+                constellation_definition(ConstellationId::Apsk16DOffset)),
+            "D-16APSK offset geometry was lost");
+
+        std::cout << "ConstellationModemUnit passed: 16 catalogs, optimizer, TX, hard RX, soft RX, static/dynamic wire\n";
+        return 0;
+    } catch (const std::exception& error) {
+        std::cerr << error.what() << '\n';
+        return 1;
+    }
+}

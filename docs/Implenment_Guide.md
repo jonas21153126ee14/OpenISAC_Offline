@@ -37,8 +37,9 @@ N310 有 RF0～RF3 四條 RF transceiver chain，因此整機可提供 4 TX／4 
 | --- | --- | --- |
 | BS N310 RF0 `TX/RX` | BS TX 天線 | Downlink TX |
 | BS N310 RF0 `RX2` | BS RX 天線 | Monostatic RX／TDD uplink RX |
-| UE N310 RF0 `RX2` | UE RX 天線 | Downlink RX／bistatic RX |
 | UE N310 RF0 `TX/RX` | UE TX 天線 | TDD uplink TX |
+| UE N310 RF0 `RX2` | UE RX 天線 | Downlink RX／bistatic RX |
+
 
 目前 UE runtime YAML 沒有獨立的 `downlink.rx_antenna` 欄位，程式也沒有顯式呼叫 UE downlink 的 `set_rx_antenna()`。因此首次接線前必須以目前 UHD 版本確認 channel 0 的實際預設 RX antenna；若不能證明是 `RX2`，不可只靠面板位置猜測，應先補上可設定、可記錄的 UE RX antenna 功能後再做正式實驗。
 
@@ -181,7 +182,7 @@ ss -lunp | grep -E ':(50000|50001|50002|50003)\b' || true
 
 ---
 
-## 5. 10GbE NIC (Network Interface Card) 初始化
+## 5. 10GbE NIC 初始化
 
 ### 5.1 找出專用 NIC
 

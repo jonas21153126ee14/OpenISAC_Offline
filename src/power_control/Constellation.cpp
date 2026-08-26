@@ -99,13 +99,20 @@ ConstellationDefinition apsk(
     const std::vector<unsigned int>& points_per_ring,
     const std::vector<double>& radii)
 {
+    std::vector<double> phase_offsets;
+    phase_offsets.reserve(radii.size());
+    for (std::size_t ring = 0; ring < radii.size(); ++ring) {
+        phase_offsets.push_back(
+            (ring % 2U) == 0U ? 0.0 : kPi / points_per_ring[ring]);
+    }
+
     std::vector<std::complex<double>> symbols;
     symbols.reserve(1U << bits_per_symbol);
     for (std::size_t ring = 0; ring < radii.size(); ++ring) {
         const unsigned int count = points_per_ring[ring];
-        const double phase_offset = (ring % 2U) == 0U ? 0.0 : kPi / count;
         for (unsigned int index = 0; index < count; ++index) {
-            const double phase = 2.0 * kPi * index / count + phase_offset;
+            const double phase =
+                2.0 * kPi * index / count + phase_offsets[ring];
             symbols.emplace_back(
                 radii[ring] * std::cos(phase),
                 radii[ring] * std::sin(phase));
@@ -118,9 +125,64 @@ ConstellationDefinition apsk(
         id, name, ConstellationFamily::Apsk, bits_per_symbol, std::move(symbols));
 }
 
+ConstellationDefinition table_i_apsk(
+    ConstellationId id,
+    const char* name,
+    std::uint8_t bits_per_symbol,
+    unsigned int alpha_m,
+    double b,
+    double c,
+    const std::vector<double>& phase_degrees = {})
+{
+    const unsigned int point_count = 1U << bits_per_symbol;
+    const unsigned int ring_count = static_cast<unsigned int>(std::floor(
+        std::sqrt(static_cast<double>(2U << bits_per_symbol) / alpha_m)));
+    if (ring_count == 0U ||
+        (!phase_degrees.empty() && phase_degrees.size() != ring_count)) {
+        throw std::logic_error("invalid Table-I APSK ring configuration");
+    }
+
+    std::vector<unsigned int> points_per_ring;
+    std::vector<double> radii;
+    points_per_ring.reserve(ring_count);
+    radii.reserve(ring_count);
+    unsigned int assigned = 0U;
+    for (unsigned int ring = 1U; ring <= ring_count; ++ring) {
+        const unsigned int count = ring == ring_count
+            ? point_count - assigned
+            : alpha_m * ring;
+        const double radius =
+            static_cast<double>(ring) - c * std::sqrt(static_cast<double>(ring)) + b;
+        if (count == 0U || !(radius > 0.0) ||
+            (!radii.empty() && !(radius > radii.back()))) {
+            throw std::logic_error("invalid Table-I APSK geometry");
+        }
+        points_per_ring.push_back(count);
+        radii.push_back(radius);
+        assigned += count;
+    }
+
+    std::vector<std::complex<double>> symbols;
+    symbols.reserve(point_count);
+    for (std::size_t ring = 0; ring < radii.size(); ++ring) {
+        const unsigned int count = points_per_ring[ring];
+        const double phase_offset = phase_degrees.empty()
+            ? 0.0
+            : phase_degrees[ring] * kPi / 180.0;
+        for (unsigned int index = 0; index < count; ++index) {
+            const double phase = 2.0 * kPi * index / count + phase_offset;
+            symbols.emplace_back(
+                radii[ring] * std::cos(phase),
+                radii[ring] * std::sin(phase));
+        }
+    }
+    return finish_definition(
+        id, name, ConstellationFamily::Apsk, bits_per_symbol, std::move(symbols));
+}
+
 std::vector<ConstellationDefinition> build_catalog() {
     std::vector<ConstellationDefinition> result;
-    result.reserve(7);
+    result.reserve(16);
     result.push_back(square_qam(
         ConstellationId::Qpsk, "QPSK", 2, ConstellationFamily::Psk));
     result.push_back(square_qam(ConstellationId::Qam16, "16QAM", 4));
@@ -136,6 +198,44 @@ std::vector<ConstellationDefinition> build_catalog() {
         5,
         {8, 8, 16},
         {1.0, 1.50, 2.00}));
+    // Table-I candidates and offset variants mirror
+    // ISAC_Interface/TX/tx_make_constellations.m.
+    result.push_back(table_i_apsk(
+        ConstellationId::Apsk64A, "A-64APSK", 6, 16, 0.50, 0.0));
+    result.push_back(table_i_apsk(
+        ConstellationId::Apsk64B, "B-64APSK", 6, 5, 0.50, 0.75));
+    result.push_back(table_i_apsk(
+        ConstellationId::Apsk64C, "C-64APSK", 6, 5, 1.25, 2.0));
+    result.push_back(table_i_apsk(
+        ConstellationId::Apsk16D, "D-16APSK", 4, 4, 1.0, 0.75));
+    result.push_back(table_i_apsk(
+        ConstellationId::Apsk16E, "E-16APSK", 4, 5, 0.50, 1.25));
+    result.push_back(table_i_apsk(
+        ConstellationId::Apsk16F, "F-16APSK", 4, 8, 0.25, 0.75));
+    result.push_back(table_i_apsk(
+        ConstellationId::Apsk64BOffset,
+        "B-64APSK-offset",
+        6,
+        5,
+        0.50,
+        0.75,
+        {0.0, 18.0, 12.0, 9.0, 12.8571428571}));
+    result.push_back(table_i_apsk(
+        ConstellationId::Apsk64COffset,
+        "C-64APSK-offset",
+        6,
+        5,
+        1.25,
+        2.0,
+        {0.0, 18.0, 12.0, 9.0, 12.8571428571}));
+    result.push_back(table_i_apsk(
+        ConstellationId::Apsk16DOffset,
+        "D-16APSK-offset",
+        4,
+        4,
+        1.0,
+        0.75,
+        {0.0, 15.0}));
     return result;
 }
 
@@ -180,6 +280,15 @@ const char* to_string(ConstellationId id) noexcept {
     case ConstellationId::Apsk8: return "8APSK";
     case ConstellationId::Apsk16: return "16APSK";
     case ConstellationId::Apsk32: return "32APSK";
+    case ConstellationId::Apsk64A: return "A-64APSK";
+    case ConstellationId::Apsk64B: return "B-64APSK";
+    case ConstellationId::Apsk64C: return "C-64APSK";
+    case ConstellationId::Apsk16D: return "D-16APSK";
+    case ConstellationId::Apsk16E: return "E-16APSK";
+    case ConstellationId::Apsk16F: return "F-16APSK";
+    case ConstellationId::Apsk64BOffset: return "B-64APSK-offset";
+    case ConstellationId::Apsk64COffset: return "C-64APSK-offset";
+    case ConstellationId::Apsk16DOffset: return "D-16APSK-offset";
     }
     return "unknown";
 }

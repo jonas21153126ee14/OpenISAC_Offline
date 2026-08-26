@@ -20,7 +20,7 @@
 
 ```text
 硬體/RF 安全 -> 時脈與網路 -> 無發射檢查 -> DL-only smoke
--> 無 Power Control 四方向 TDD -> 固定七種星座階梯 -> 靜態/移動目標量測
+-> 無 Power Control 四方向 TDD -> 固定 16 種星座階梯 -> 靜態/移動目標量測
 -> Phase3 candidate-only -> 保守 Phase4 -> 正式 Power Control 對照
 ```
 

@@ -51,6 +51,15 @@ CONSTELLATION_COLORS = {
     "8APSK": "#9467bd",
     "16APSK": "#8c564b",
     "32APSK": "#e377c2",
+    "A-64APSK": "#7f7f7f",
+    "B-64APSK": "#bcbd22",
+    "C-64APSK": "#17becf",
+    "D-16APSK": "#393b79",
+    "E-16APSK": "#637939",
+    "F-16APSK": "#8c6d31",
+    "B-64APSK-offset": "#843c39",
+    "C-64APSK-offset": "#7b4173",
+    "D-16APSK-offset": "#3182bd",
 }
 NON_PAYLOAD_LABEL = "Control / pilot / other RE"
 UNKNOWN_CONSTELLATION_LABEL = "Unknown constellation"
@@ -94,17 +103,46 @@ def _apsk(
     bits_per_symbol: int,
     points_per_ring: tuple[int, ...],
     radii: tuple[float, ...],
+    phase_degrees: tuple[float, ...] | None = None,
 ) -> np.ndarray:
+    if phase_degrees is not None and len(phase_degrees) != len(radii):
+        raise ValueError("APSK phase count does not match ring count")
     symbols: list[complex] = []
     for ring, radius in enumerate(radii):
         count = points_per_ring[ring]
-        phase_offset = 0.0 if ring % 2 == 0 else math.pi / count
+        phase_offset = (
+            (0.0 if ring % 2 == 0 else math.pi / count)
+            if phase_degrees is None
+            else math.radians(phase_degrees[ring])
+        )
         for index in range(count):
             phase = 2.0 * math.pi * index / count + phase_offset
             symbols.append(complex(radius * math.cos(phase), radius * math.sin(phase)))
     if len(symbols) != 1 << bits_per_symbol:
         raise ValueError("APSK ring population does not match bit width")
     return _finish_constellation(np.asarray(symbols))
+
+
+def _table_i_apsk(
+    bits_per_symbol: int,
+    alpha_m: int,
+    b: float,
+    c: float,
+    phase_degrees: tuple[float, ...] | None = None,
+) -> np.ndarray:
+    point_count = 1 << bits_per_symbol
+    ring_count = math.floor(math.sqrt((1 << (bits_per_symbol + 1)) / alpha_m))
+    points_per_ring = [alpha_m * ring for ring in range(1, ring_count + 1)]
+    points_per_ring[-1] = point_count - sum(points_per_ring[:-1])
+    radii = [ring - c * math.sqrt(ring) + b for ring in range(1, ring_count + 1)]
+    if any(count <= 0 for count in points_per_ring) or any(
+        right <= left for left, right in zip(radii, radii[1:])
+    ):
+        raise ValueError("invalid Table-I APSK geometry")
+    phases = (0.0,) * ring_count if phase_degrees is None else phase_degrees
+    return _apsk(
+        bits_per_symbol, tuple(points_per_ring), tuple(radii), tuple(phases)
+    )
 
 
 # Must mirror src/power_control/Constellation.cpp exactly.
@@ -116,6 +154,19 @@ CONSTELLATION_POINTS = {
     "8APSK": _apsk(3, (4, 4), (1.0, 2.85)),
     "16APSK": _apsk(4, (4, 12), (1.0, 1.90)),
     "32APSK": _apsk(5, (8, 8, 16), (1.0, 1.50, 2.00)),
+    "A-64APSK": _table_i_apsk(6, 16, 0.50, 0.0),
+    "B-64APSK": _table_i_apsk(6, 5, 0.50, 0.75),
+    "C-64APSK": _table_i_apsk(6, 5, 1.25, 2.0),
+    "D-16APSK": _table_i_apsk(4, 4, 1.0, 0.75),
+    "E-16APSK": _table_i_apsk(4, 5, 0.50, 1.25),
+    "F-16APSK": _table_i_apsk(4, 8, 0.25, 0.75),
+    "B-64APSK-offset": _table_i_apsk(
+        6, 5, 0.50, 0.75, (0.0, 18.0, 12.0, 9.0, 12.8571428571)
+    ),
+    "C-64APSK-offset": _table_i_apsk(
+        6, 5, 1.25, 2.0, (0.0, 18.0, 12.0, 9.0, 12.8571428571)
+    ),
+    "D-16APSK-offset": _table_i_apsk(4, 4, 1.0, 0.75, (0.0, 15.0)),
 }
 COMMUNICATION_PLOT_ROLES = (
     (
@@ -288,10 +339,21 @@ def _packet_sequences(frame: Any, field: str) -> set[int]:
     for packet in packets:
         if not isinstance(packet, dict):
             continue
+        if not schema.is_user_payload_packet_flags(packet.get("flags")):
+            continue
         value = packet.get("packet_sequence")
         if isinstance(value, int):
             result.add(value & 0xFFFF)
     return result
+
+
+def _has_user_payload(frame: Any, field: str) -> bool:
+    packets = frame.metadata.get(field, [])
+    return isinstance(packets, list) and any(
+        isinstance(packet, dict)
+        and schema.is_user_payload_packet_flags(packet.get("flags"))
+        for packet in packets
+    )
 
 
 def _match_by_packet_sequence(
@@ -601,6 +663,8 @@ def _coded_bits_from_llr(tx_frame: Any, rx_frame: Any) -> tuple[np.ndarray, np.n
             break
         if coded_count == 0:
             continue
+        if not schema.is_user_payload_packet_flags(packet.get("flags")):
+            continue
         references.append(tx_coded[coded_offset : coded_offset + coded_count])
         received.append((llr_values[llr_start : llr_start + coded_count] < 0).astype(np.uint8))
     if not references:
@@ -779,6 +843,8 @@ def _packet_payload_pairs(
         for packet in packets:
             if not isinstance(packet, dict):
                 continue
+            if not schema.is_user_payload_packet_flags(packet.get("flags")):
+                continue
             try:
                 sequence = int(packet["packet_sequence"]) & 0xFFFF
                 offset = int(packet["payload_offset"])
@@ -815,8 +881,11 @@ def _aggregate_link_metrics(
     # describe the same transmitted data. A decoded packet sequence is the
     # anchor. Its measured radio-time offset may then extend the match to frames
     # whose packets failed decoding; unanchored time/cadence remains diagnostic.
+    payload_tx_frames = [
+        frame for frame in tx_frames if _has_user_payload(frame, "tx_packets")
+    ]
     matches, pair_methods, anchored_alignment = _verified_frame_matches(
-        tx_frames, rx_frames
+        payload_tx_frames, rx_frames
     )
     matching_key = None
     if matches:
@@ -1009,10 +1078,13 @@ def _aggregate_link_metrics(
         )
     result: dict[str, Any] = {
         "tx_frames": len(tx_frames),
+        "effective_payload_tx_frames": len(payload_tx_frames),
         "rx_frames": len(rx_frames),
         "matched_frames": len(matches),
         "matched_frame_coverage": (
-            None if not tx_frames else len(matches) / len(tx_frames)
+            None
+            if not payload_tx_frames
+            else len(matches) / len(payload_tx_frames)
         ),
         "matched_packets": sum(
             len(
@@ -1524,9 +1596,9 @@ def _communication_anomalies(
         if tx_frames == 0 or rx_frames == 0:
             add("missing_link_role", f"{direction} 缺少 TX 或 RX 紀錄：TX={tx_frames}, RX={rx_frames}")
             continue
-        # Coverage is relative to transmitted frames.  Using min(TX, RX)
-        # incorrectly reports 100% when receiver captures are missing.
-        denominator = tx_frames
+        # Coverage is relative to transmitted ordinary user-payload frames
+        # (wire flags 0x00 or 0x04), never control-only frames or min(TX, RX).
+        denominator = int(metrics.get("effective_payload_tx_frames", 0))
         ratio = matched / denominator if denominator else 0.0
         if matched == 0:
             add(

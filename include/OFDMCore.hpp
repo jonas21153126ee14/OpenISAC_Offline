@@ -21,6 +21,7 @@
 #include <stdexcept>
 #include <fftw3.h>
 #include "Common.hpp"
+#include "LdpcPacketFlags.hpp"
 #include <cstdio>
 
 #ifndef M_PI
@@ -462,19 +463,25 @@ public:
     static constexpr size_t kLdpcQpskSymbolsPerBlock = kLdpcCodeBitsPerBlock / 2;
     static constexpr uint8_t kVersion = 1;
     static constexpr uint8_t kPowerControlVersion = 2;
-    static constexpr uint8_t kFlags = 0;
+    static constexpr uint8_t kFlags = openisac::framing::kUserPayload;
     // Mini-header flag bits (4-bit field). Data frames use 0; control/internal
     // frames set a dedicated flag so receivers classify them by header, not by
     // sniffing payload bytes. Unknown flag bits are rejected on decode.
-    static constexpr uint8_t kFlagArqFeedback = 0x01;
-    static constexpr uint8_t kFlagErtmTiming = 0x02;
-    static constexpr uint8_t kFlagPowerControl = 0x04;
-    static constexpr uint8_t kFlagPowerControlUpdate = 0x08;
-    static constexpr uint8_t kKnownFlagsMask = 0x0F;
+    static constexpr uint8_t kFlagArqFeedback = openisac::framing::kArqFeedback;
+    static constexpr uint8_t kFlagErtmTiming = openisac::framing::kErtmTiming;
+    static constexpr uint8_t kFlagPowerControl =
+        openisac::framing::kPowerControlMapping;
+    static constexpr uint8_t kFlagPowerControlUpdate =
+        openisac::framing::kPowerControlUpdate;
+    static constexpr uint8_t kKnownFlagsMask = openisac::framing::kKnownMask;
     static constexpr uint8_t kPayloadBlocksExtended = std::numeric_limits<uint8_t>::max();
 
     static bool flags_are_known(uint8_t flags) {
-        return (flags & static_cast<uint8_t>(~kKnownFlagsMask)) == 0;
+        return openisac::framing::flags_are_known(flags);
+    }
+
+    static bool is_user_payload_flags(uint8_t flags) {
+        return openisac::framing::is_user_payload_flags(flags);
     }
 
     static bool is_arq_feedback_flags(uint8_t flags) {

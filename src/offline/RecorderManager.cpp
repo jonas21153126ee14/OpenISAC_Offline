@@ -436,7 +436,10 @@ RecorderManager::RecorderManager(RecorderConfig config, RecorderSessionInfo sess
       session_info_(std::move(session_info)),
       session_root_(config_.output_dir / config_.dataset_id),
       records_(std::max<std::size_t>(1, config_.queue_capacity_frames)),
-      events_(std::max<std::size_t>(64, config_.queue_capacity_frames * 4U))
+      // Events are much smaller than IQ captures and may arrive in bursts
+      // during acquisition/handshake. Keep them independent of the frame
+      // queue so diagnostics are not lost before a payload-triggered run arms.
+      events_(std::max<std::size_t>(32768, config_.queue_capacity_frames * 16U))
 {
     validate_recorder_config(config_);
     if (session_info_.compiler == "unknown") {
@@ -1408,6 +1411,10 @@ void RecorderManager::write_record(CaptureRecord& record) {
               << candidate.csi_observations << ",\n"
               << "    \"csi_raw_mean_gain\": "
               << finite_number(candidate.csi_raw_mean_gain) << ",\n"
+              << "    \"csi_raw_minimum_gain\": "
+              << finite_number(candidate.csi_raw_minimum_gain) << ",\n"
+              << "    \"csi_raw_maximum_gain\": "
+              << finite_number(candidate.csi_raw_maximum_gain) << ",\n"
               << "    \"csi_normalized_mean_gain\": "
               << finite_number(candidate.csi_normalized_mean_gain) << ",\n"
               << "    \"matched_filter_metric\": "

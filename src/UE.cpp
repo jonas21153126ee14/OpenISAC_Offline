@@ -6454,11 +6454,6 @@ private:
     void _process_decoded_packets(const CpuLdpcResult& result,
                                   bool do_latency_profile,
                                   std::vector<uint8_t>& expected_measurement_payload) {
-        if (!result.packets.empty()) {
-            _offline_recorder.notify_payload_activity(
-                openisac::offline::PayloadDirection::Downlink,
-                "UE downlink RX decoded its first payload");
-        }
         const int64_t rx_enqueue_time_ns = result.rx_enqueue_time_ns;
         const int64_t process_dequeue_time_ns = result.process_dequeue_time_ns;
         const int64_t demod_done_time_ns = result.demod_done_time_ns;
@@ -6484,26 +6479,52 @@ private:
                                     udp_data.data(),
                                     udp_data.size(),
                                     cfg_.ofdm.fft_size);
+                        const auto previous_plan =
+                            _phase4_plan_controller->pending_plan();
+                        const bool repeated_announcement =
+                            previous_plan.has_value() &&
+                            previous_plan->plan_id == announcement.plan_id &&
+                            previous_plan->activation_frame ==
+                                announcement.activation_frame &&
+                            openisac::power_control::allocation_plan_tag(
+                                *previous_plan) == announcement.plan_tag;
                         auto ack = _phase4_plan_controller
                             ->accept_announcement(announcement);
+                        bool ack_coalesced = false;
                         if (!_uplink_tx->inject_control_payload(
                                 std::move(ack),
                                 LdpcPacketFraming::
-                                    kFlagPowerControlUpdate)) {
+                                    kFlagPowerControlUpdate,
+                                &ack_coalesced)) {
                             throw std::runtime_error(
                                 "failed to enqueue plan ACK");
                         }
-                        openisac::offline::RecorderEvent event;
-                        event.event = "power_control_plan_staged_ue";
-                        event.detail =
+                        openisac::offline::RecorderEvent ack_event;
+                        ack_event.event = ack_coalesced
+                            ? "power_control_plan_ack_coalesced_ue"
+                            : "power_control_plan_ack_enqueued_ue";
+                        ack_event.detail =
                             "plan_id=" +
                             std::to_string(announcement.plan_id) +
                             ", plan_tag=" + std::to_string(
                                 announcement.plan_tag);
-                        event.host_time_ns =
+                        ack_event.host_time_ns =
                             openisac::offline::recorder_host_time_ns();
                         _offline_recorder.emit_event(
-                            std::move(event));
+                            std::move(ack_event));
+                        if (!repeated_announcement) {
+                            openisac::offline::RecorderEvent event;
+                            event.event = "power_control_plan_staged_ue";
+                            event.detail =
+                                "plan_id=" +
+                                std::to_string(announcement.plan_id) +
+                                ", plan_tag=" + std::to_string(
+                                    announcement.plan_tag);
+                            event.host_time_ns =
+                                openisac::offline::recorder_host_time_ns();
+                            _offline_recorder.emit_event(
+                                std::move(event));
+                        }
                         LOG_G_INFO_M(Demod)
                             << "[Power_Control_Phase4] staged plan_id="
                             << announcement.plan_id
@@ -6560,6 +6581,12 @@ private:
                 }
 
                 if (!handled_measurement_payload) {
+                    if (LdpcPacketFraming::is_user_payload_flags(
+                            mini_header.flags)) {
+                        _offline_recorder.notify_payload_activity(
+                            openisac::offline::PayloadDirection::Any,
+                            "UE communication RX decoded its first user payload");
+                    }
                     // ARQ: classify feedback by mini-header flag, not payload sniffing
                     bool arq_consumed = false;
                     if (_arq_enabled) {

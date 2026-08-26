@@ -23,7 +23,7 @@ struct Phase3BsConfig {
     std::size_t update_interval_frames = 128;
     bool normalize_mean_gain = true;
     double target_mean_gain = 1.0;
-    double channel_gain_floor = 1.0e-6;
+    double channel_gain_floor = 1.0e-12;
     std::uint64_t activation_lead_frames = 32;
     std::uint64_t plan_id_base = 3000;
 };
@@ -38,6 +38,8 @@ struct Phase3CsiSnapshot {
     std::uint64_t observation_count = 0;
     std::uint64_t update_sequence = 0;
     double raw_mean_gain = 0.0;
+    double raw_minimum_gain = 0.0;
+    double raw_maximum_gain = 0.0;
     double normalized_mean_gain = 0.0;
     double minimum_gain = 0.0;
     double maximum_gain = 0.0;

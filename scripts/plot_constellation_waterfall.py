@@ -48,6 +48,15 @@ COLORS = {
     "32APSK": "#e87ba4",
     "64QAM": "#008300",
     "256QAM": "#4a3aa7",
+    "A-64APSK": "#7f7f7f",
+    "B-64APSK": "#bcbd22",
+    "C-64APSK": "#17becf",
+    "D-16APSK": "#393b79",
+    "E-16APSK": "#637939",
+    "F-16APSK": "#8c6d31",
+    "B-64APSK-offset": "#843c39",
+    "C-64APSK-offset": "#7b4173",
+    "D-16APSK-offset": "#3182bd",
 }
 CONSTELLATION_ORDER = list(COLORS)
 SNR_RE = re.compile(r"target_snr_db:\s*([-\d.]+)")
@@ -99,16 +108,8 @@ def _apsk(bits_per_symbol: int, points_per_ring: list[int], radii: list[float]) 
     return _finish(np.asarray(symbols, dtype=complex))
 
 
-# Mirrors build_catalog() in src/power_control/Constellation.cpp.
-CONSTELLATION_POINTS: dict[str, np.ndarray] = {
-    "QPSK": _square_qam(2),
-    "16QAM": _square_qam(4),
-    "64QAM": _square_qam(6),
-    "256QAM": _square_qam(8),
-    "8APSK": _apsk(3, [4, 4], [1.0, 2.85]),
-    "16APSK": _apsk(4, [4, 12], [1.0, 1.90]),
-    "32APSK": _apsk(5, [8, 8, 16], [1.0, 1.50, 2.00]),
-}
+# Single source of truth for offline TX/RX reference points.
+CONSTELLATION_POINTS: dict[str, np.ndarray] = acr.CONSTELLATION_POINTS
 
 
 def _is_on_alphabet(

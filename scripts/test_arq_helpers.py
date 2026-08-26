@@ -79,6 +79,13 @@ void test_mini_header_flags() {
     feedback_hdr.flags = LdpcPacketFraming::kFlagArqFeedback;
     LdpcMiniHeader ertm_hdr = data_hdr;
     ertm_hdr.flags = LdpcPacketFraming::kFlagErtmTiming;
+    LdpcMiniHeader power_control_data_hdr = data_hdr;
+    power_control_data_hdr.version = LdpcPacketFraming::kPowerControlVersion;
+    power_control_data_hdr.flags = LdpcPacketFraming::kFlagPowerControl;
+    power_control_data_hdr.plan_tag = 42;
+    LdpcMiniHeader power_control_update_hdr = data_hdr;
+    power_control_update_hdr.flags =
+        LdpcPacketFraming::kFlagPowerControlUpdate;
 
     CHECK(!LdpcPacketFraming::is_arq_feedback(data_hdr), "data header not feedback");
     CHECK(LdpcPacketFraming::is_arq_feedback(feedback_hdr), "feedback header flagged");
@@ -87,7 +94,18 @@ void test_mini_header_flags() {
     CHECK(LdpcPacketFraming::flags_are_known(LdpcPacketFraming::kFlags), "data flags known");
     CHECK(LdpcPacketFraming::flags_are_known(LdpcPacketFraming::kFlagArqFeedback), "feedback flags known");
     CHECK(LdpcPacketFraming::flags_are_known(LdpcPacketFraming::kFlagErtmTiming), "ertm flags known");
-    CHECK(!LdpcPacketFraming::flags_are_known(0x08), "unknown flag rejected");
+    CHECK(LdpcPacketFraming::flags_are_known(LdpcPacketFraming::kFlagPowerControl), "power-control data flags known");
+    CHECK(LdpcPacketFraming::flags_are_known(LdpcPacketFraming::kFlagPowerControlUpdate), "power-control update flags known");
+    CHECK(!LdpcPacketFraming::flags_are_known(0x10), "unknown flag rejected");
+    CHECK(LdpcPacketFraming::is_user_payload_flags(data_hdr.flags), "plain data is user payload");
+    CHECK(LdpcPacketFraming::is_user_payload_flags(power_control_data_hdr.flags), "power-control mapped data is user payload");
+    CHECK(!LdpcPacketFraming::is_user_payload_flags(feedback_hdr.flags), "ARQ feedback is not user payload");
+    CHECK(!LdpcPacketFraming::is_user_payload_flags(ertm_hdr.flags), "eRTM is not user payload");
+    CHECK(!LdpcPacketFraming::is_user_payload_flags(power_control_update_hdr.flags), "power-control update is not user payload");
+    CHECK(!LdpcPacketFraming::is_user_payload_flags(
+              LdpcPacketFraming::kFlagPowerControl |
+              LdpcPacketFraming::kFlagArqFeedback),
+          "power-control mapped ARQ feedback is not user payload");
 
     const uint64_t packed_header = LdpcPacketFraming::pack_header(feedback_hdr);
     LdpcMiniHeader decoded;
@@ -100,7 +118,7 @@ void test_mini_header_flags() {
     CHECK(decoded.flags == LdpcPacketFraming::kFlagErtmTiming, "ertm flag roundtrip");
 
     LdpcMiniHeader bad_hdr = data_hdr;
-    bad_hdr.flags = 0x08;
+    bad_hdr.flags = 0x10;
     bool threw = false;
     try {
         LdpcPacketFraming::pack_header(bad_hdr);

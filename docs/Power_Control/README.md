@@ -20,7 +20,9 @@ BS announcement ──► UE stage／ACK ──► BS accept
               BS mapper／UE demapper 同步套用 plan
 ```
 
-支援的星座名稱為 `QPSK`、`16QAM`、`64QAM`、`256QAM`、`8APSK`、`16APSK`、`32APSK`。
+支援 16 種星座：`QPSK`、`16QAM`、`64QAM`、`256QAM`、`8APSK`、`16APSK`、`32APSK`、
+`A-64APSK`、`B-64APSK`、`C-64APSK`、`D-16APSK`、`E-16APSK`、`F-16APSK`、
+`B-64APSK-offset`、`C-64APSK-offset`、`D-16APSK-offset`。
 
 ## 2. 三種模式
 

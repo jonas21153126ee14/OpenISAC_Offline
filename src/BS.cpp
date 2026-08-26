@@ -412,6 +412,7 @@ public:
         _tx_underflow_restart_requested.store(false, std::memory_order_relaxed);
         _tx_time_error_restart_requested.store(false, std::memory_order_relaxed);
         _tx_time_error_count.store(0, std::memory_order_relaxed);
+        _tx_blank_event_count.store(0, std::memory_order_relaxed);
         _tx_thread = std::thread(&BSEngine::_tx_proc, this);
         if (_tx_stream) {
             _tx_async_thread = std::thread(&BSEngine::_tx_async_event_proc, this);
@@ -542,6 +543,7 @@ private:
     std::atomic<bool> _tx_underflow_restart_requested{false};
     std::atomic<bool> _tx_time_error_restart_requested{false};
     std::atomic<uint64_t> _tx_time_error_count{0};
+    std::atomic<uint64_t> _tx_blank_event_count{0};
     
     radio::TimeSpec _start_time{0.0};
 
@@ -1046,6 +1048,10 @@ private:
     {
         _store_ertm_uplink_channel_freq(channel_freq);
         if (!_phase3_csi_accumulator) return;
+        if (_phase4_plan_controller &&
+            _phase4_plan_controller->pending_plan().has_value()) {
+            return;
+        }
         try {
             auto snapshot =
                 _phase3_csi_accumulator->ingest_channel_estimate(
@@ -1101,6 +1107,10 @@ private:
                 snapshot = std::move(*_phase3_pending_csi);
                 _phase3_pending_csi.reset();
             }
+            if (_phase4_plan_controller &&
+                _phase4_plan_controller->pending_plan().has_value()) {
+                continue;
+            }
             try {
                 auto candidate =
                     openisac::power_control::generate_phase3_plan_candidate(
@@ -1137,6 +1147,12 @@ private:
                        << ", status=candidate_not_applied"
                        << ", source_air_frame=" << source_frame
                        << ", activation_frame=" << activation_frame
+                       << ", csi_raw_min="
+                       << candidate.csi.raw_minimum_gain
+                       << ", csi_raw_mean="
+                       << candidate.csi.raw_mean_gain
+                       << ", csi_raw_max="
+                       << candidate.csi.raw_maximum_gain
                        << ", average_rate=" << rate
                        << ", maximum_power=" << maximum_power;
                 openisac::offline::RecorderEvent event;
@@ -2225,6 +2241,10 @@ private:
                 metadata.source_air_frame = candidate.csi.source_air_frame;
                 metadata.csi_observations = candidate.csi.observation_count;
                 metadata.csi_raw_mean_gain = candidate.csi.raw_mean_gain;
+                metadata.csi_raw_minimum_gain =
+                    candidate.csi.raw_minimum_gain;
+                metadata.csi_raw_maximum_gain =
+                    candidate.csi.raw_maximum_gain;
                 metadata.csi_normalized_mean_gain =
                     candidate.csi.normalized_mean_gain;
                 metadata.matched_filter_metric =
@@ -3363,10 +3383,17 @@ private:
                     std::memory_order_relaxed);
                 _arq_profile_packets_pulled.fetch_add(packets_pulled, std::memory_order_relaxed);
             }
-            if (packets_pulled != 0U) {
+            const bool has_user_payload = std::any_of(
+                packet_truth.begin(),
+                packet_truth.end(),
+                [](const EncodedPacketGroundTruth& truth) {
+                    return LdpcPacketFraming::is_user_payload_flags(
+                        truth.flags);
+                });
+            if (has_user_payload) {
                 _offline_recorder.notify_payload_activity(
-                    openisac::offline::PayloadDirection::Downlink,
-                    "BS downlink TX received its first payload");
+                    openisac::offline::PayloadDirection::Any,
+                    "BS communication TX received its first user payload");
             }
 
             double symbol_gen_time = 0.0;
@@ -3806,10 +3833,16 @@ private:
                 _frame_pool.release(std::move(frame_to_send.samples));
             } else {
                 _send_frame_chunked(_blank_frame.data(), _blank_frame.size(), md);
-                if (_offline_recorder.enabled()) {
+                const std::uint64_t blank_count =
+                    _tx_blank_event_count.fetch_add(
+                        1, std::memory_order_relaxed) + 1;
+                if (_offline_recorder.enabled() &&
+                    (blank_count <= 20 || (blank_count % 100) == 0)) {
                     openisac::offline::RecorderEvent event;
                     event.event = "tx_blank_frame";
-                    event.detail = "TX circular buffer empty";
+                    event.detail =
+                        "TX circular buffer empty; occurrences=" +
+                        std::to_string(blank_count);
                     event.air_frame_seq = air_frame_seq;
                     event.host_time_ns =
                         openisac::offline::recorder_host_time_ns();

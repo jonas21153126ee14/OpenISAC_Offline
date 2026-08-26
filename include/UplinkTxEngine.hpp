@@ -57,11 +57,13 @@ private:
     struct QueuedUplinkPacket {
         AlignedIntVector qpsk_indices;
         std::unique_ptr<EncodedPacketGroundTruth> ground_truth;
+        std::uint8_t flags = LdpcPacketFraming::kFlags;
     };
 
     struct QueuedUplinkPeriod {
         AlignedVector samples;
         std::unique_ptr<openisac::offline::CaptureRecord> offline_capture;
+        bool contains_power_control_ack = false;
     };
 
 public:
@@ -241,14 +243,30 @@ public:
 
     bool inject_control_payload(
         std::vector<std::uint8_t> payload,
-        std::uint8_t flags)
+        std::uint8_t flags,
+        bool* coalesced = nullptr)
     {
+        if (coalesced != nullptr) *coalesced = false;
         if (!LdpcPacketFraming::flags_are_known(flags) ||
-            flags == LdpcPacketFraming::kFlags ||
+            LdpcPacketFraming::is_user_payload_flags(flags) ||
             payload.empty()) {
             return false;
         }
         std::lock_guard<std::mutex> lock(_control_payload_mutex);
+        const auto duplicate = std::find_if(
+            _pending_control_payloads.begin(),
+            _pending_control_payloads.end(),
+            [&](const PendingControlPayload& pending) {
+                return pending.flags == flags && pending.bytes == payload;
+            });
+        if (duplicate != _pending_control_payloads.end()) {
+            if (coalesced != nullptr) *coalesced = true;
+            return true;
+        }
+        if (_pending_control_payloads.size() >=
+            kMaximumPendingControlPayloads) {
+            return false;
+        }
         _pending_control_payloads.push_back(
             PendingControlPayload{std::move(payload), flags});
         return true;
@@ -427,12 +445,27 @@ private:
                 pending_control.swap(_pending_control_payloads);
             }
             for (auto& control : pending_control) {
-                (void)_encode_and_enqueue_payload(
+                const bool encoded = _encode_and_enqueue_payload(
                     control.bytes.data(),
                     control.bytes.size(),
                     false,
                     false,
                     control.flags);
+                if (_offline_recorder != nullptr &&
+                    _offline_recorder->enabled() &&
+                    LdpcPacketFraming::is_power_control_update_flags(
+                        control.flags)) {
+                    openisac::offline::RecorderEvent event;
+                    event.event = encoded
+                        ? "power_control_plan_ack_encoded_ue"
+                        : "power_control_plan_ack_encode_failed_ue";
+                    event.detail =
+                        "payload_bytes=" +
+                        std::to_string(control.bytes.size());
+                    event.host_time_ns =
+                        openisac::offline::recorder_host_time_ns();
+                    _offline_recorder->emit_event(std::move(event));
+                }
             }
             // ARQ: drain pending feedback (queued by the DL decode thread) and
             // encode it here on the single producer thread. Highest priority.
@@ -504,15 +537,14 @@ private:
             RawUdpPacket* pkt = nullptr;
             // Only read new data if no pending retransmissions (backpressure)
             if (!_arq_enabled || !_ul_arq_tx.has_retransmit_pending(arq_now_ms())) {
-                while (_running.load(std::memory_order_relaxed)) {
-                    pkt = _raw_udp_buffer.consumer_slot();
-                    if (pkt != nullptr) break;
-                    if (_arq_enabled) break;
-                    std::this_thread::sleep_for(std::chrono::microseconds(200));
-                }
+                pkt = _raw_udp_buffer.consumer_slot();
             }
             if (!_running.load(std::memory_order_relaxed)) break;
             if (pkt == nullptr) {
+                // Return to the outer loop instead of waiting here. Control
+                // payloads (notably the Phase4 ACK) are injected by the DL
+                // decode thread and must be drained even when no ordinary
+                // uplink UDP traffic exists during CSI warm-up.
                 std::this_thread::sleep_for(std::chrono::microseconds(200));
                 continue;
             }
@@ -707,10 +739,12 @@ private:
             hdr.flags,
             payload_blocks > 0 ? &encoded_bits : nullptr);
         queued_packet.qpsk_indices = std::move(packet);
+        queued_packet.flags = hdr.flags;
         bool enqueued = false;
         SPSCBackoff backoff;
         auto& destination =
-            (is_feedback || packet_flags != LdpcPacketFraming::kFlags)
+            (is_feedback ||
+             !LdpcPacketFraming::is_user_payload_flags(packet_flags))
                 ? _control_packet_buffer
                 : _packet_buffer;
         while (_running.load(std::memory_order_relaxed)) {
@@ -785,6 +819,7 @@ private:
     void _build_period_buffer(QueuedUplinkPeriod& queued_period) {
         AlignedVector& period_buffer = queued_period.samples;
         queued_period.offline_capture.reset();
+        queued_period.contains_power_control_ack = false;
         std::optional<std::uint64_t> local_capture_index;
         const bool capture_tx_enabled =
             _offline_recorder != nullptr &&
@@ -805,6 +840,7 @@ private:
         data_pool.clear();
         data_pool.reserve(_layout.payload_re_count);
         std::vector<EncodedPacketGroundTruth> packet_truth;
+        bool has_user_payload = false;
         const auto drain_packet_queue =
             [&](SPSCRingBuffer<QueuedUplinkPacket>& packet_buffer) {
                 while (data_pool.size() < _layout.payload_re_count) {
@@ -829,6 +865,13 @@ private:
                         data_pool.end(),
                         slot->qpsk_indices.begin(),
                         slot->qpsk_indices.end());
+                    has_user_payload = has_user_payload ||
+                        LdpcPacketFraming::is_user_payload_flags(
+                            slot->flags);
+                    queued_period.contains_power_control_ack =
+                        queued_period.contains_power_control_ack ||
+                        LdpcPacketFraming::is_power_control_update_flags(
+                            slot->flags);
                     if (capture_tx_enabled && slot->ground_truth) {
                         packet_truth.push_back(
                             std::move(*slot->ground_truth));
@@ -838,8 +881,7 @@ private:
             };
         drain_packet_queue(_control_packet_buffer);
         drain_packet_queue(_packet_buffer);
-        const bool has_payload = !data_pool.empty();
-        if (capture_tx_enabled && has_payload) {
+        if (capture_tx_enabled && has_user_payload) {
             _offline_recorder->notify_payload_activity(
                 openisac::offline::PayloadDirection::Uplink,
                 "UE uplink TX received its first payload");
@@ -1187,6 +1229,24 @@ private:
                 first = false;
             }
             if (has_frame) {
+                if (frame->contains_power_control_ack &&
+                    _offline_recorder != nullptr &&
+                    _offline_recorder->enabled()) {
+                    openisac::offline::RecorderEvent event;
+                    event.event = result.complete && send_waveform_enabled
+                        ? "power_control_plan_ack_transmitted_ue"
+                        : "power_control_plan_ack_transmit_failed_ue";
+                    event.detail =
+                        "sent_samples=" +
+                        std::to_string(result.sent_samples) +
+                        ", expected_samples=" +
+                        std::to_string(result.expected_samples);
+                    event.air_frame_seq = period_seq - 1U;
+                    event.generation = active_restart_epoch;
+                    event.host_time_ns =
+                        openisac::offline::recorder_host_time_ns();
+                    _offline_recorder->emit_event(std::move(event));
+                }
                 if (frame->offline_capture && result.complete && send_waveform_enabled) {
                     auto& capture = *frame->offline_capture;
                     capture.identity.air_frame_seq = period_seq - 1U;
@@ -1424,6 +1484,7 @@ private:
 
     // Match BS-style multi-frame TX cushion (was 2; too shallow under load).
     static constexpr size_t kPeriodQueueDepth = 8;
+    static constexpr size_t kMaximumPendingControlPayloads = 8;
 
     const size_t _period_samples;
     const size_t _window_offset;

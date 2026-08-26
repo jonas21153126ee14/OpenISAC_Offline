@@ -20,12 +20,25 @@ _SPEC.loader.exec_module(analysis)
 
 
 class _Frame:
-    def __init__(self, name: str, *, time_ns: int, air_seq: int, tx=None, rx=None):
+    def __init__(
+        self,
+        name: str,
+        *,
+        time_ns: int,
+        air_seq: int,
+        tx=None,
+        rx=None,
+        flags: int = 0x00,
+    ):
         self.path = Path(name)
         self.identity = {"radio_time_ns": time_ns, "air_frame_seq": air_seq}
         self.metadata = {
-            "tx_packets": [] if tx is None else [{"packet_sequence": tx}],
-            "rx_packets": [] if rx is None else [{"packet_sequence": rx}],
+            "tx_packets": (
+                [] if tx is None else [{"packet_sequence": tx, "flags": flags}]
+            ),
+            "rx_packets": (
+                [] if rx is None else [{"packet_sequence": rx, "flags": flags}]
+            ),
             "ofdm": {
                 "fft_size": 1024,
                 "cp_length": 128,
@@ -75,6 +88,7 @@ class _AdaptiveLinkFrame:
         self.identity = {"radio_time_ns": 1_000_000, "air_frame_seq": 3}
         packet = {
             "packet_sequence": 19,
+            "flags": 0x04,
             "payload_offset": 0,
             "payload_size": 1,
         }
@@ -234,12 +248,14 @@ class CommunicationMatchingTests(unittest.TestCase):
         )
         packets = [
             {
+                "flags": 0x00,
                 "coded_bit_offset": 0,
                 "coded_bit_count": 4,
                 "qpsk_offset": 0,
                 "qpsk_count": 0,
             },
             {
+                "flags": 0x04,
                 "coded_bit_offset": 4,
                 "coded_bit_count": 2,
                 "qpsk_offset": 0,
@@ -290,6 +306,27 @@ class CommunicationMatchingTests(unittest.TestCase):
 
         self.assertEqual(metrics["matched_frames"], 1)
         self.assertEqual(metrics["matched_frame_coverage"], 0.5)
+
+    def test_matched_frame_coverage_uses_only_effective_payload_flags(self):
+        payload_tx = _Frame("payload_tx", time_ns=0, air_seq=1, tx=7, flags=0x04)
+        control_tx = _Frame("control_tx", time_ns=10_000_000, air_seq=2, tx=8, flags=0x01)
+        payload_rx = _Frame("payload_rx", time_ns=1_000_000, air_seq=101, rx=7, flags=0x04)
+
+        metrics, _ = analysis._aggregate_link_metrics(
+            "downlink", [payload_tx, control_tx], [payload_rx], {}
+        )
+
+        self.assertEqual(metrics["effective_payload_tx_frames"], 1)
+        self.assertEqual(metrics["matched_frames"], 1)
+        self.assertEqual(metrics["matched_frame_coverage"], 1.0)
+
+    def test_wire_protocol_has_exactly_two_effective_payload_flags(self):
+        accepted = {
+            value
+            for value in range(0x100)
+            if analysis.schema.is_user_payload_packet_flags(value)
+        }
+        self.assertEqual(accepted, {0x00, 0x04})
 
     def test_ser_uses_recorded_16qam_constellation_not_qpsk_quadrants(self):
         alphabet = analysis.CONSTELLATION_POINTS["16QAM"]

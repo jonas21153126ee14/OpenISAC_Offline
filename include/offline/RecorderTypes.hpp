@@ -174,6 +174,8 @@ struct PowerControlCandidateMetadata {
     std::uint64_t source_air_frame = 0;
     std::uint64_t csi_observations = 0;
     double csi_raw_mean_gain = 0.0;
+    double csi_raw_minimum_gain = 0.0;
+    double csi_raw_maximum_gain = 0.0;
     double csi_normalized_mean_gain = 0.0;
     double matched_filter_metric = 0.0;
     double reciprocal_filter_metric = 0.0;

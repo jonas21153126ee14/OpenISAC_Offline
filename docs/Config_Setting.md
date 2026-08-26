@@ -11,8 +11,8 @@
 | `config/UE_Sim_Record.yaml` | UE 模擬、Offline 錄製與 Power Control 基線 |
 | `config/BS_N310_Monostatic_2USRP_SISO_Recording.yaml` | 兩台 N310 的 BS 純錄製基準 |
 | `config/UE_N310_Monostatic_2USRP_SISO_Recording.yaml` | 兩台 N310 的 UE 純錄製基準 |
-| `config/BS_N310_Monostatic_2USRP_SISO_Fixed_Constellation_Power_Control.yaml` | 兩台 N310 的 BS 固定七星座 Power Control |
-| `config/UE_N310_Monostatic_2USRP_SISO_Fixed_Constellation_Power_Control.yaml` | 兩台 N310 的 UE 固定七星座 Power Control |
+| `config/BS_N310_Monostatic_2USRP_SISO_Fixed_Constellation_Power_Control.yaml` | 兩台 N310 的 BS 固定 16 星座 Power Control |
+| `config/UE_N310_Monostatic_2USRP_SISO_Fixed_Constellation_Power_Control.yaml` | 兩台 N310 的 UE 固定 16 星座 Power Control |
 | `config/BS_N310_Monostatic_2USRP_SISO_Dynamic_Power_Control.yaml` | 兩台 N310 的 BS 動態 Power Control |
 | `config/UE_N310_Monostatic_2USRP_SISO_Dynamic_Power_Control.yaml` | 兩台 N310 的 UE 動態 Power Control |
 
@@ -394,7 +394,9 @@ CPU index 必須存在於執行主機；不要直接複製另一台 PC 的 core 
 | `power_linear` | 長度必須等於 `fft_size` 的完整正數功率陣列。 |
 | `allocations` | 分段覆寫陣列；每段指定星座、功率及 subcarrier 範圍。 |
 
-支援星座：`QPSK`、`16QAM`、`64QAM`、`256QAM`、`8APSK`、`16APSK`、`32APSK`。
+支援星座：`QPSK`、`16QAM`、`64QAM`、`256QAM`、`8APSK`、`16APSK`、`32APSK`、
+`A-64APSK`、`B-64APSK`、`C-64APSK`、`D-16APSK`、`E-16APSK`、`F-16APSK`、
+`B-64APSK-offset`、`C-64APSK-offset`、`D-16APSK-offset`。
 每個 `allocations[]` 必須有 `constellation`、`power_linear`，以及 `subcarriers: [...]` 或
 `first_subcarrier`＋`last_subcarrier`。
 

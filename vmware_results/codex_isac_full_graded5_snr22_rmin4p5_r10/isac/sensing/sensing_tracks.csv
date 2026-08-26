@@ -1,0 +1,7 @@
+﻿dataset_id,frames_observed,observations,peak_magnitude_db,range_m,role,velocity_mps
+graded_multitap_tdl_snr22_bs,107,107,-23.843685150146484,29.979245800000037,bs_monostatic_rx_ch0,5.421593930844902
+graded_multitap_tdl_snr22_bs,107,107,-29.48786735534668,74.94811449999999,bs_monostatic_rx_ch0,-2.710796965422451
+graded_multitap_tdl_snr22_ue,106,106,-70.20308685302734,78.45512061245302,ue_bistatic,-5.421593930844902
+graded_multitap_tdl_snr22_ue,8,8,-64.84327697753906,32.227689235,ue_bistatic,5.4215939308449075
+graded_multitap_tdl_snr22_ue,3,3,-76.24137115478516,131.90868152,ue_bistatic,-5.4215939308449075
+graded_multitap_tdl_snr22_ue,2,2,-65.38945007324219,14.989622899999993,ue_bistatic,-5.4215939308449075

@@ -11,7 +11,7 @@ BUILD_DIR="$(realpath "$1")"
 RAW_ROOT="$(realpath -m "$2")"
 RESULT_ROOT="$(realpath -m "$3")"
 RUN_SECONDS="${4:-10}"
-MODES="${POWER_CONTROL_ISAC_MODES:-communication sensing}"
+MODES="${POWER_CONTROL_ISAC_MODES:-isac}"
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(realpath "$SCRIPT_DIR/../..")"
 
@@ -32,7 +32,8 @@ for profile in "${profiles[@]}"; do
     done
 done
 
-if [[ "$MODES" == *communication* && "$MODES" == *sensing* ]]; then
+if [[ "$MODES" == *isac* ||
+      ( "$MODES" == *communication* && "$MODES" == *sensing* ) ]]; then
     python3 -B "$ROOT_DIR/scripts/summarize_power_control_isac_sweep.py" \
         "$RAW_ROOT" --point-results "$RESULT_ROOT/points" --output "$RESULT_ROOT"
 fi

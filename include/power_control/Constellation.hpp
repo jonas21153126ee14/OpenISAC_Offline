@@ -16,6 +16,15 @@ enum class ConstellationId : std::uint16_t {
     Apsk8 = 5,
     Apsk16 = 6,
     Apsk32 = 7,
+    Apsk64A = 8,
+    Apsk64B = 9,
+    Apsk64C = 10,
+    Apsk16D = 11,
+    Apsk16E = 12,
+    Apsk16F = 13,
+    Apsk64BOffset = 14,
+    Apsk64COffset = 15,
+    Apsk16DOffset = 16,
 };
 
 enum class ConstellationFamily {

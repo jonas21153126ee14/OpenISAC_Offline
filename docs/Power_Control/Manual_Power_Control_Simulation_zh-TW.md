@@ -207,14 +207,19 @@ logging:
 
 固定模式不需要 CSI、announcement 或 ACK。BS 與 UE 的 `power_control:` 必須完全相同。
 
-七種星座固定配置：
+16 種星座固定配置請直接使用：
+
+- `config/BS_N310_Monostatic_2USRP_SISO_Fixed_Constellation_Power_Control.yaml`
+- `config/UE_N310_Monostatic_2USRP_SISO_Fixed_Constellation_Power_Control.yaml`
+
+兩端各把 1024 個 subcarrier 均分成 16 段，每種星座 64 個 subcarrier，並使用相同 plan：
 
 ```yaml
 power_control:
   enabled: true
   optimizer_enabled: false
   dynamic_enabled: false
-  plan_id: 1002
+  plan_id: 2100
   activation_frame: 0
   default_constellation: QPSK
   default_power_linear: 1.0
@@ -222,13 +227,22 @@ power_control:
   ber_threshold: 1.0e-4
   coherent_symbols: 16
   allocations:
-    - {first_subcarrier: 0,   last_subcarrier: 145,  constellation: QPSK,   power_linear: 0.50}
-    - {first_subcarrier: 146, last_subcarrier: 291,  constellation: 16QAM,  power_linear: 0.75}
-    - {first_subcarrier: 292, last_subcarrier: 437,  constellation: 64QAM,  power_linear: 1.00}
-    - {first_subcarrier: 438, last_subcarrier: 583,  constellation: 256QAM, power_linear: 1.25}
-    - {first_subcarrier: 584, last_subcarrier: 729,  constellation: 8APSK,  power_linear: 1.50}
-    - {first_subcarrier: 730, last_subcarrier: 875,  constellation: 16APSK, power_linear: 2.00}
-    - {first_subcarrier: 876, last_subcarrier: 1023, constellation: 32APSK, power_linear: 3.00}
+    - {first_subcarrier: 0,   last_subcarrier: 63,   constellation: QPSK,            power_linear: 1.00}
+    - {first_subcarrier: 64,  last_subcarrier: 127,  constellation: 16QAM,           power_linear: 1.00}
+    - {first_subcarrier: 128, last_subcarrier: 191,  constellation: 64QAM,           power_linear: 1.00}
+    - {first_subcarrier: 192, last_subcarrier: 255,  constellation: 256QAM,          power_linear: 1.00}
+    - {first_subcarrier: 256, last_subcarrier: 319,  constellation: 8APSK,           power_linear: 1.00}
+    - {first_subcarrier: 320, last_subcarrier: 383,  constellation: 16APSK,          power_linear: 1.00}
+    - {first_subcarrier: 384, last_subcarrier: 447,  constellation: 32APSK,          power_linear: 1.00}
+    - {first_subcarrier: 448, last_subcarrier: 511,  constellation: A-64APSK,        power_linear: 1.00}
+    - {first_subcarrier: 512, last_subcarrier: 575,  constellation: B-64APSK,        power_linear: 1.00}
+    - {first_subcarrier: 576, last_subcarrier: 639,  constellation: C-64APSK,        power_linear: 1.00}
+    - {first_subcarrier: 640, last_subcarrier: 703,  constellation: D-16APSK,        power_linear: 1.00}
+    - {first_subcarrier: 704, last_subcarrier: 767,  constellation: E-16APSK,        power_linear: 1.00}
+    - {first_subcarrier: 768, last_subcarrier: 831,  constellation: F-16APSK,        power_linear: 1.00}
+    - {first_subcarrier: 832, last_subcarrier: 895,  constellation: B-64APSK-offset, power_linear: 1.00}
+    - {first_subcarrier: 896, last_subcarrier: 959,  constellation: C-64APSK-offset, power_linear: 1.00}
+    - {first_subcarrier: 960, last_subcarrier: 1023, constellation: D-16APSK-offset, power_linear: 1.00}
 ```
 
 只測 256QAM 時，兩端使用：
@@ -394,7 +408,7 @@ simulation:
 
 `target_snr_db` 主要控制 downlink／sensing。BS optimizer 使用 reciprocal uplink CSI，因此不能只根據 `target_snr_db` 推論 optimizer 實際看到的 uplink SNR。Deep-notch 的相對 tap delay、gain 與 phase 才是 subcarrier gain 形狀的主要來源。
 
-Deep-notch 只提高產生混合星座／不同功率的機會，不保證 optimizer 一定選出多種星座。若必須確認七種 modem，使用第 4 節固定配置。
+Deep-notch 只提高產生混合星座／不同功率的機會，不保證 optimizer 一定選出多種星座。若必須確認 16 種 modem，使用第 4 節固定配置。
 
 ## 7. 完整手動啟動流程
 

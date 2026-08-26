@@ -12,6 +12,13 @@ CHANNEL_PROFILES = {
     "flat_awgn": [(0, 0.0, 0.0)],
     "mild_tdl": [(0, 0.0, 0.0), (3, -4.0, 35.0), (9, -8.0, -70.0)],
     "deep_notch_tdl": [(0, 0.0, 0.0), (5, -1.5, 180.0)],
+    "graded_multitap_tdl": [
+        (0, 0.0, 0.0),
+        (2, -2.0, 165.0),
+        (6, -5.0, 70.0),
+        (13, -8.0, -110.0),
+        (23, -12.0, 25.0),
+    ],
 }
 
 
@@ -46,6 +53,7 @@ def configure(
     ue_frame_stride: int,
     ue_max_frames: int,
     capture_mode: str,
+    minimum_average_rate: float,
 ) -> dict[str, object]:
     import yaml
 
@@ -80,36 +88,36 @@ def configure(
         "optimizer_sensing_mode": "MF",
         "optimizer_average_power": 6.0,
         "optimizer_peak_power": 10.0,
-        "optimizer_minimum_average_rate": 6.0,
+        "optimizer_minimum_average_rate": float(minimum_average_rate),
         "optimizer_ber_threshold": 0.0001,
         # Paper Case 2 operating point. ChannelSimulator independently applies
         # the requested sweep SNR to the received waveform.
         "optimizer_communication_noise": 0.0094,
         "optimizer_coherent_symbols": 16,
-        "optimizer_bilevel_max_iterations": 100,
-        "optimizer_dual_search_rate_samples": 31,
-        "optimizer_dual_search_power_samples": 41,
-        "csi_ewma_alpha": 0.5,
-        "csi_min_observations": 2,
-        "optimizer_update_interval_frames": 4,
+        "optimizer_bilevel_max_iterations": 5000,
+        "optimizer_dual_search_rate_samples": 201,
+        "optimizer_dual_search_power_samples": 301,
+        "csi_ewma_alpha": 0.25,
+        "csi_min_observations": 128,
+        "optimizer_update_interval_frames": 256,
         "csi_normalize_mean_gain": True,
         "csi_target_mean_gain": 1.0,
-        "csi_channel_gain_floor": 0.001,
+        "csi_channel_gain_floor": 1.0e-12,
         "optimizer_activation_lead_frames": 8,
         "optimizer_plan_id_base": 3000,
         "dynamic_enabled": True,
-        "dynamic_announcement_interval_frames": 4,
-        "dynamic_maximum_announcement_retries": 0,
+        "dynamic_announcement_interval_frames": 16,
+        "dynamic_maximum_announcement_retries": 128,
     }
     ue["power_control"] = {
         "enabled": True,
         "optimizer_enabled": False,
         "dynamic_enabled": True,
-        "dynamic_announcement_interval_frames": 4,
-        "dynamic_maximum_announcement_retries": 0,
+        "dynamic_announcement_interval_frames": 16,
+        "dynamic_maximum_announcement_retries": 128,
     }
 
-    sensing_enabled = capture_mode == "sensing"
+    sensing_enabled = capture_mode in {"sensing", "isac"}
     bs["simulation"]["enable_sensing_rx"] = sensing_enabled
     bs["sensing"]["rx_channel_count"] = 1 if sensing_enabled else 0
     bs["sensing"]["rx_channels"] = bs["sensing"]["rx_channels"][:1] if sensing_enabled else []
@@ -118,7 +126,11 @@ def configure(
     ue["sensing"]["bi_enabled"] = sensing_enabled
     ue["sensing"]["backend_processing_enabled"] = False
     ue["network_output"]["bi_sensing_output_enabled"] = False
-    recorder_profile = "sensing_full" if sensing_enabled else "communication_full"
+    recorder_profile = {
+        "communication": "communication_full",
+        "sensing": "sensing_full",
+        "isac": "isac_full",
+    }[capture_mode]
 
     for node, side, stride, limit in (
         (bs, "bs", bs_frame_stride, bs_max_frames),
@@ -161,7 +173,7 @@ def configure(
             "mode": "dynamic constellation and power control",
             "average_power_limit": 6.0,
             "peak_power_limit": 10.0,
-            "minimum_average_rate": 6.0,
+            "minimum_average_rate": float(minimum_average_rate),
         },
         "recording_window": {
             "bs_frame_stride": bs_frame_stride,
@@ -186,10 +198,15 @@ def main() -> int:
     parser.add_argument("--channel-profile", choices=sorted(CHANNEL_PROFILES), required=True)
     parser.add_argument("--snr-db", type=float, required=True)
     parser.add_argument("--bs-frame-stride", type=int, default=1)
-    parser.add_argument("--bs-max-frames", type=int, default=160)
+    parser.add_argument("--bs-max-frames", type=int, default=1000)
     parser.add_argument("--ue-frame-stride", type=int, default=1)
-    parser.add_argument("--ue-max-frames", type=int, default=80)
-    parser.add_argument("--capture-mode", choices=("communication", "sensing"), required=True)
+    parser.add_argument("--ue-max-frames", type=int, default=1000)
+    parser.add_argument(
+        "--capture-mode",
+        choices=("communication", "sensing", "isac"),
+        required=True,
+    )
+    parser.add_argument("--minimum-average-rate", type=float, default=6.0)
     args = parser.parse_args()
     args.recording.mkdir(parents=True, exist_ok=True)
     configure(
@@ -205,6 +222,7 @@ def main() -> int:
         args.ue_frame_stride,
         args.ue_max_frames,
         args.capture_mode,
+        args.minimum_average_rate,
     )
     return 0
 
