@@ -54,12 +54,18 @@ def configure(
     ue_max_frames: int,
     capture_mode: str,
     minimum_average_rate: float,
+    sensing_csi_source: str,
+    activation_lead_frames: int,
+    sensing_symbol_stride: int,
+    record_start_frame: int,
 ) -> dict[str, object]:
     import yaml
 
     bs = yaml.safe_load(bs_template.read_text(encoding="utf-8"))
     ue = yaml.safe_load(ue_template.read_text(encoding="utf-8"))
-    token = f"{profile}_snr{snr_db:g}".replace(".", "p")
+    if sensing_csi_source == "monostatic" and capture_mode == "communication":
+        raise ValueError("monostatic sensing CSI requires sensing or isac capture mode")
+    token = f"{profile}_snr{snr_db:g}_{sensing_csi_source}".replace(".", "p")
     session = f"oisac_pc_{token}"
     taps = _scaled_taps(profile, snr_db)
     bs["simulation"].update(
@@ -86,6 +92,7 @@ def configure(
         "enabled": True,
         "optimizer_enabled": True,
         "optimizer_sensing_mode": "MF",
+        "optimizer_sensing_csi_source": sensing_csi_source,
         "optimizer_average_power": 6.0,
         "optimizer_peak_power": 10.0,
         "optimizer_minimum_average_rate": float(minimum_average_rate),
@@ -103,7 +110,9 @@ def configure(
         "csi_normalize_mean_gain": True,
         "csi_target_mean_gain": 1.0,
         "csi_channel_gain_floor": 1.0e-12,
-        "optimizer_activation_lead_frames": 8,
+        "optimizer_monostatic_channel": 0,
+        "optimizer_joint_csi_max_age_frames": 256,
+        "optimizer_activation_lead_frames": activation_lead_frames,
         "optimizer_plan_id_base": 3000,
         "dynamic_enabled": True,
         "dynamic_announcement_interval_frames": 16,
@@ -122,9 +131,11 @@ def configure(
     bs["sensing"]["rx_channel_count"] = 1 if sensing_enabled else 0
     bs["sensing"]["rx_channels"] = bs["sensing"]["rx_channels"][:1] if sensing_enabled else []
     bs["sensing"]["backend_processing_enabled"] = False
+    bs["sensing"]["symbol_stride"] = sensing_symbol_stride
     bs["network_output"]["mono_sensing_output_enabled"] = False
     ue["sensing"]["bi_enabled"] = sensing_enabled
     ue["sensing"]["backend_processing_enabled"] = False
+    ue["sensing"]["symbol_stride"] = sensing_symbol_stride
     ue["network_output"]["bi_sensing_output_enabled"] = False
     recorder_profile = {
         "communication": "communication_full",
@@ -145,8 +156,10 @@ def configure(
                 "node_id": f"{side}0",
                 "profile": recorder_profile,
                 "queue_capacity_frames": 1024,
-                "start_trigger": "first_payload",
-                "start_frame": 0,
+                "start_trigger": (
+                    "immediate" if record_start_frame > 0 else "first_payload"
+                ),
+                "start_frame": record_start_frame,
                 "max_frames": limit,
                 "frame_stride": stride,
                 "drop_policy": "drop_newest",
@@ -171,6 +184,7 @@ def configure(
         ],
         "power_control": {
             "mode": "dynamic constellation and power control",
+            "sensing_csi_source": sensing_csi_source,
             "average_power_limit": 6.0,
             "peak_power_limit": 10.0,
             "minimum_average_rate": float(minimum_average_rate),
@@ -207,6 +221,14 @@ def main() -> int:
         required=True,
     )
     parser.add_argument("--minimum-average-rate", type=float, default=6.0)
+    parser.add_argument(
+        "--sensing-csi-source",
+        choices=("analytic", "monostatic"),
+        default="analytic",
+    )
+    parser.add_argument("--activation-lead-frames", type=int, default=1024)
+    parser.add_argument("--sensing-symbol-stride", type=int, default=20)
+    parser.add_argument("--record-start-frame", type=int, default=0)
     args = parser.parse_args()
     args.recording.mkdir(parents=True, exist_ok=True)
     configure(
@@ -223,6 +245,10 @@ def main() -> int:
         args.ue_max_frames,
         args.capture_mode,
         args.minimum_average_rate,
+        args.sensing_csi_source,
+        args.activation_lead_frames,
+        args.sensing_symbol_stride,
+        args.record_start_frame,
     )
     return 0
 

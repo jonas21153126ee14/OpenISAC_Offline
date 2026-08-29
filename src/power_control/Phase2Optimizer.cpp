@@ -307,19 +307,22 @@ double candidate_objective(
     const Phase2OptimizerConfig& config,
     SensingFilterMode mode,
     const std::vector<std::size_t>& selection,
-    const std::vector<double>& power)
+    const std::vector<double>& power,
+    const std::vector<double>& sensing_power_gains)
 {
     double objective = 0.0;
     if (mode == SensingFilterMode::MatchedFilter) {
         const auto coefficients = mf_coefficients(config, selection.size());
         for (std::size_t index = 0; index < selection.size(); ++index) {
-            objective += coefficients[selection[index]] *
+            objective += coefficients[selection[index]] /
+                sensing_power_gains[index] *
                 power[index] * power[index];
         }
     } else {
         const auto& catalog = constellation_catalog();
         for (std::size_t index = 0; index < selection.size(); ++index) {
             objective += catalog[selection[index]].inverse_second_moment /
+                sensing_power_gains[index] /
                 std::max(power[index], std::numeric_limits<double>::epsilon());
         }
     }
@@ -330,7 +333,8 @@ CandidateSolution project_selection(
     const Phase2OptimizerConfig& config,
     SensingFilterMode mode,
     const std::vector<double>& minimum_power,
-    const std::vector<std::size_t>& selection)
+    const std::vector<std::size_t>& selection,
+    const std::vector<double>& sensing_power_gains)
 {
     CandidateSolution result;
     result.selection = selection;
@@ -359,12 +363,13 @@ CandidateSolution project_selection(
                 (catalog[selection[index]].fourth_moment - 1.0) /
                     static_cast<double>(config.coherent_symbols) +
                 count / (count - 1.0);
-            weights[index] = 1.0 / coefficient;
+            weights[index] = sensing_power_gains[index] / coefficient;
         }
     } else {
         for (std::size_t index = 0; index < selection.size(); ++index) {
             weights[index] = std::sqrt(
-                catalog[selection[index]].inverse_second_moment);
+                catalog[selection[index]].inverse_second_moment /
+                sensing_power_gains[index]);
         }
     }
     result.power = allocate_with_lower_bounds(
@@ -390,7 +395,7 @@ CandidateSolution project_selection(
         }
     }
     result.objective = candidate_objective(
-        config, mode, selection, result.power);
+        config, mode, selection, result.power, sensing_power_gains);
     result.feasible = true;
     return result;
 }
@@ -437,6 +442,7 @@ std::pair<std::vector<std::size_t>, std::vector<double>> inner_update(
     const Phase2OptimizerConfig& config,
     SensingFilterMode mode,
     const std::vector<double>& minimum_power,
+    const std::vector<double>& sensing_power_gains,
     const DualState& state,
     std::size_t subcarrier_count)
 {
@@ -458,21 +464,24 @@ std::pair<std::vector<std::size_t>, std::vector<double>> inner_update(
             double candidate_power = 0.0;
             double cost = 0.0;
             if (mode == SensingFilterMode::MatchedFilter) {
+                const double coefficient =
+                    mf[constellation] / sensing_power_gains[subcarrier];
                 candidate_power = std::min(
                     config.peak_power,
-                    std::max(lower, state.power / (2.0 * mf[constellation])));
-                cost = mf[constellation] * candidate_power * candidate_power -
+                    std::max(lower, state.power / (2.0 * coefficient)));
+                cost = coefficient * candidate_power * candidate_power -
                     state.power * candidate_power;
             } else {
                 const double rho = std::max(state.power, 1.0e-12);
+                const double coefficient =
+                    catalog[constellation].inverse_second_moment /
+                    sensing_power_gains[subcarrier];
                 candidate_power = std::min(
                     config.peak_power,
                     std::max(
                         lower,
-                        std::sqrt(
-                            catalog[constellation].inverse_second_moment /
-                            rho)));
-                cost = catalog[constellation].inverse_second_moment /
+                        std::sqrt(coefficient / rho)));
+                cost = coefficient /
                     std::max(
                         candidate_power,
                         std::numeric_limits<double>::epsilon()) +
@@ -499,20 +508,31 @@ CandidateSolution run_projected_subgradient(
     const Phase2OptimizerConfig& config,
     SensingFilterMode mode,
     const std::vector<double>& minimum_power,
+    const std::vector<double>& sensing_power_gains,
     std::size_t subcarrier_count)
 {
     const auto mf = mf_coefficients(config, subcarrier_count);
-    std::vector<double> moment;
-    moment.reserve(constellation_catalog().size());
-    for (const auto& item : constellation_catalog()) {
-        moment.push_back(item.inverse_second_moment);
+    std::vector<double> weighted_mf;
+    std::vector<double> weighted_moment;
+    weighted_mf.reserve(subcarrier_count * constellation_catalog().size());
+    weighted_moment.reserve(weighted_mf.capacity());
+    for (const double gain : sensing_power_gains) {
+        for (std::size_t constellation = 0;
+             constellation < constellation_catalog().size();
+             ++constellation) {
+            weighted_mf.push_back(mf[constellation] / gain);
+            weighted_moment.push_back(
+                constellation_catalog()[constellation].inverse_second_moment /
+                gain);
+        }
     }
     DualState state;
     state.rate = std::max(
         0.0, 0.5 * (config.minimum_average_rate - 2.0));
     state.power = mode == SensingFilterMode::MatchedFilter
-        ? 2.0 * median(mf) * config.average_power
-        : median(moment) / (config.average_power * config.average_power);
+        ? 2.0 * median(weighted_mf) * config.average_power
+        : median(weighted_moment) /
+            (config.average_power * config.average_power);
 
     CandidateSolution best;
     const double target_power =
@@ -521,9 +541,18 @@ CandidateSolution run_projected_subgradient(
          iteration <= config.bilevel_max_iterations;
          ++iteration) {
         auto [selection, power] = inner_update(
-            config, mode, minimum_power, state, subcarrier_count);
+            config,
+            mode,
+            minimum_power,
+            sensing_power_gains,
+            state,
+            subcarrier_count);
         const auto projected = project_selection(
-            config, mode, minimum_power, selection);
+            config,
+            mode,
+            minimum_power,
+            selection,
+            sensing_power_gains);
         if (improves(projected, best)) best = projected;
 
         const double achieved_power = std::accumulate(
@@ -554,6 +583,7 @@ CandidateSolution refine_dual_solution(
     const Phase2OptimizerConfig& config,
     SensingFilterMode mode,
     const std::vector<double>& minimum_power,
+    const std::vector<double>& sensing_power_gains,
     std::size_t subcarrier_count,
     Phase2OptimizerDiagnostics& diagnostics)
 {
@@ -563,7 +593,15 @@ CandidateSolution refine_dual_solution(
     std::vector<double> rate_grid;
     const auto mf = mf_coefficients(config, subcarrier_count);
     if (mode == SensingFilterMode::MatchedFilter) {
-        const double center = 2.0 * median(mf) * config.average_power;
+        std::vector<double> weighted_mf;
+        weighted_mf.reserve(subcarrier_count * constellation_count);
+        for (const double gain : sensing_power_gains) {
+            for (const double coefficient : mf) {
+                weighted_mf.push_back(coefficient / gain);
+            }
+        }
+        const double center =
+            2.0 * median(weighted_mf) * config.average_power;
         power_grid = linear_grid(
             0.25 * center,
             2.0 * center,
@@ -601,25 +639,28 @@ CandidateSolution refine_dual_solution(
                 }
                 double power = 0.0;
                 if (mode == SensingFilterMode::MatchedFilter) {
+                    const double coefficient =
+                        mf[constellation] /
+                        sensing_power_gains[subcarrier];
                     power = std::min(
                         config.peak_power,
                         std::max(
                             lower,
-                            power_dual / (2.0 * mf[constellation])));
+                            power_dual / (2.0 * coefficient)));
                     base_cost[offset] =
-                        mf[constellation] * power * power -
+                        coefficient * power * power -
                         power_dual * power;
                 } else {
+                    const double coefficient =
+                        catalog[constellation].inverse_second_moment /
+                        sensing_power_gains[subcarrier];
                     power = std::min(
                         config.peak_power,
                         std::max(
                             lower,
-                            std::sqrt(
-                                catalog[constellation]
-                                    .inverse_second_moment /
-                                power_dual)));
+                            std::sqrt(coefficient / power_dual)));
                     base_cost[offset] =
-                        catalog[constellation].inverse_second_moment /
+                        coefficient /
                             std::max(
                                 power,
                                 std::numeric_limits<double>::epsilon()) +
@@ -659,7 +700,11 @@ CandidateSolution refine_dual_solution(
                 continue;
             }
             const auto candidate = project_selection(
-                config, mode, minimum_power, selection);
+                config,
+                mode,
+                minimum_power,
+                selection,
+                sensing_power_gains);
             if (!candidate.feasible) continue;
             ++diagnostics.evaluated_candidates;
             if (improves(candidate, best)) {
@@ -775,22 +820,78 @@ double evaluate_phase2_sensing_metric(
             std::numeric_limits<double>::epsilon());
 }
 
-Phase2OptimizationResult optimize_frequency_selective_allocation(
-    const std::vector<double>& channel_power_gains,
+double evaluate_phase2_channel_weighted_sensing_metric(
+    const Phase2OptimizerConfig& config,
+    const AllocationPlan& plan,
+    const std::vector<double>& sensing_power_gains)
+{
+    require_valid_allocation_plan(plan);
+    if (sensing_power_gains.size() != plan.power_linear.size()) {
+        throw std::invalid_argument(
+            "sensing power gain length must match the allocation plan");
+    }
+    for (const double gain : sensing_power_gains) {
+        if (!(gain > 0.0) || !std::isfinite(gain)) {
+            throw std::invalid_argument(
+                "sensing power gains must be finite and positive");
+        }
+    }
+    std::vector<std::size_t> selection;
+    selection.reserve(plan.constellation_ids.size());
+    const auto& catalog = constellation_catalog();
+    for (const auto id : plan.constellation_ids) {
+        const auto found = std::find_if(
+            catalog.begin(), catalog.end(), [id](const auto& item) {
+                return item.id == id;
+            });
+        if (found == catalog.end()) {
+            throw std::invalid_argument("unknown constellation in allocation plan");
+        }
+        selection.push_back(static_cast<std::size_t>(
+            std::distance(catalog.begin(), found)));
+    }
+    const double objective = candidate_objective(
+        config,
+        plan.sensing_mode,
+        selection,
+        plan.power_linear,
+        sensing_power_gains);
+    return 1.0 / std::max(
+        objective, std::numeric_limits<double>::epsilon());
+}
+
+Phase2OptimizationResult optimize_frequency_selective_joint_allocation(
+    const std::vector<double>& communication_power_gains,
+    const std::vector<double>& sensing_power_gains,
     SensingFilterMode mode,
     const Phase2OptimizerConfig& config)
 {
-    validate_config(config, channel_power_gains.size(), mode);
+    validate_config(config, communication_power_gains.size(), mode);
+    if (sensing_power_gains.size() != communication_power_gains.size()) {
+        throw std::invalid_argument(
+            "communication and sensing CSI lengths must match");
+    }
+    for (const double gain : sensing_power_gains) {
+        if (!(gain > 0.0) || !std::isfinite(gain)) {
+            throw std::invalid_argument(
+                "sensing power gains must be finite and positive");
+        }
+    }
     const auto minimum_power = make_minimum_power_matrix(
-        channel_power_gains, config);
+        communication_power_gains, config);
     CandidateSolution best = run_projected_subgradient(
-        config, mode, minimum_power, channel_power_gains.size());
+        config,
+        mode,
+        minimum_power,
+        sensing_power_gains,
+        communication_power_gains.size());
     Phase2OptimizerDiagnostics diagnostics;
     const auto refined = refine_dual_solution(
         config,
         mode,
         minimum_power,
-        channel_power_gains.size(),
+        sensing_power_gains,
+        communication_power_gains.size(),
         diagnostics);
     if (refined.feasible) best = refined;
     if (!best.feasible) {
@@ -814,7 +915,7 @@ Phase2OptimizationResult optimize_frequency_selective_allocation(
             constellation_catalog()[selection].id);
     }
     require_valid_allocation_plan(
-        result.plan, channel_power_gains.size(), 1.0e-7);
+        result.plan, communication_power_gains.size(), 1.0e-7);
 
     result.ber_minimum_power = selected_lower_bounds(
         minimum_power,
@@ -830,6 +931,18 @@ Phase2OptimizationResult optimize_frequency_selective_allocation(
         config, result.plan);
     result.diagnostics = diagnostics;
     return result;
+}
+
+Phase2OptimizationResult optimize_frequency_selective_allocation(
+    const std::vector<double>& channel_power_gains,
+    SensingFilterMode mode,
+    const Phase2OptimizerConfig& config)
+{
+    return optimize_frequency_selective_joint_allocation(
+        channel_power_gains,
+        std::vector<double>(channel_power_gains.size(), 1.0),
+        mode,
+        config);
 }
 
 }  // namespace openisac::power_control

@@ -5,6 +5,12 @@ power_control:
   enabled: true  # Master switch for the complete Power Control system.
   optimizer_enabled: true
   optimizer_sensing_mode: MF  # MF or RF
+  # analytic: legacy sensing objective; monostatic: use BS sensing CSI while
+  # retaining uplink CSI for BER/minimum-rate constraints.
+  optimizer_sensing_csi_source: analytic
+  # true is only for one-BS/no-UE sensing-only operation; it requires
+  # monostatic source, minimum average rate 0, and uplink disabled.
+  optimizer_standalone_monostatic: false
 
   optimizer_average_power: 6.0
   optimizer_peak_power: 10.0
@@ -29,5 +35,7 @@ power_control:
   csi_normalize_mean_gain: true
   csi_target_mean_gain: 1.0
   csi_channel_gain_floor: 0.000001
+  optimizer_monostatic_channel: 0
+  optimizer_joint_csi_max_age_frames: 256
   optimizer_activation_lead_frames: 32
   optimizer_plan_id_base: 3000

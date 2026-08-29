@@ -155,6 +155,8 @@ python3 -B scripts/analyze_power_control_safety.py \
 
 matched 的完整配對原理與門檻已移至
 [通訊 Frame Matching](docs/Offline/Communication_Frame_Matching_zh-TW.md)。
+PER、coded/payload BER 與 SER 的公式及判讀方式見
+[通訊 PER、BER、SER 的數學判讀](docs/Offline/Communication_PER_BER_SER_Interpretation_zh-TW.md)。
 
 主要輸出：
 

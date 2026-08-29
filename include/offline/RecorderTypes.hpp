@@ -171,6 +171,7 @@ struct SensingMetadata {
 
 struct PowerControlCandidateMetadata {
     power_control::AllocationPlan plan;
+    std::string source{"bs_uplink_reciprocal_csi"};
     std::uint64_t source_air_frame = 0;
     std::uint64_t csi_observations = 0;
     double csi_raw_mean_gain = 0.0;
@@ -179,6 +180,16 @@ struct PowerControlCandidateMetadata {
     double csi_normalized_mean_gain = 0.0;
     double matched_filter_metric = 0.0;
     double reciprocal_filter_metric = 0.0;
+    std::vector<double> communication_power_gains;
+    std::optional<std::uint64_t> monostatic_source_air_frame;
+    std::uint64_t monostatic_csi_observations = 0;
+    double monostatic_csi_raw_mean_gain = 0.0;
+    double monostatic_csi_raw_minimum_gain = 0.0;
+    double monostatic_csi_raw_maximum_gain = 0.0;
+    double monostatic_csi_normalized_mean_gain = 0.0;
+    std::vector<double> monostatic_power_gains;
+    std::uint64_t joint_csi_age_frames = 0;
+    double channel_weighted_sensing_metric = 0.0;
     std::string status{"candidate_not_applied"};
 };
 

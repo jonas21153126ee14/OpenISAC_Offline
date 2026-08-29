@@ -9,6 +9,7 @@
 | --- | --- |
 | `config/BS_Sim_Record.yaml` | BS 模擬、Offline 錄製與 Power Control 基線 |
 | `config/UE_Sim_Record.yaml` | UE 模擬、Offline 錄製與 Power Control 基線 |
+| `config/BS_N310_Monostatic_1USRP.yaml` | 單台 N310、無 UE：Monostatic CSI 驅動 BS 本機動態 Power Control |
 | `config/BS_N310_Monostatic_2USRP_SISO_Recording.yaml` | 兩台 N310 的 BS 純錄製基準 |
 | `config/UE_N310_Monostatic_2USRP_SISO_Recording.yaml` | 兩台 N310 的 UE 純錄製基準 |
 | `config/BS_N310_Monostatic_2USRP_SISO_Fixed_Constellation_Power_Control.yaml` | 兩台 N310 的 BS 固定 16 星座 Power Control |
@@ -405,6 +406,8 @@ CPU index 必須存在於執行主機；不要直接複製另一台 PC 的 core 
 | 鍵 | 說明 |
 | --- | --- |
 | `optimizer_sensing_mode` | `MF` 或 `RF`。 |
+| `optimizer_sensing_csi_source` | `analytic` 使用解析式目標；`monostatic` 使用 BS 感知 CSI。一般模式的通訊限制仍來自 uplink CSI。 |
+| `optimizer_standalone_monostatic` | 無 UE 模式；只用 Monostatic CSI，BS 本機 staging／activation，不執行 announcement／ACK。 |
 | `optimizer_average_power`、`optimizer_peak_power` | optimizer 平均與單 subcarrier 峰值功率限制。 |
 | `optimizer_minimum_average_rate` | optimizer 最低平均 bits/RE。 |
 | `optimizer_ber_threshold` | optimizer 使用的 BER 約束。 |
@@ -423,6 +426,8 @@ CPU index 必須存在於執行主機；不要直接複製另一台 PC 的 core 
 | `csi_normalize_mean_gain` | 是否正規化 CSI mean gain。 |
 | `csi_target_mean_gain` | 正規化後目標 mean gain。 |
 | `csi_channel_gain_floor` | channel gain 的正數下限。 |
+| `optimizer_monostatic_channel` | Joint 模式使用的 BS sensing channel index。 |
+| `optimizer_joint_csi_max_age_frames` | communication／monostatic CSI 允許的最大 frame 差。 |
 | `optimizer_activation_lead_frames` | candidate 預定 activation 的提前量。 |
 | `optimizer_plan_id_base` | 動態 plan ID 起點。 |
 

@@ -841,10 +841,23 @@ int main(int argc, char** argv) {
         // samples the BS receives silence plus configured AWGN, matching a running
         // radio clock instead of giving rx.ul an unrelated ring-local epoch.
         if (enable_uplink) {
+            // Quantize the two cumulative clock boundaries, not each chunk
+            // length independently.  ceil(M * ratio) would consume one extra UE
+            // sample on *every* chunk for any positive fractional SRO (for
+            // example, 0.2 ppm became roughly one sample per OFDM frame).
+            // Cumulative rounding instead distributes the occasional extra
+            // sample at the configured long-term UE/BS clock ratio.
+            const int64_t relative_bs_start = chunk_start_sample - tx_origin;
+            const long double ul_source_start =
+                static_cast<long double>(relative_bs_start) *
+                static_cast<long double>(ue_to_bs_sample_rate_ratio);
+            const long double ul_source_end =
+                static_cast<long double>(relative_bs_start + static_cast<int64_t>(M)) *
+                static_cast<long double>(ue_to_bs_sample_rate_ratio);
+            const int64_t desired_ul_input_i64 =
+                std::llround(ul_source_end) - std::llround(ul_source_start);
             const size_t desired_ul_input = sro_on
-                ? std::max<size_t>(
-                      1,
-                      static_cast<size_t>(std::ceil(static_cast<double>(M) * ue_to_bs_sample_rate_ratio)))
+                ? static_cast<size_t>(std::max<int64_t>(1, desired_ul_input_i64))
                 : M;
             std::fill_n(ul_in.data(), desired_ul_input, sample_t(0.0f, 0.0f));
 

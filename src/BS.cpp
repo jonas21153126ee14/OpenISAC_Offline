@@ -259,10 +259,25 @@ public:
             static_cast<int32_t>(std::llround(cfg.downlink.tx_gain * 10.0)),
             std::memory_order_relaxed);
         if (power_control_optimizer_enabled(_cfg.power_control)) {
-            _phase3_csi_accumulator = std::make_unique<
-                openisac::power_control::Phase3CsiAccumulator>(
-                    _cfg.power_control.phase3,
-                    _cfg.ofdm.fft_size);
+            const bool standalone_monostatic =
+                _cfg.power_control.phase3.standalone_monostatic;
+            if (_cfg.power_control.phase3.use_monostatic_csi &&
+                !_cfg.uplink.enabled && !standalone_monostatic) {
+                throw std::invalid_argument(
+                    "joint communication/monostatic CSI requires uplink.enabled=true");
+            }
+            if (!standalone_monostatic) {
+                _phase3_communication_csi_accumulator = std::make_unique<
+                    openisac::power_control::Phase3CsiAccumulator>(
+                        _cfg.power_control.phase3,
+                        _cfg.ofdm.fft_size);
+            }
+            if (_cfg.power_control.phase3.use_monostatic_csi) {
+                _phase3_monostatic_csi_accumulator = std::make_unique<
+                    openisac::power_control::Phase3CsiAccumulator>(
+                        _cfg.power_control.phase3,
+                        _cfg.ofdm.fft_size);
+            }
             LOG_G_INFO_M(Sensing)
                 << "[Power_Control_Phase3] BS CSI optimizer enabled: mode="
                 << openisac::power_control::to_string(
@@ -270,14 +285,22 @@ public:
                 << ", warmup="
                 << _cfg.power_control.phase3.csi_min_observations
                 << ", interval_frames="
-                << _cfg.power_control.phase3.update_interval_frames;
+                << _cfg.power_control.phase3.update_interval_frames
+                << ", sensing_csi_source="
+                << (_cfg.power_control.phase3.use_monostatic_csi
+                        ? "monostatic"
+                        : "analytic")
+                << ", standalone_monostatic="
+                << (standalone_monostatic ? "true" : "false");
         }
         if (power_control_dynamic_mode_enabled(_cfg.power_control)) {
             _phase4_plan_controller = std::make_unique<
                 openisac::power_control::Phase4BsPlanController>(
                     _cfg.power_control.phase4);
             LOG_G_INFO_M(Sensing)
-                << "[Power_Control_Phase4] dynamic BS/UE plan handshake enabled";
+                << (_cfg.power_control.phase3.standalone_monostatic
+                        ? "[Power_Control_Phase4] standalone local plan activation enabled"
+                        : "[Power_Control_Phase4] dynamic BS/UE plan handshake enabled");
         }
         _bit_interleaver = std::make_unique<BitBlockInterleaver>(_ldpc.get_N(), 21);
         if (_measurement_enabled && !_cfg.measurement.measurement_output_dir.empty()) {
@@ -634,13 +657,25 @@ private:
     uint64_t _ertm_last_injected_frame = std::numeric_limits<uint64_t>::max();
     std::atomic<uint32_t> _ertm_payload_seq{0};
     std::unique_ptr<openisac::power_control::Phase3CsiAccumulator>
-        _phase3_csi_accumulator;
+        _phase3_communication_csi_accumulator;
+    std::unique_ptr<openisac::power_control::Phase3CsiAccumulator>
+        _phase3_monostatic_csi_accumulator;
     std::atomic<bool> _phase3_worker_running{false};
     std::thread _phase3_worker_thread;
     std::mutex _phase3_input_mutex;
     std::condition_variable _phase3_input_cv;
     std::optional<openisac::power_control::Phase3CsiSnapshot>
         _phase3_pending_csi;
+    std::optional<openisac::power_control::Phase3JointCsiSnapshot>
+        _phase3_pending_joint_csi;
+    std::optional<openisac::power_control::Phase3CsiSnapshot>
+        _phase3_pending_monostatic_csi;
+    std::optional<openisac::power_control::Phase3CsiSnapshot>
+        _phase3_latest_communication_csi;
+    std::optional<openisac::power_control::Phase3CsiSnapshot>
+        _phase3_latest_monostatic_csi;
+    std::optional<std::uint64_t> _phase3_last_queued_communication_sequence;
+    std::optional<std::uint64_t> _phase3_last_queued_monostatic_sequence;
     mutable std::mutex _phase3_candidate_mutex;
     std::optional<openisac::power_control::Phase3PlanCandidate>
         _phase3_latest_candidate;
@@ -903,6 +938,10 @@ private:
         _sensing_startup_epochs_ready = false;
         _aggregated_sensing_sender.reset();
         if (radio_is_sim(_cfg) && !_cfg.simulation.enable_sensing_rx) {
+            if (_cfg.power_control.phase3.use_monostatic_csi) {
+                throw std::invalid_argument(
+                    "optimizer_sensing_csi_source=monostatic requires simulation.enable_sensing_rx=true");
+            }
             _sensing_channels.clear();
             LOG_G_INFO_M(Sensing) << "[Sensing] disabled in simulation (simulation.enable_sensing_rx=false).";
             return;
@@ -932,6 +971,7 @@ private:
 
         _sensing_channels.clear();
         _sensing_channels.reserve(_cfg.sensing.rx_channels.size());
+        bool optimizer_sink_attached = false;
         for (uint32_t i = 0; i < _cfg.sensing.rx_channels.size(); ++i) {
             auto channel = std::make_unique<SensingChannel>(
                 _cfg,
@@ -973,7 +1013,25 @@ private:
                 &_offline_recorder
             );
             channel->apply_shared_cfg(_shared_sensing_cfg);
+            if (_cfg.power_control.phase3.use_monostatic_csi &&
+                i == _cfg.power_control.phase3.monostatic_channel) {
+                if (_cfg.sensing.rx_channels[i].enable_system_delay_estimation) {
+                    throw std::invalid_argument(
+                        "optimizer monostatic channel cannot be delay-estimation-only");
+                }
+                channel->set_channel_power_sink(
+                    [this](std::vector<double>&& gains, std::uint64_t frame) {
+                        _handle_latest_monostatic_power_gains(
+                            std::move(gains), frame);
+                    });
+                optimizer_sink_attached = true;
+            }
             _sensing_channels.push_back(std::move(channel));
+        }
+        if (_cfg.power_control.phase3.use_monostatic_csi &&
+            !optimizer_sink_attached) {
+            throw std::invalid_argument(
+                "optimizer_monostatic_channel is not configured");
         }
     }
 
@@ -1047,32 +1105,113 @@ private:
         const AlignedVector& channel_freq)
     {
         _store_ertm_uplink_channel_freq(channel_freq);
-        if (!_phase3_csi_accumulator) return;
+        if (!_phase3_communication_csi_accumulator) return;
         if (_phase4_plan_controller &&
             _phase4_plan_controller->pending_plan().has_value()) {
             return;
         }
         try {
             auto snapshot =
-                _phase3_csi_accumulator->ingest_channel_estimate(
+                _phase3_communication_csi_accumulator->ingest_channel_estimate(
                     channel_freq.data(),
                     channel_freq.size(),
                     _next_tx_frame_seq.load(std::memory_order_relaxed));
             if (!snapshot.has_value()) return;
+            bool queued = false;
             {
                 std::lock_guard<std::mutex> lock(_phase3_input_mutex);
-                _phase3_pending_csi = std::move(*snapshot);
+                _phase3_latest_communication_csi = std::move(*snapshot);
+                queued = _queue_phase3_input_locked();
             }
-            _phase3_input_cv.notify_one();
+            if (queued) _phase3_input_cv.notify_one();
         } catch (const std::exception& error) {
             LOG_G_WARN_M(Sensing)
-                << "[Power_Control_Phase3] CSI update rejected: "
+                << "[Power_Control_Phase3] communication CSI rejected: "
                 << error.what();
         }
     }
 
+    void _handle_latest_monostatic_power_gains(
+        std::vector<double>&& power_gains,
+        std::uint64_t source_air_frame)
+    {
+        if (!_phase3_monostatic_csi_accumulator) return;
+        if (_phase4_plan_controller &&
+            _phase4_plan_controller->pending_plan().has_value()) {
+            return;
+        }
+        try {
+            auto snapshot =
+                _phase3_monostatic_csi_accumulator->ingest_power_gains(
+                    power_gains.data(),
+                    power_gains.size(),
+                    source_air_frame);
+            if (!snapshot.has_value()) return;
+            bool queued = false;
+            {
+                std::lock_guard<std::mutex> lock(_phase3_input_mutex);
+                _phase3_latest_monostatic_csi = std::move(*snapshot);
+                queued = _queue_phase3_input_locked();
+            }
+            if (queued) _phase3_input_cv.notify_one();
+        } catch (const std::exception& error) {
+            LOG_G_WARN_M(Sensing)
+                << "[Power_Control_Phase3] monostatic CSI rejected: "
+                << error.what();
+        }
+    }
+
+    bool _queue_phase3_input_locked() {
+        if (_cfg.power_control.phase3.standalone_monostatic) {
+            if (!_phase3_latest_monostatic_csi.has_value()) return false;
+            const auto monostatic_sequence =
+                _phase3_latest_monostatic_csi->update_sequence;
+            if (_phase3_last_queued_monostatic_sequence.has_value() &&
+                *_phase3_last_queued_monostatic_sequence ==
+                    monostatic_sequence) {
+                return false;
+            }
+            _phase3_pending_monostatic_csi =
+                *_phase3_latest_monostatic_csi;
+            _phase3_last_queued_monostatic_sequence = monostatic_sequence;
+            return true;
+        }
+        if (!_phase3_latest_communication_csi.has_value()) return false;
+        const auto communication_sequence =
+            _phase3_latest_communication_csi->update_sequence;
+        if (_phase3_last_queued_communication_sequence.has_value() &&
+            *_phase3_last_queued_communication_sequence ==
+                communication_sequence) {
+            return false;
+        }
+        if (!_cfg.power_control.phase3.use_monostatic_csi) {
+            _phase3_pending_csi = *_phase3_latest_communication_csi;
+            _phase3_last_queued_communication_sequence =
+                communication_sequence;
+            return true;
+        }
+        if (!_phase3_latest_monostatic_csi.has_value()) return false;
+        const auto communication_frame =
+            _phase3_latest_communication_csi->source_air_frame;
+        const auto monostatic_frame =
+            _phase3_latest_monostatic_csi->source_air_frame;
+        const auto age = communication_frame > monostatic_frame
+            ? communication_frame - monostatic_frame
+            : monostatic_frame - communication_frame;
+        if (age > _cfg.power_control.phase3.joint_csi_max_age_frames) {
+            return false;
+        }
+        _phase3_pending_joint_csi =
+            openisac::power_control::Phase3JointCsiSnapshot{
+                *_phase3_latest_communication_csi,
+                *_phase3_latest_monostatic_csi};
+        _phase3_last_queued_communication_sequence = communication_sequence;
+        return true;
+    }
+
     void _start_phase3_worker() {
-        if (!_phase3_csi_accumulator ||
+        if ((!_phase3_communication_csi_accumulator &&
+             !_phase3_monostatic_csi_accumulator) ||
             _phase3_worker_running.exchange(true)) {
             return;
         }
@@ -1088,44 +1227,85 @@ private:
         }
         std::lock_guard<std::mutex> lock(_phase3_input_mutex);
         _phase3_pending_csi.reset();
+        _phase3_pending_joint_csi.reset();
+        _phase3_pending_monostatic_csi.reset();
     }
 
     void _phase3_worker_proc() {
         while (true) {
-            openisac::power_control::Phase3CsiSnapshot snapshot;
+            std::optional<openisac::power_control::Phase3CsiSnapshot>
+                snapshot;
+            std::optional<openisac::power_control::Phase3JointCsiSnapshot>
+                joint_snapshot;
+            std::optional<openisac::power_control::Phase3CsiSnapshot>
+                monostatic_snapshot;
             {
                 std::unique_lock<std::mutex> lock(_phase3_input_mutex);
                 _phase3_input_cv.wait(lock, [this]() {
                     return !_phase3_worker_running.load(
                                std::memory_order_relaxed) ||
-                        _phase3_pending_csi.has_value();
+                        _phase3_pending_csi.has_value() ||
+                        _phase3_pending_joint_csi.has_value() ||
+                        _phase3_pending_monostatic_csi.has_value();
                 });
                 if (!_phase3_worker_running.load(
                         std::memory_order_relaxed)) {
                     break;
                 }
-                snapshot = std::move(*_phase3_pending_csi);
-                _phase3_pending_csi.reset();
+                if (_phase3_pending_joint_csi.has_value()) {
+                    joint_snapshot =
+                        std::move(*_phase3_pending_joint_csi);
+                    _phase3_pending_joint_csi.reset();
+                } else if (_phase3_pending_monostatic_csi.has_value()) {
+                    monostatic_snapshot =
+                        std::move(*_phase3_pending_monostatic_csi);
+                    _phase3_pending_monostatic_csi.reset();
+                } else {
+                    snapshot = std::move(*_phase3_pending_csi);
+                    _phase3_pending_csi.reset();
+                }
             }
             if (_phase4_plan_controller &&
                 _phase4_plan_controller->pending_plan().has_value()) {
                 continue;
             }
             try {
-                auto candidate =
-                    openisac::power_control::generate_phase3_plan_candidate(
-                        snapshot, _cfg.power_control.phase3);
+                openisac::power_control::Phase3PlanCandidate candidate;
+                if (monostatic_snapshot.has_value()) {
+                    candidate = openisac::power_control::
+                        generate_phase3_standalone_monostatic_plan_candidate(
+                            *monostatic_snapshot,
+                            _cfg.power_control.phase3);
+                } else if (joint_snapshot.has_value()) {
+                    candidate = openisac::power_control::
+                        generate_phase3_plan_candidate(
+                            *joint_snapshot, _cfg.power_control.phase3);
+                } else {
+                    candidate = openisac::power_control::
+                        generate_phase3_plan_candidate(
+                            *snapshot, _cfg.power_control.phase3);
+                }
                 const auto& result = candidate.optimization;
                 const auto plan_id = result.plan.plan_id;
                 const auto activation_frame = result.plan.activation_frame;
-                const auto source_frame = candidate.csi.source_air_frame;
+                const auto source_frame = candidate.sensing_csi.has_value()
+                    ? std::max(
+                        candidate.csi.source_air_frame,
+                        candidate.sensing_csi->source_air_frame)
+                    : candidate.csi.source_air_frame;
                 const auto rate = result.achieved_average_rate;
                 const auto maximum_power = result.maximum_power;
-                if (_phase4_plan_controller &&
-                    _phase4_plan_controller->stage_candidate(
-                        result.plan)) {
+                const bool staged = _phase4_plan_controller &&
+                    (candidate.standalone_monostatic
+                        ? _phase4_plan_controller->stage_local_candidate(
+                            result.plan)
+                        : _phase4_plan_controller->stage_candidate(
+                            result.plan));
+                if (staged) {
                     openisac::offline::RecorderEvent staged_event;
-                    staged_event.event = "power_control_plan_staged";
+                    staged_event.event = candidate.standalone_monostatic
+                        ? "power_control_plan_staged_local"
+                        : "power_control_plan_staged";
                     staged_event.detail =
                         "plan_id=" + std::to_string(plan_id) +
                         ", activation_frame=" +
@@ -1133,18 +1313,14 @@ private:
                     staged_event.air_frame_seq = source_frame;
                     _offline_recorder.emit_event(std::move(staged_event));
                     LOG_G_INFO_M(Sensing)
-                        << "[Power_Control_Phase4] staged plan_id="
+                        << (candidate.standalone_monostatic
+                                ? "[Power_Control_Phase4] locally staged plan_id="
+                                : "[Power_Control_Phase4] staged plan_id=")
                         << plan_id;
                 }
-                {
-                    std::lock_guard<std::mutex> lock(
-                        _phase3_candidate_mutex);
-                    _phase3_latest_candidate = std::move(candidate);
-                }
-
                 std::ostringstream detail;
                 detail << "plan_id=" << plan_id
-                       << ", status=candidate_not_applied"
+                       << ", status=" << candidate.status
                        << ", source_air_frame=" << source_frame
                        << ", activation_frame=" << activation_frame
                        << ", csi_raw_min="
@@ -1153,6 +1329,34 @@ private:
                        << candidate.csi.raw_mean_gain
                        << ", csi_raw_max="
                        << candidate.csi.raw_maximum_gain
+                       << ", sensing_csi_source="
+                       << (candidate.standalone_monostatic
+                               ? "monostatic_standalone"
+                               : candidate.sensing_csi.has_value()
+                               ? "monostatic"
+                               : "analytic");
+                if (candidate.standalone_monostatic) {
+                    detail << ", communication_constraints=disabled";
+                }
+                if (candidate.sensing_csi.has_value()) {
+                    const auto sensing_frame =
+                        candidate.sensing_csi->source_air_frame;
+                    const auto csi_age = candidate.csi.source_air_frame >
+                            sensing_frame
+                        ? candidate.csi.source_air_frame - sensing_frame
+                        : sensing_frame - candidate.csi.source_air_frame;
+                    detail << ", monostatic_source_air_frame="
+                           << sensing_frame
+                           << (candidate.standalone_monostatic
+                                   ? ""
+                                   : ", joint_csi_age_frames=" +
+                                       std::to_string(csi_age))
+                           << ", sensing_csi_raw_mean="
+                           << candidate.sensing_csi->raw_mean_gain
+                           << ", channel_weighted_sensing_metric="
+                           << candidate.channel_weighted_sensing_metric;
+                }
+                detail
                        << ", average_rate=" << rate
                        << ", maximum_power=" << maximum_power;
                 openisac::offline::RecorderEvent event;
@@ -1162,11 +1366,22 @@ private:
                 _offline_recorder.emit_event(std::move(event));
                 LOG_G_INFO_M(Sensing)
                     << "[Power_Control_Phase3] " << detail.str();
+                {
+                    std::lock_guard<std::mutex> lock(
+                        _phase3_candidate_mutex);
+                    _phase3_latest_candidate = std::move(candidate);
+                }
             } catch (const std::exception& error) {
                 openisac::offline::RecorderEvent event;
                 event.event = "power_control_candidate_failed";
                 event.detail = error.what();
-                event.air_frame_seq = snapshot.source_air_frame;
+                event.air_frame_seq = monostatic_snapshot.has_value()
+                    ? monostatic_snapshot->source_air_frame
+                    : joint_snapshot.has_value()
+                    ? std::max(
+                        joint_snapshot->communication.source_air_frame,
+                        joint_snapshot->monostatic.source_air_frame)
+                    : snapshot->source_air_frame;
                 _offline_recorder.emit_event(std::move(event));
                 LOG_G_WARN_M(Sensing)
                     << "[Power_Control_Phase3] optimizer failed: "
@@ -2238,6 +2453,11 @@ private:
                 const auto& candidate = *_phase3_latest_candidate;
                 openisac::offline::PowerControlCandidateMetadata metadata;
                 metadata.plan = candidate.optimization.plan;
+                metadata.source = candidate.standalone_monostatic
+                    ? "bs_monostatic_csi_standalone"
+                    : candidate.sensing_csi.has_value()
+                    ? "bs_uplink_communication_plus_monostatic_csi"
+                    : "bs_uplink_reciprocal_csi";
                 metadata.source_air_frame = candidate.csi.source_air_frame;
                 metadata.csi_observations = candidate.csi.observation_count;
                 metadata.csi_raw_mean_gain = candidate.csi.raw_mean_gain;
@@ -2247,10 +2467,42 @@ private:
                     candidate.csi.raw_maximum_gain;
                 metadata.csi_normalized_mean_gain =
                     candidate.csi.normalized_mean_gain;
+                if (!candidate.standalone_monostatic) {
+                    metadata.communication_power_gains =
+                        candidate.csi.channel_power_gains;
+                }
                 metadata.matched_filter_metric =
                     candidate.matched_filter_metric;
                 metadata.reciprocal_filter_metric =
                     candidate.reciprocal_filter_metric;
+                if (candidate.sensing_csi.has_value()) {
+                    const auto& sensing = *candidate.sensing_csi;
+                    metadata.monostatic_source_air_frame =
+                        sensing.source_air_frame;
+                    metadata.monostatic_csi_observations =
+                        sensing.observation_count;
+                    metadata.monostatic_csi_raw_mean_gain =
+                        sensing.raw_mean_gain;
+                    metadata.monostatic_csi_raw_minimum_gain =
+                        sensing.raw_minimum_gain;
+                    metadata.monostatic_csi_raw_maximum_gain =
+                        sensing.raw_maximum_gain;
+                    metadata.monostatic_csi_normalized_mean_gain =
+                        sensing.normalized_mean_gain;
+                    metadata.monostatic_power_gains =
+                        sensing.channel_power_gains;
+                    if (!candidate.standalone_monostatic) {
+                        metadata.joint_csi_age_frames =
+                            candidate.csi.source_air_frame >
+                                    sensing.source_air_frame
+                                ? candidate.csi.source_air_frame -
+                                    sensing.source_air_frame
+                                : sensing.source_air_frame -
+                                    candidate.csi.source_air_frame;
+                    }
+                    metadata.channel_weighted_sensing_metric =
+                        candidate.channel_weighted_sensing_metric;
+                }
                 metadata.status = candidate.status;
                 capture->power_control_candidate = std::move(metadata);
             }

@@ -3175,6 +3175,22 @@ inline bool load_power_control_config(
                     "optimizer_sensing_mode must be MF or RF");
             }
         }
+        if (section["optimizer_sensing_csi_source"]) {
+            const std::string source =
+                section["optimizer_sensing_csi_source"].as<std::string>();
+            if (source == "analytic") {
+                power_control.phase3.use_monostatic_csi = false;
+            } else if (source == "monostatic") {
+                power_control.phase3.use_monostatic_csi = true;
+            } else {
+                throw std::invalid_argument(
+                    "optimizer_sensing_csi_source must be analytic or monostatic");
+            }
+        }
+        load_value(
+            section,
+            "optimizer_standalone_monostatic",
+            power_control.phase3.standalone_monostatic);
         auto& optimizer = power_control.phase3.optimizer;
         load_value(
             section, "optimizer_average_power", optimizer.average_power);
@@ -3250,6 +3266,14 @@ inline bool load_power_control_config(
             section,
             "csi_channel_gain_floor",
             power_control.phase3.channel_gain_floor);
+        load_value(
+            section,
+            "optimizer_monostatic_channel",
+            power_control.phase3.monostatic_channel);
+        load_value(
+            section,
+            "optimizer_joint_csi_max_age_frames",
+            power_control.phase3.joint_csi_max_age_frames);
         load_value(
             section,
             "optimizer_activation_lead_frames",
@@ -4006,8 +4030,22 @@ inline bool load_bs_config_from_yaml(Config& cfg, const std::string& filepath) {
                 cfg, resource_preview, "BS config")) {
             return false;
         }
+        const bool standalone_monostatic =
+            cfg.power_control.phase3.standalone_monostatic;
+        if (standalone_monostatic &&
+            (!cfg.power_control.phase3.use_monostatic_csi ||
+             cfg.uplink.enabled ||
+             cfg.sensing.rx_channels.empty() ||
+             cfg.power_control.phase3.monostatic_channel >=
+                 cfg.sensing.rx_channels.size())) {
+            LOG_G_ERROR_M(Config)
+                << "Standalone monostatic Power Control requires "
+                   "optimizer_sensing_csi_source=monostatic, uplink.enabled=false, "
+                   "and a valid sensing channel.";
+            return false;
+        }
         if (power_control_optimizer_enabled(cfg.power_control) &&
-            !cfg.uplink.enabled) {
+            !cfg.uplink.enabled && !standalone_monostatic) {
             LOG_G_ERROR_M(Config)
                 << "The BS power-control optimizer requires uplink.enabled=true "
                    "to obtain reciprocal CSI.";
@@ -4015,10 +4053,11 @@ inline bool load_bs_config_from_yaml(Config& cfg, const std::string& filepath) {
         }
         if (power_control_dynamic_mode_enabled(cfg.power_control) &&
             (!power_control_optimizer_enabled(cfg.power_control) ||
-             !cfg.uplink.enabled)) {
+             (!cfg.uplink.enabled && !standalone_monostatic))) {
             LOG_G_ERROR_M(Config)
                 << "Dynamic power control on BS requires "
-                   "optimizer_enabled=true and uplink.enabled=true.";
+                   "optimizer_enabled=true plus either uplink CSI or "
+                   "standalone monostatic mode.";
             return false;
         }
         normalize_udp_egress_pacer_config(cfg.network_output.udp_egress_pacer);

@@ -58,6 +58,7 @@ public:
     explicit Phase4BsPlanController(Phase4RuntimeConfig config);
 
     bool stage_candidate(const AllocationPlan& plan);
+    bool stage_local_candidate(const AllocationPlan& plan);
     std::optional<std::vector<std::uint8_t>> announcement_if_due(
         std::uint64_t current_air_frame);
     bool accept_acknowledgement(

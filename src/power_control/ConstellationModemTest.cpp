@@ -141,6 +141,68 @@ int main() {
                 constellation_definition(ConstellationId::Apsk16DOffset)),
             "D-16APSK offset geometry was lost");
 
+        Phase2OptimizerConfig optimizer;
+        optimizer.average_power = 2.0;
+        optimizer.peak_power = 4.0;
+        optimizer.minimum_average_rate = 2.0;
+        optimizer.ber_threshold = 1.0e-2;
+        optimizer.communication_noise = 1.0e-4;
+        optimizer.bilevel_max_iterations = 40;
+        optimizer.dual_search_rate_samples = 9;
+        optimizer.dual_search_power_samples = 11;
+        optimizer.dual_search_mf_rate_max = 20.0;
+        const std::vector<double> communication_csi(8, 1.0);
+        const std::vector<double> flat_sensing_csi(8, 1.0);
+        const std::vector<double> selective_sensing_csi{
+            8.0, 8.0, 4.0, 2.0, 0.5, 0.25, 0.125, 0.0625};
+        const auto legacy = optimize_frequency_selective_allocation(
+            communication_csi,
+            SensingFilterMode::MatchedFilter,
+            optimizer);
+        const auto flat_joint = optimize_frequency_selective_joint_allocation(
+            communication_csi,
+            flat_sensing_csi,
+            SensingFilterMode::MatchedFilter,
+            optimizer);
+        require(
+            legacy.plan.constellation_ids == flat_joint.plan.constellation_ids,
+            "flat sensing CSI changed the legacy constellation plan");
+        for (std::size_t index = 0;
+             index < legacy.plan.power_linear.size();
+             ++index) {
+            require(
+                std::abs(
+                    legacy.plan.power_linear[index] -
+                    flat_joint.plan.power_linear[index]) < 1.0e-10,
+                "flat sensing CSI changed the legacy power plan");
+        }
+        const auto joint = optimize_frequency_selective_joint_allocation(
+            communication_csi,
+            selective_sensing_csi,
+            SensingFilterMode::MatchedFilter,
+            optimizer);
+        const double legacy_score =
+            evaluate_phase2_channel_weighted_sensing_metric(
+                optimizer, legacy.plan, selective_sensing_csi);
+        const double joint_score =
+            evaluate_phase2_channel_weighted_sensing_metric(
+                optimizer, joint.plan, selective_sensing_csi);
+        require(
+            joint_score >= legacy_score,
+            "joint CSI did not improve the channel-weighted sensing objective");
+        require(
+            joint.achieved_average_rate + 1.0e-9 >=
+                optimizer.minimum_average_rate,
+            "joint CSI violated the communication rate constraint");
+        for (std::size_t index = 0;
+             index < joint.plan.power_linear.size();
+             ++index) {
+            require(
+                joint.plan.power_linear[index] + 1.0e-9 >=
+                    joint.ber_minimum_power[index],
+                "joint CSI violated a BER power lower bound");
+        }
+
         std::cout << "ConstellationModemUnit passed: 16 catalogs, optimizer, TX, hard RX, soft RX, static/dynamic wire\n";
         return 0;
     } catch (const std::exception& error) {

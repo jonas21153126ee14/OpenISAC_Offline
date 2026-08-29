@@ -1,4 +1,5 @@
 #include "power_control/Phase3BsController.hpp"
+#include "power_control/Phase4PlanProtocol.hpp"
 
 #include <cmath>
 #include <complex>
@@ -52,6 +53,79 @@ int main() {
         require(
             snapshot->minimum_gain > 0.0,
             "optimizer CSI floor was not applied");
+
+        const std::vector<double> sensing_power{8.0, 8.0, 0.25, 0.25};
+        openisac::power_control::Phase3CsiAccumulator sensing_accumulator(
+            config, sensing_power.size());
+        const auto sensing_snapshot = sensing_accumulator.ingest_power_gains(
+            sensing_power.data(), sensing_power.size(), 19);
+        require(
+            sensing_snapshot.has_value(),
+            "monostatic power snapshot was not emitted");
+
+        config.use_monostatic_csi = true;
+        config.joint_csi_max_age_frames = 4;
+        config.activation_lead_frames = 2;
+        config.optimizer.average_power = 2.0;
+        config.optimizer.peak_power = 4.0;
+        config.optimizer.minimum_average_rate = 2.0;
+        config.optimizer.ber_threshold = 1.0e-2;
+        config.optimizer.communication_noise = 1.0e-4;
+        config.optimizer.bilevel_max_iterations = 40;
+        config.optimizer.dual_search_rate_samples = 9;
+        config.optimizer.dual_search_power_samples = 11;
+        config.optimizer.dual_search_mf_rate_max = 20.0;
+        const openisac::power_control::Phase3JointCsiSnapshot joint{
+            *snapshot, *sensing_snapshot};
+        const auto candidate =
+            openisac::power_control::generate_phase3_plan_candidate(
+                joint, config);
+        require(
+            candidate.sensing_csi.has_value(),
+            "joint candidate lost monostatic CSI provenance");
+        require(
+            candidate.optimization.plan.activation_frame == 21,
+            "joint candidate activation frame does not use newest CSI");
+        require(
+            candidate.channel_weighted_sensing_metric > 0.0,
+            "joint sensing metric is invalid");
+
+        auto standalone_config = config;
+        standalone_config.standalone_monostatic = true;
+        standalone_config.optimizer.minimum_average_rate = 0.0;
+        const auto standalone = openisac::power_control::
+            generate_phase3_standalone_monostatic_plan_candidate(
+                *sensing_snapshot, standalone_config);
+        require(
+            standalone.standalone_monostatic,
+            "standalone candidate lost its mode provenance");
+        require(
+            standalone.optimization.plan.activation_frame == 21,
+            "standalone activation frame is incorrect");
+        require(
+            standalone.optimization.plan.minimum_average_rate == 0.0,
+            "standalone candidate retained a communication-rate constraint");
+        require(
+            standalone.channel_weighted_sensing_metric > 0.0,
+            "standalone sensing metric is invalid");
+
+        openisac::power_control::Phase4RuntimeConfig phase4_config;
+        phase4_config.enabled = true;
+        openisac::power_control::Phase4BsPlanController local_controller(
+            phase4_config);
+        require(
+            local_controller.stage_local_candidate(
+                standalone.optimization.plan),
+            "standalone plan was not locally staged");
+        require(
+            !local_controller.announcement_if_due(20).has_value(),
+            "standalone plan unexpectedly generated an announcement");
+        require(
+            !local_controller.tx_plan(20).has_value(),
+            "standalone plan activated before its frame");
+        require(
+            local_controller.tx_plan(21).has_value(),
+            "standalone plan did not activate locally");
         std::cout << "PowerControlRuntimeUnit passed\n";
         return 0;
     } catch (const std::exception& error) {

@@ -139,6 +139,13 @@ if(OPENISAC_BUILD_OFFLINE_TESTS)
     )
     target_link_libraries(ConstellationModemUnit PRIVATE OpenISACPowerControl)
     add_test(NAME ConstellationModemUnit COMMAND ConstellationModemUnit)
+
+    add_executable(
+        PowerControlRuntimeUnit
+        src/power_control/Phase3BsControllerTest.cpp
+    )
+    target_link_libraries(PowerControlRuntimeUnit PRIVATE OpenISACPowerControl)
+    add_test(NAME PowerControlRuntimeUnit COMMAND PowerControlRuntimeUnit)
 endif()
 
 if(NOT OPENISAC_OFFLINE_CORE_ONLY AND NOT OPENISAC_BUILD_OFFLINE_TESTS)

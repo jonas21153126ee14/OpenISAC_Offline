@@ -1658,6 +1658,10 @@ void SensingChannel::apply_shared_cfg(const SharedSensingRuntime& snapshot) {
     _has_pending_shared_cfg = true;
 }
 
+void SensingChannel::set_channel_power_sink(ChannelPowerSink sink) {
+    _channel_power_sink = std::move(sink);
+}
+
 void SensingChannel::request_system_response_calibration(size_t target_symbols) {
     const size_t resolved_target =
         (target_symbols == 0) ? kDefaultSystemResponseCalibrationSymbols : target_symbols;
@@ -3254,6 +3258,38 @@ void SensingChannel::_sensing_process_finalize(
         _compute.sensing_core.params().range_fft_size,
         symbol_count,
         _compute.sensing_core.params().fft_size);
+    if (_channel_power_sink &&
+        _role == SensingRole::Monostatic &&
+        symbol_count > 0) {
+        const size_t fft_size = _compute.sensing_core.params().fft_size;
+        const size_t range_stride =
+            _compute.sensing_core.params().range_fft_size;
+        const size_t half_size = fft_size / 2;
+        std::vector<double> power_gains(fft_size, 0.0);
+        std::vector<size_t> valid_counts(fft_size, 0);
+        for (size_t row = 0; row < symbol_count; ++row) {
+            const auto* shifted = channel_buf.data() + row * range_stride;
+            for (size_t native_bin = 0; native_bin < fft_size; ++native_bin) {
+                const size_t shifted_bin =
+                    (native_bin + half_size) % fft_size;
+                const double power = std::norm(shifted[shifted_bin]);
+                if (std::isfinite(power)) {
+                    power_gains[native_bin] += power;
+                    ++valid_counts[native_bin];
+                }
+            }
+        }
+        for (size_t bin = 0; bin < fft_size; ++bin) {
+            if (valid_counts[bin] > 0) {
+                power_gains[bin] /= static_cast<double>(valid_counts[bin]);
+            }
+        }
+        const uint64_t source_air_frame = _cfg.ofdm.num_symbols == 0
+            ? 0
+            : first_symbol_index /
+                static_cast<uint64_t>(_cfg.ofdm.num_symbols);
+        _channel_power_sink(std::move(power_gains), source_air_frame);
+    }
     _capture_pre_mti_batch(
         channel_buf,
         _compute.sensing_core.params().range_fft_size,

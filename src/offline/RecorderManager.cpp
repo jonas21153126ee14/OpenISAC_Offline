@@ -1155,6 +1155,43 @@ void RecorderManager::write_record(CaptureRecord& record) {
         record.artifacts.rx_equalized_grid,
         "post_equalizer");
 
+    if (record.power_control_candidate.has_value()) {
+        const auto& candidate = *record.power_control_candidate;
+        const auto write_optimizer_csi = [&](const char* name,
+                                             const char* path,
+                                             const std::vector<double>& values,
+                                             const char* source) {
+            if (values.empty()) return;
+            if (values.size() != record.ofdm.fft_size) {
+                throw std::invalid_argument(
+                    std::string(name) + " size does not match fft_size");
+            }
+            NpyWriter::write_float64(
+                partial_dir / path,
+                values.data(),
+                values.size(),
+                {values.size()});
+            std::ostringstream json;
+            json << "{\"path\": " << json_quote(path)
+                 << ", \"dtype\": \"<f8\", \"shape\": ["
+                 << values.size()
+                 << "], \"axes\": [\"subcarrier\"], "
+                 << "\"fft_index_order\": \"native\", \"source\": "
+                 << json_quote(source) << "}";
+            add_artifact(name, json.str());
+        };
+        write_optimizer_csi(
+            "power_control_communication_csi",
+            "power_control_communication_csi.npy",
+            candidate.communication_power_gains,
+            "bs_uplink_reciprocal_csi");
+        write_optimizer_csi(
+            "power_control_monostatic_csi",
+            "power_control_monostatic_csi.npy",
+            candidate.monostatic_power_gains,
+            "post_channel_estimate_post_calibration_pre_mti");
+    }
+
     if (!record.artifacts.tx_resource_type.empty()) {
         const auto canonical = transpose_u8_grid(
             record.artifacts.tx_resource_type,
@@ -1404,7 +1441,7 @@ void RecorderManager::write_record(CaptureRecord& record) {
               << json_quote(power_control::kPowerControlPhase3Contract)
               << ",\n"
               << "    \"status\": " << json_quote(candidate.status) << ",\n"
-              << "    \"source\": \"bs_uplink_reciprocal_csi\",\n"
+              << "    \"source\": " << json_quote(candidate.source) << ",\n"
               << "    \"source_air_frame\": "
               << candidate.source_air_frame << ",\n"
               << "    \"csi_observations\": "
@@ -1420,7 +1457,31 @@ void RecorderManager::write_record(CaptureRecord& record) {
               << "    \"matched_filter_metric\": "
               << finite_number(candidate.matched_filter_metric) << ",\n"
               << "    \"reciprocal_filter_metric\": "
-              << finite_number(candidate.reciprocal_filter_metric) << ",\n";
+              << finite_number(candidate.reciprocal_filter_metric) << ",\n"
+              << "    \"channel_weighted_sensing_metric\": "
+              << finite_number(candidate.channel_weighted_sensing_metric)
+              << ",\n"
+              << "    \"joint_csi_age_frames\": "
+              << candidate.joint_csi_age_frames << ",\n";
+        if (candidate.monostatic_source_air_frame.has_value()) {
+            extra << "    \"monostatic_source_air_frame\": "
+                  << *candidate.monostatic_source_air_frame << ",\n"
+                  << "    \"monostatic_csi_observations\": "
+                  << candidate.monostatic_csi_observations << ",\n"
+                  << "    \"monostatic_csi_raw_mean_gain\": "
+                  << finite_number(candidate.monostatic_csi_raw_mean_gain)
+                  << ",\n"
+                  << "    \"monostatic_csi_raw_minimum_gain\": "
+                  << finite_number(candidate.monostatic_csi_raw_minimum_gain)
+                  << ",\n"
+                  << "    \"monostatic_csi_raw_maximum_gain\": "
+                  << finite_number(candidate.monostatic_csi_raw_maximum_gain)
+                  << ",\n"
+                  << "    \"monostatic_csi_normalized_mean_gain\": "
+                  << finite_number(
+                        candidate.monostatic_csi_normalized_mean_gain)
+                  << ",\n";
+        }
         power_control_json += allocation_plan_json(
             "power_control_candidate", candidate.plan, extra.str());
     }

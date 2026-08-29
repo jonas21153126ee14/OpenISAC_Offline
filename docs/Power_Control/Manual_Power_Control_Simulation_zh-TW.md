@@ -276,6 +276,7 @@ power_control:
   enabled: true
   optimizer_enabled: true
   optimizer_sensing_mode: MF
+  optimizer_sensing_csi_source: monostatic
   optimizer_average_power: 6.0
   optimizer_peak_power: 10.0
   optimizer_minimum_average_rate: 4.5
@@ -291,12 +292,18 @@ power_control:
   csi_normalize_mean_gain: true
   csi_target_mean_gain: 1.0
   csi_channel_gain_floor: 0.001
+  optimizer_monostatic_channel: 0
+  optimizer_joint_csi_max_age_frames: 256
   optimizer_activation_lead_frames: 64
   optimizer_plan_id_base: 3000
   dynamic_enabled: true
   dynamic_announcement_interval_frames: 16
   dynamic_maximum_announcement_retries: 0
 ```
+
+`monostatic` 以校正後、MTI 前的 BS 感知 CSI 最佳化感知目標；uplink CSI 仍只負責 BER 與最低資料率限制。兩份 CSI 會以 native subcarrier 順序寫入 BS TX frame artifacts。
+
+此模式要求 BS `sensing.rx_channel_count > 0`，且 `optimizer_monostatic_channel` 必須指向存在的 sensing channel。Power Control 模式只能在 YAML 啟動時選擇，修改後需重啟 BS；ZMQ `control_port` 不會即時切換 optimizer。
 
 ### 5.2 UE Power Control
 
@@ -334,7 +341,26 @@ uplink:
 
 `random_qpsk` idle waveform 可持續提供 uplink channel estimate；外部 uplink UDP sender 的作用是確保正式 uplink payload ground truth、啟動 `first_payload` recorder，並讓實驗流程更容易觀察。
 
-### 5.4 重要參數
+### 5.4 單 N310、無 UE
+
+直接使用 `config/BS_N310_Monostatic_1USRP.yaml`。此模式設定：
+
+```yaml
+power_control:
+  enabled: true
+  optimizer_enabled: true
+  optimizer_sensing_csi_source: monostatic
+  optimizer_standalone_monostatic: true
+  optimizer_minimum_average_rate: 0.0
+  dynamic_enabled: true
+uplink:
+  enabled: false
+```
+
+BS 由 Monostatic CSI 產生 sensing-only plan，在本機 staging／activation，不送 announcement、不等待 UE ACK。
+此模式不能宣稱通訊 BER／最低資料率保證。啟動 BS 後持續送 UDP `50000`，plan 才會套用到 payload RE。
+
+### 5.5 重要參數
 
 | 參數 | 意義 |
 | --- | --- |
@@ -343,12 +369,46 @@ uplink:
 | `optimizer_minimum_average_rate` | 最低平均 bits/RE；提高會迫使較高階星座。 |
 | `optimizer_ber_threshold` | optimizer 模型的 BER 限制，不是量測 BER。 |
 | `optimizer_communication_noise` | optimizer 內部模型雜訊，不等於 ChannelSimulator SNR。 |
+| `optimizer_sensing_csi_source` | `analytic` 使用解析式目標；`monostatic` 使用 BS 感知 CSI。 |
+| `optimizer_standalone_monostatic` | 無 UE 時使用 BS 本機 staging／activation。 |
+| `optimizer_monostatic_channel` | Joint 模式使用的 BS sensing channel index。 |
+| `optimizer_joint_csi_max_age_frames` | communication／monostatic CSI 允許的最大 frame 差。 |
 | `csi_min_observations` | 產生第一個 CSI snapshot 前的 observation 數。 |
 | `optimizer_update_interval_frames` | 兩次 optimizer 執行的最小 observation 間隔。 |
 | `csi_normalize_mean_gain` | 正規化 CSI 平均增益，保留頻率選擇性形狀。 |
 | `optimizer_activation_lead_frames` | candidate 設定的預定 activation frame 提前量。 |
 | `dynamic_announcement_interval_frames` | 尚未收到 ACK 時的公告重送間隔。 |
 | `dynamic_maximum_announcement_retries` | `0` 代表持續重送直到 ACK。 |
+
+### 5.6 自動執行單機、無 UE 模擬
+
+```bash
+cd /home/jasmine/workarea/OpenISAC_Offline_Power_Control
+OUT="$PWD/vmware_results/standalone_monostatic_r01"
+bash scripts/run_standalone_monostatic_case.bash \
+  "$PWD" graded_multitap_tdl 22 "$OUT" 4
+```
+
+腳本只啟動 `ChannelSimulator` 與 `BS`，等待 `power_control_plan_staged_local` 後送 UDP `50000`，並要求出現 `power_control_plan_activated_bs`。
+
+### 5.7 自動執行 analytic／monostatic A/B
+
+```bash
+cd /home/jasmine/workarea/OpenISAC_Offline_Power_Control
+OUT="$PWD/vmware_results/joint_csi_ab_r01"
+
+bash scripts/run_joint_csi_ab_case.bash "$PWD" analytic \
+  graded_multitap_tdl 22 "$OUT" 20
+bash scripts/run_joint_csi_ab_case.bash "$PWD" monostatic \
+  graded_multitap_tdl 22 "$OUT" 20
+
+python3 -B scripts/compare_joint_csi_plans.py \
+  "$OUT/recordings_analytic/graded_multitap_tdl_snr22_analytic_bs" \
+  "$OUT/recordings_monostatic/graded_multitap_tdl_snr22_monostatic_bs" \
+  --output "$OUT/joint_csi_plan_comparison.json"
+```
+
+比較報告同時檢查平均功率、峰值功率、最低資料率及 monostatic CSI 加權感知能量；它不等同實測 BER／PER。
 
 ## 6. 通道與 Deep-notch TDL 20 dB
 
@@ -577,7 +637,7 @@ ACK 只代表雙方同意 plan，**不等於 activation**。Warm-up 結束條件
 
 ```bash
 cd "$ROOT"
-python3 -B offline/tests/send_udp_payloads.py \
+python3 -B scripts/udp_sender.py \
   --port 50002 \
   --duration 6 \
   --interval 0.01 \
@@ -608,7 +668,7 @@ test "$ACK_SEEN" -eq 1
 
 ```bash
 cd "$ROOT"
-python3 -B offline/tests/send_udp_payloads.py \
+python3 -B scripts/udp_sender.py \
   --port 50000 \
   --duration 4 \
   --interval 0.005 \
@@ -747,13 +807,13 @@ python3 -B scripts/check_recording.py \
   "$RECORDING" \
   --output "$RECORDING/analysis/recording_check.json"
 
-python3 -B offline/tests/validate_power_control_isac_point.py \
+python3 -B scripts/analyze_communication_recording.py \
   "$RECORDING" \
-  --mode communication \
-  --output "$RESULT_DIR/point_validation.json"
+  --output "$RESULT_DIR/communication" \
+  --no-plots
 
 python3 -m json.tool "$RECORDING/analysis/recording_check.json"
-python3 -m json.tool "$RESULT_DIR/point_validation.json"
+python3 -m json.tool "$RESULT_DIR/communication/communication_report.json"
 ```
 
 ### 9.2 掃描 runtime log
@@ -764,14 +824,14 @@ grep -ERn \
   "$LAUNCH_DIR/logs" || true
 ```
 
-`grep` 沒有輸出才是乾淨結果。不要因 `point_validation.json` 為 valid 就忽略 queue overflow、同步 reset 或 CP error。
+`grep` 沒有輸出才是乾淨結果。不要因分析報告沒有 Dataset error 就忽略 queue overflow、同步 reset 或 CP error。
 
 ### 9.3 完整 PASS 條件
 
 下列條件必須同時成立：
 
 - `recording_check.json`：`health_ok: true`、`errors: []`。
-- `point_validation.json`：`valid: true`、`errors: []`。
+- `communication_report.json` 沒有 Dataset validation error，且 matched coverage 大於 0。
 - 四個 role 都存在：`bs_downlink_tx`、`bs_uplink_rx`、`ue_downlink_rx`、`ue_uplink_tx`。
 - 四個 role 在本 baseline 都各有 `1000` frames。
 - `dynamic_plan_frames > 0`，而且 `bs_downlink_tx`、`ue_downlink_rx` 都有 dynamic-plan frame。
@@ -866,7 +926,7 @@ cd "$ROOT"
 python3 -B scripts/analyze_communication_recording.py \
   "$RECORDING" \
   --output "$RESULT_DIR/communication" \
-  --no-open-plots
+  --no-plots
 
 python3 -B scripts/analyze_power_control_safety.py \
   "$RECORDING" \

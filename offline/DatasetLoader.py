@@ -653,11 +653,12 @@ class DatasetLoader:
                 raise DatasetFormatError(
                     f"{metadata_path} has unsupported power_control_candidate phase_contract"
                 )
-            if candidate.get("status") != schema.POWER_CONTROL_PHASE3_CANDIDATE_STATUS:
+            if candidate.get("status") not in schema.POWER_CONTROL_PHASE3_CANDIDATE_STATUSES:
                 raise DatasetFormatError(
                     f"{metadata_path} power_control_candidate status is invalid"
                 )
-            if candidate.get("source") != schema.POWER_CONTROL_PHASE3_CSI_SOURCE:
+            candidate_source = candidate.get("source")
+            if candidate_source not in schema.POWER_CONTROL_PHASE3_CSI_SOURCES:
                 raise DatasetFormatError(
                     f"{metadata_path} power_control_candidate source is invalid"
                 )
@@ -687,6 +688,67 @@ class DatasetLoader:
                 raise DatasetFormatError(
                     f"{metadata_path} power_control_candidate.csi_observations must be positive"
                 )
+            if candidate_source in {
+                schema.POWER_CONTROL_PHASE3_JOINT_CSI_SOURCE,
+                schema.POWER_CONTROL_PHASE3_STANDALONE_CSI_SOURCE,
+            }:
+                for key in (
+                    "monostatic_source_air_frame",
+                    "monostatic_csi_observations",
+                ):
+                    value = candidate.get(key)
+                    if (
+                        not isinstance(value, int)
+                        or isinstance(value, bool)
+                        or value < 0
+                    ):
+                        raise DatasetFormatError(
+                            f"{metadata_path} power_control_candidate.{key} "
+                            "must be a non-negative integer"
+                        )
+                if candidate.get("monostatic_csi_observations", 0) <= 0:
+                    raise DatasetFormatError(
+                        f"{metadata_path} power_control_candidate."
+                        "monostatic_csi_observations must be positive"
+                    )
+                for key in (
+                    "monostatic_csi_raw_mean_gain",
+                    "monostatic_csi_raw_minimum_gain",
+                    "monostatic_csi_raw_maximum_gain",
+                    "monostatic_csi_normalized_mean_gain",
+                    "channel_weighted_sensing_metric",
+                ):
+                    value = candidate.get(key)
+                    if (
+                        not isinstance(value, (int, float))
+                        or isinstance(value, bool)
+                        or not math.isfinite(float(value))
+                        or float(value) < 0.0
+                    ):
+                        raise DatasetFormatError(
+                            f"{metadata_path} power_control_candidate.{key} "
+                            "must be finite and non-negative"
+                        )
+                artifacts = metadata.get("artifacts", {})
+                required_artifacts = ["power_control_monostatic_csi"]
+                if candidate_source == schema.POWER_CONTROL_PHASE3_JOINT_CSI_SOURCE:
+                    age = candidate.get("joint_csi_age_frames")
+                    if (
+                        not isinstance(age, int)
+                        or isinstance(age, bool)
+                        or age < 0
+                    ):
+                        raise DatasetFormatError(
+                            f"{metadata_path} power_control_candidate."
+                            "joint_csi_age_frames must be a non-negative integer"
+                        )
+                    required_artifacts.append("power_control_communication_csi")
+                for key in required_artifacts:
+                    if key not in artifacts:
+                        raise DatasetFormatError(
+                            f"{metadata_path} monostatic CSI candidate is missing "
+                            f"artifact {key}"
+                        )
 
             # Reuse the Phase 0 AllocationPlan validation for the common plan
             # fields while preventing recursive candidate validation.

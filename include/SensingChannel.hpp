@@ -49,6 +49,8 @@ public:
     using HeartbeatCallback = std::function<void(const std::string&, int)>;
     using CoreResolver = std::function<std::optional<size_t>(size_t)>;
     using BatchResetRequester = std::function<void()>;
+    using ChannelPowerSink =
+        std::function<void(std::vector<double>&&, std::uint64_t)>;
 
     SensingChannel(
         const Config& cfg,
@@ -88,6 +90,7 @@ public:
     bool set_rx_gain(double requested_gain_db, double* applied_gain_db = nullptr);
     void apply_shared_cfg(const SharedSensingRuntime& snapshot);
     void request_system_response_calibration(size_t target_symbols = 0);
+    void set_channel_power_sink(ChannelPowerSink sink);
 
     uint32_t logical_id() const;
     int32_t target_alignment() const;
@@ -374,6 +377,7 @@ private:
     HeartbeatCallback _heartbeat_sender;
     CoreResolver _core_resolver;
     openisac::offline::RecorderManager* _offline_recorder = nullptr;
+    ChannelPowerSink _channel_power_sink;
     std::uint64_t _offline_next_local_capture_index = 0;
     std::string _system_response_calibration_sha256;
     uint64_t _applied_batch_reset_symbol = 0;

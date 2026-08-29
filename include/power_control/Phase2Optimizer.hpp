@@ -61,6 +61,11 @@ double evaluate_phase2_sensing_metric(
     const Phase2OptimizerConfig& config,
     const AllocationPlan& plan);
 
+double evaluate_phase2_channel_weighted_sensing_metric(
+    const Phase2OptimizerConfig& config,
+    const AllocationPlan& plan,
+    const std::vector<double>& sensing_power_gains);
+
 /**
  * Optimize the paper's frequency-selective Case 2 problem.
  *
@@ -71,6 +76,16 @@ double evaluate_phase2_sensing_metric(
  */
 Phase2OptimizationResult optimize_frequency_selective_allocation(
     const std::vector<double>& channel_power_gains,
+    SensingFilterMode mode,
+    const Phase2OptimizerConfig& config = {});
+
+/**
+ * Joint-CSI optimizer. Communication gains enforce BER/rate feasibility;
+ * monostatic sensing gains weight the sensing objective.
+ */
+Phase2OptimizationResult optimize_frequency_selective_joint_allocation(
+    const std::vector<double>& communication_power_gains,
+    const std::vector<double>& sensing_power_gains,
     SensingFilterMode mode,
     const Phase2OptimizerConfig& config = {});
 

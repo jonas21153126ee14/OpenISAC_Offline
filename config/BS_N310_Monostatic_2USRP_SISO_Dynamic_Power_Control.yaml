@@ -36,8 +36,9 @@ ofdm_frame:
 # ===== Power Control master switch and mode selection =====
 power_control:
   enabled: true
-  optimizer_enabled: true  # BS alone generates CSI-based candidates
+  optimizer_enabled: true  # BS generates candidates after receiving UL and monostatic CSI
   optimizer_sensing_mode: MF
+  optimizer_sensing_csi_source: monostatic  # Monostatic CSI drives sensing; UL CSI enforces communication constraints
   optimizer_average_power: 1.0
   optimizer_peak_power: 4.0
   optimizer_minimum_average_rate: 4.0
@@ -53,6 +54,8 @@ power_control:
   csi_normalize_mean_gain: true
   csi_target_mean_gain: 1.0
   csi_channel_gain_floor: 0.000001
+  optimizer_monostatic_channel: 0
+  optimizer_joint_csi_max_age_frames: 256
   optimizer_activation_lead_frames: 64
   optimizer_plan_id_base: 3000
   dynamic_enabled: true

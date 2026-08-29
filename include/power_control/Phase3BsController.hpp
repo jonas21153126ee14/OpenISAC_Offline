@@ -24,6 +24,10 @@ struct Phase3BsConfig {
     bool normalize_mean_gain = true;
     double target_mean_gain = 1.0;
     double channel_gain_floor = 1.0e-12;
+    bool use_monostatic_csi = false;
+    bool standalone_monostatic = false;
+    std::uint32_t monostatic_channel = 0;
+    std::uint64_t joint_csi_max_age_frames = 128;
     std::uint64_t activation_lead_frames = 32;
     std::uint64_t plan_id_base = 3000;
 };
@@ -62,6 +66,11 @@ public:
         std::size_t count,
         std::uint64_t source_air_frame);
 
+    std::optional<Phase3CsiSnapshot> ingest_power_gains(
+        const double* power_gains,
+        std::size_t count,
+        std::uint64_t source_air_frame);
+
     void reset();
     std::uint64_t observation_count() const noexcept {
         return observation_count_;
@@ -79,13 +88,29 @@ private:
 struct Phase3PlanCandidate {
     Phase2OptimizationResult optimization;
     Phase3CsiSnapshot csi;
+    std::optional<Phase3CsiSnapshot> sensing_csi;
     double matched_filter_metric = 0.0;
     double reciprocal_filter_metric = 0.0;
+    double channel_weighted_sensing_metric = 0.0;
+    bool standalone_monostatic = false;
     std::string status{"candidate_not_applied"};
+};
+
+struct Phase3JointCsiSnapshot {
+    Phase3CsiSnapshot communication;
+    Phase3CsiSnapshot monostatic;
 };
 
 Phase3PlanCandidate generate_phase3_plan_candidate(
     const Phase3CsiSnapshot& csi,
+    const Phase3BsConfig& config);
+
+Phase3PlanCandidate generate_phase3_plan_candidate(
+    const Phase3JointCsiSnapshot& csi,
+    const Phase3BsConfig& config);
+
+Phase3PlanCandidate generate_phase3_standalone_monostatic_plan_candidate(
+    const Phase3CsiSnapshot& monostatic_csi,
     const Phase3BsConfig& config);
 
 }  // namespace openisac::power_control

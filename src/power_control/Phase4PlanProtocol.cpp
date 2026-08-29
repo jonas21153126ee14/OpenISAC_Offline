@@ -256,6 +256,21 @@ bool Phase4BsPlanController::stage_candidate(
     return true;
 }
 
+bool Phase4BsPlanController::stage_local_candidate(
+    const AllocationPlan& plan)
+{
+    require_valid_allocation_plan(plan);
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (pending_plan_.has_value()) return false;
+    if (active_plan_.has_value() &&
+        active_plan_->plan_id == plan.plan_id) return false;
+    pending_plan_ = plan;
+    pending_acknowledged_ = true;
+    last_announcement_frame_.reset();
+    announcement_count_ = 0;
+    return true;
+}
+
 std::optional<std::vector<std::uint8_t>>
 Phase4BsPlanController::announcement_if_due(
     std::uint64_t current_air_frame)
