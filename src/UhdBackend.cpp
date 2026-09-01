@@ -225,6 +225,10 @@ public:
         _usrp->set_rx_antenna(ant, chan);
     }
 
+    std::string get_rx_antenna(size_t chan) const override {
+        return _usrp->get_rx_antenna(chan);
+    }
+
     TuneResult set_tx_freq(const TuneRequest& req, size_t chan) override {
         return from_uhd(_usrp->set_tx_freq(to_uhd(req), chan));
     }

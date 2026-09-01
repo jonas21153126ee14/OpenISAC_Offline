@@ -3601,7 +3601,8 @@ private:
         record.rf.clock_source = cfg_.clock_time.clock_source;
         record.rf.time_source = cfg_.clock_time.time_source;
         record.rf.duplex_mode = duplex_mode_to_string(cfg_.uplink.duplex.mode);
-        record.rf.rx_antenna = cfg_.downlink.rx_antenna;
+        record.rf.rx_antenna =
+            dev_->get_rx_antenna(cfg_.downlink.rx_channel);
         record.raw_iq_stage = "pre_sync_stream_rx";
         record.contains_cp = true;
         record.contains_full_frame = false;

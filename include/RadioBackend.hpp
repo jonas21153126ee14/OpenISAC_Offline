@@ -115,6 +115,7 @@ public:
     virtual GainRange get_tx_gain_range(size_t /*chan*/ = 0) const { return GainRange{}; }
     virtual GainRange get_rx_gain_range(size_t /*chan*/ = 0) const { return GainRange{}; }
     virtual void set_rx_antenna(const std::string& /*ant*/, size_t /*chan*/ = 0) {}
+    virtual std::string get_rx_antenna(size_t /*chan*/ = 0) const { return {}; }
 
     // Tuning.
     virtual TuneResult set_tx_freq(const TuneRequest& req, size_t chan = 0) = 0;
