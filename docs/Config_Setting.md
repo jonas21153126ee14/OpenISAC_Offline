@@ -457,6 +457,11 @@ BS 動態模式要求 optimizer 與 uplink；UE 動態模式要求 uplink，且 
 | `max_frames` | 每個 role/stream 的最大 frame 數；0 不限制。 |
 | `frame_stride` | 每隔多少 eligible frame 保存一次，必須大於 0。 |
 | `drop_policy` | `drop_newest` 或 `stop_recording`。 |
+| `capture_pre_sync_raw_iq` | UE 專用：在進入 `NORMAL` 前保存 RX stream raw IQ；不受 `start_trigger` 限制。 |
+| `pre_sync_start_batch` | 略過前 N 個同步搜尋 batch。 |
+| `pre_sync_max_batches` | 最多保存的同步搜尋 batch；啟用時必須大於 0。 |
+| `pre_sync_batch_stride` | 每隔多少同步搜尋 batch 保存一次，必須大於 0。 |
+| `pre_sync_stop_after_normal` | 第一次進入 `NORMAL` 後停止新增預同步擷取；false 可保留後續重同步。 |
 | `save_raw_iq` | 覆寫 profile 的 raw IQ 保存決策。 |
 | `save_grid` | 覆寫 grid 保存決策。 |
 | `save_bits` | 覆寫 bits/payload 保存決策。 |
@@ -478,6 +483,7 @@ BS 動態模式要求 optimizer 與 uplink；UE 動態模式要求 uplink，且 
 
 `drop_newest` 會保留舊資料並記錄 dropped frame；`stop_recording` 遇到 queue 壓力即停止錄製。
 正式實驗應正常停止程序，讓 writer drain queue 並把 Dataset status 寫成 `complete`。
+預同步 raw IQ 先有界暫存在 UE RAM，正常停止時才寫入；強制終止或斷電會遺失尚未 flush 的 batch。
 
 ## 14. 必須保持一致的設定
 

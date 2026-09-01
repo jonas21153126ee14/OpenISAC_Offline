@@ -16,6 +16,7 @@ class CapacityEstimate:
     bs_sensing_bytes: int
     ue_communication_bytes: int
     ue_sensing_bytes: int
+    ue_pre_sync_bytes: int
     metadata_bytes: int
 
     @property
@@ -25,6 +26,7 @@ class CapacityEstimate:
             + self.bs_sensing_bytes
             + self.ue_communication_bytes
             + self.ue_sensing_bytes
+            + self.ue_pre_sync_bytes
             + self.metadata_bytes
         )
 
@@ -224,6 +226,18 @@ def estimate_capacity(
         bs_max * (bs_comm_streams + bs_sensing_streams)
         + ue_max * (ue_comm_streams + ue_sensing_streams)
     )
+    ue_pre_sync_batches = 0
+    if ue is not None:
+        ue_rec = recorder_items[1][1]
+        capture_pre_sync = ue_rec.get("capture_pre_sync_raw_iq", False)
+        if not isinstance(capture_pre_sync, bool):
+            raise ValueError("UE.offline_recorder.capture_pre_sync_raw_iq 必須是布林值")
+        if capture_pre_sync:
+            ue_pre_sync_batches = _positive_int(ue_rec, "pre_sync_max_batches")
+            _positive_int(ue_rec, "pre_sync_start_batch", allow_zero=True)
+            _positive_int(ue_rec, "pre_sync_batch_stride")
+    ue_pre_sync_bytes = ue_pre_sync_batches * (2 * frame_samples) * 8
+    committed_frames += ue_pre_sync_batches
     return CapacityEstimate(
         bs_communication_bytes=bs_communication_bytes,
         bs_sensing_bytes=bs_max * bs_sensing_streams * (
@@ -233,6 +247,7 @@ def estimate_capacity(
         ue_sensing_bytes=ue_max * ue_sensing_streams * (
             ue_sensing_pair_bytes + ue_sensing_batch_bytes
         ),
+        ue_pre_sync_bytes=ue_pre_sync_bytes,
         metadata_bytes=committed_frames * 65536,
     )
 
@@ -374,6 +389,11 @@ def _recording_pair_issues(
             errors.append(
                 f"{label}.offline_recorder.frame_stride 必須是 1，才能可靠保留共同 packet_sequence"
             )
+        if label == "UE" and recorder.get("capture_pre_sync_raw_iq", False):
+            if int(recorder.get("pre_sync_max_batches", 0) or 0) < 1:
+                errors.append("UE.offline_recorder.pre_sync_max_batches 必須 >= 1")
+            if int(recorder.get("pre_sync_batch_stride", 0) or 0) < 1:
+                errors.append("UE.offline_recorder.pre_sync_batch_stride 必須 >= 1")
         snapshots = recorder.get("yaml_snapshots", [])
         if not isinstance(snapshots, list):
             errors.append(f"{label}.offline_recorder.yaml_snapshots 必須是 list")
@@ -538,6 +558,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"  BS 單基地感測估計：{_human_size(estimate.bs_sensing_bytes)}", flush=True)
         print(f"  UE 通訊估計：{_human_size(estimate.ue_communication_bytes)}", flush=True)
         print(f"  UE 雙基地感測估計：{_human_size(estimate.ue_sensing_bytes)}", flush=True)
+        print(f"  UE 同步前 raw IQ：{_human_size(estimate.ue_pre_sync_bytes)}", flush=True)
         print(f"  Metadata 估計：{_human_size(estimate.metadata_bytes)}", flush=True)
         print(f"  加安全係數後：{_human_size(required)}", flush=True)
         print(f"  磁碟可用：{_human_size(free)}", flush=True)

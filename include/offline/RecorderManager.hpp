@@ -61,8 +61,15 @@ public:
     // earlier raw-pair records.
     std::optional<std::uint64_t> reserve_sensing_batch(
         std::uint64_t source_frame_index) noexcept;
+    // UE pre-sync batches have their own immediate trigger and selection
+    // budget; normal first_payload recording remains unchanged.
+    std::optional<std::uint64_t> reserve_pre_sync(
+        std::uint64_t source_batch_index) noexcept;
 
     bool submit(CaptureRecord&& record) noexcept;
+    // Non-realtime shutdown path used to drain bounded in-memory diagnostic
+    // captures without converting a temporary full queue into data loss.
+    bool submit_wait(CaptureRecord&& record) noexcept;
     bool emit_event(RecorderEvent&& event) noexcept;
 
     const RecorderConfig& config() const noexcept;
@@ -120,9 +127,12 @@ private:
     std::atomic<std::uint64_t> uplink_frames_selected_{0};
     std::atomic<std::uint64_t> sensing_pairs_selected_{0};
     std::atomic<std::uint64_t> sensing_batches_selected_{0};
+    std::atomic<std::uint64_t> pre_sync_batches_considered_{0};
+    std::atomic<std::uint64_t> pre_sync_batches_selected_{0};
     std::atomic<std::uint64_t> next_local_capture_index_{0};
     std::atomic<std::uint64_t> next_uplink_local_capture_index_{0};
     std::atomic<std::uint64_t> next_sensing_local_capture_index_{0};
+    std::atomic<std::uint64_t> next_pre_sync_local_capture_index_{0};
     std::atomic<std::uint64_t> frames_accepted_{0};
     std::atomic<std::uint64_t> frames_committed_{0};
     std::atomic<std::uint64_t> frames_dropped_queue_full_{0};

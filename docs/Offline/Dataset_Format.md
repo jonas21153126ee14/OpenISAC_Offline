@@ -1,7 +1,7 @@
 # OpenISAC Offline Dataset Format
 
 > Schema：`openisac-offline-dataset`  
-> Current version：`1.0`  
+> Current version：`1.1`
 > Byte order：little-endian  
 > JSON encoding：UTF-8
 
@@ -46,6 +46,8 @@
             └── roles/
                 ├── ue_downlink_rx/
                 │   └── frames/
+                ├── ue_sync_search_rx/
+                │   └── frames/
                 ├── ue_bistatic/
                 │   └── frames/
                 └── ue_uplink_tx/
@@ -68,6 +70,7 @@
 |---|---|
 | `bs_downlink_tx` | BS 下行 transmitter ground truth |
 | `ue_downlink_rx` | UE 下行 communication receiver |
+| `ue_sync_search_rx` | UE 進入 `NORMAL` 前的 RX stream raw IQ 與同步診斷 |
 | `bs_monostatic_rx_ch<N>` | BS 單站 sensing logical RX channel |
 | `ue_bistatic` | UE 雙站 sensing |
 | `ue_uplink_tx` | UE 上行 transmitter ground truth |
@@ -83,7 +86,7 @@
 ```json
 {
   "schema": "openisac-offline-dataset",
-  "version": "1.0",
+  "version": "1.1",
   "dataset_id": "openisac_exp_001",
   "created_utc": "2026-07-29T12:34:56.123456Z",
   "status": "recording",
@@ -94,7 +97,7 @@
   "git_dirty": null,
   "build_type": "Release",
   "compiler": "GNU 13.2.0",
-  "recorder_version": "1.0.0",
+  "recorder_version": "1.1.0",
   "nodes": ["bs0", "ue0"]
 }
 ```
@@ -367,7 +370,7 @@ Metadata 必須包含：
 ```json
 {
   "schema": "openisac-offline-frame",
-  "version": "1.0",
+  "version": "1.1",
   "status": "complete",
   "dataset_id": "openisac_exp_001",
   "node_id": "ue0",
@@ -457,12 +460,19 @@ Metadata 必須包含：
     "git_commit": "unknown",
     "build_type": "Release",
     "build_timestamp_utc": "2026-07-29T10:00:00Z",
-    "recorder_version": "1.0.0"
+    "recorder_version": "1.1.0"
   }
 }
 ```
 
-### 7.2 Null semantics
+### 7.2 Pre-sync stream metadata（v1.1）
+
+`ue_sync_search_rx` 使用 `record_kind: sync_search_batch`。`stream` 保存 batch 完整性、每次
+`recv()` 的樣本數、錯誤與時間；`sync_search` 保存 ZC peak/average/位置/門檻、secondary-sync、
+CFO-training、CFO 與 alignment 判斷。若 stream read 只有 metadata 而無樣本，frame 可不含
+`rx_raw_iq`，但 `transferred_sample_count` 必須為 0。
+
+### 7.3 Null semantics
 
 無法取得的值使用 JSON `null`，不得：
 

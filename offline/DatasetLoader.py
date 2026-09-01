@@ -41,6 +41,8 @@ _STANDARD_GAP_EVENTS = frozenset(
         "pairing_miss",
         "generation_reset",
         "stream_restart",
+        "pre_sync_capture_gap",
+        "recorder_shutdown_drain_failed",
     }
 )
 _BIT_ARTIFACT_KEYS = frozenset({"tx_bits", "tx_coded_bits", "rx_hard_bits"})
@@ -495,6 +497,182 @@ class DatasetLoader:
             raise DatasetFormatError(
                 f"{metadata_path} has invalid record_kind: {record_kind!r}"
             )
+        if role == schema.ROLE_UE_SYNC_SEARCH_RX:
+            if record_kind != schema.RECORD_KIND_SYNC_SEARCH_BATCH:
+                raise DatasetFormatError(
+                    f"{metadata_path} pre-sync role requires sync_search_batch record_kind"
+                )
+            stream = metadata.get("stream")
+            sync_search = metadata.get("sync_search")
+            if not isinstance(stream, dict) or not isinstance(sync_search, dict):
+                raise DatasetFormatError(
+                    f"{metadata_path} pre-sync role requires stream and sync_search metadata"
+                )
+            stream_integer_fields = (
+                "source_stream_index",
+                "requested_sample_count",
+                "transferred_sample_count",
+                "call_count",
+                "metadata_entries_dropped",
+            )
+            for field_name in stream_integer_fields:
+                value = stream.get(field_name)
+                if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+                    raise DatasetFormatError(
+                        f"{metadata_path} stream.{field_name} must be a non-negative integer"
+                    )
+            if stream.get("state") != "SYNC_SEARCH":
+                raise DatasetFormatError(
+                    f"{metadata_path} pre-sync stream.state must be 'SYNC_SEARCH'"
+                )
+            if stream["transferred_sample_count"] > stream["requested_sample_count"]:
+                raise DatasetFormatError(
+                    f"{metadata_path} stream transferred samples exceed requested samples"
+                )
+            if not isinstance(stream.get("complete"), bool) or not isinstance(
+                stream.get("stale_generation"), bool
+            ):
+                raise DatasetFormatError(
+                    f"{metadata_path} stream complete/stale_generation must be booleans"
+                )
+            chunks = stream.get("chunks")
+            if not isinstance(chunks, list) or not all(isinstance(chunk, dict) for chunk in chunks):
+                raise DatasetFormatError(f"{metadata_path} stream.chunks must be an object array")
+            chunk_integer_fields = (
+                "destination_sample_offset",
+                "requested_sample_count",
+                "transferred_sample_count",
+                "radio_time_ns",
+                "host_time_ns",
+                "fragment_offset",
+            )
+            chunk_boolean_fields = (
+                "has_time_spec",
+                "start_of_burst",
+                "end_of_burst",
+                "more_fragments",
+                "out_of_sequence",
+            )
+            for chunk in chunks:
+                if any(
+                    not isinstance(chunk.get(field_name), int)
+                    or isinstance(chunk.get(field_name), bool)
+                    for field_name in chunk_integer_fields
+                ):
+                    raise DatasetFormatError(
+                        f"{metadata_path} stream chunk integer fields are invalid"
+                    )
+                if any(not isinstance(chunk.get(field_name), bool) for field_name in chunk_boolean_fields):
+                    raise DatasetFormatError(
+                        f"{metadata_path} stream chunk state fields must be booleans"
+                    )
+                if not isinstance(chunk.get("error_code"), str):
+                    raise DatasetFormatError(
+                        f"{metadata_path} stream chunk error_code must be a string"
+                    )
+                if chunk["destination_sample_offset"] < 0 or chunk[
+                    "requested_sample_count"
+                ] < 0 or chunk["transferred_sample_count"] < 0:
+                    raise DatasetFormatError(
+                        f"{metadata_path} stream chunk sample fields must be non-negative"
+                    )
+                if chunk["transferred_sample_count"] > chunk["requested_sample_count"]:
+                    raise DatasetFormatError(
+                        f"{metadata_path} stream chunk transferred samples exceed requested samples"
+                    )
+            if stream["call_count"] != len(chunks) + stream["metadata_entries_dropped"]:
+                raise DatasetFormatError(
+                    f"{metadata_path} stream.call_count does not match chunks plus dropped metadata"
+                )
+            if stream["metadata_entries_dropped"] == 0:
+                transferred_sum = sum(
+                    chunk.get("transferred_sample_count", -1) for chunk in chunks
+                )
+                if transferred_sum != stream["transferred_sample_count"]:
+                    raise DatasetFormatError(
+                        f"{metadata_path} stream chunk sample total mismatch"
+                    )
+            if stream["complete"] != (
+                stream["transferred_sample_count"] == stream["requested_sample_count"]
+            ):
+                raise DatasetFormatError(
+                    f"{metadata_path} stream.complete conflicts with sample counts"
+                )
+            artifacts = metadata.get("artifacts", {})
+            raw_info = artifacts.get("rx_raw_iq") if isinstance(artifacts, dict) else None
+            if stream["transferred_sample_count"] > 0:
+                if not isinstance(raw_info, dict) or raw_info.get("sample_count") != stream[
+                    "transferred_sample_count"
+                ]:
+                    raise DatasetFormatError(
+                        f"{metadata_path} pre-sync raw IQ count must equal transferred samples"
+                    )
+            sync_boolean_fields = (
+                "evaluated",
+                "sync_found",
+                "secondary_sync_enabled",
+                "secondary_sync_used",
+                "cfo_training_enabled",
+                "cfo_valid",
+                "alignment_scheduled",
+            )
+            if any(not isinstance(sync_search.get(field_name), bool) for field_name in sync_boolean_fields):
+                raise DatasetFormatError(
+                    f"{metadata_path} sync_search state fields must be booleans"
+                )
+            if sync_search["sync_found"] and not sync_search["evaluated"]:
+                raise DatasetFormatError(
+                    f"{metadata_path} sync_found requires evaluated=true"
+                )
+            if sync_search["secondary_sync_used"] and not sync_search[
+                "secondary_sync_enabled"
+            ]:
+                raise DatasetFormatError(
+                    f"{metadata_path} secondary_sync_used requires secondary_sync_enabled"
+                )
+            if not isinstance(sync_search.get("zc_root"), int) or isinstance(
+                sync_search.get("zc_root"), bool
+            ):
+                raise DatasetFormatError(f"{metadata_path} sync_search.zc_root must be an integer")
+            period = sync_search.get("cfo_training_period_samples")
+            if not isinstance(period, int) or isinstance(period, bool) or period < 0:
+                raise DatasetFormatError(
+                    f"{metadata_path} sync_search.cfo_training_period_samples must be non-negative"
+                )
+            if sync_search["cfo_training_enabled"] and period == 0:
+                raise DatasetFormatError(
+                    f"{metadata_path} enabled CFO training requires a positive period"
+                )
+            for field_name in (
+                "zc_position_samples",
+                "available_symbols",
+                "alignment_samples",
+            ):
+                if not isinstance(sync_search.get(field_name), int) or isinstance(
+                    sync_search.get(field_name), bool
+                ):
+                    raise DatasetFormatError(
+                        f"{metadata_path} sync_search.{field_name} must be an integer"
+                    )
+            for field_name in (
+                "zc_peak_power",
+                "zc_average_power",
+                "zc_peak_to_average",
+                "zc_peak_to_average_db",
+                "zc_threshold_ratio",
+                "secondary_sync_metric",
+                "cfo_training_metric",
+                "cfo_hz",
+            ):
+                value = sync_search.get(field_name)
+                if (
+                    not isinstance(value, (int, float))
+                    or isinstance(value, bool)
+                    or not math.isfinite(float(value))
+                ):
+                    raise DatasetFormatError(
+                        f"{metadata_path} sync_search.{field_name} must be finite numeric"
+                    )
         is_sensing_role = (
             schema.is_monostatic_role(role) or role == schema.ROLE_UE_BISTATIC
         )

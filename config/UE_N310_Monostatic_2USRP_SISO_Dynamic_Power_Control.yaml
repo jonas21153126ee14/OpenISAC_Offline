@@ -196,4 +196,10 @@ offline_recorder:
   max_frames: 1000
   frame_stride: 1
   drop_policy: drop_newest
+  capture_pre_sync_raw_iq: true  # Capture UE RX before NORMAL; independent of first_payload
+  pre_sync_start_batch: 0
+  pre_sync_max_batches: 32  # Bounded in-memory capture, flushed on clean shutdown
+  pre_sync_batch_stride: 1
+  pre_sync_stop_after_normal: false  # Preserve later reacquisition evidence within the same budget
+  save_raw_iq: true
   yaml_snapshots: [BS.yaml, UE.yaml]

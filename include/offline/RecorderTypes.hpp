@@ -15,6 +15,7 @@ namespace openisac::offline {
 enum class CaptureRole {
     BsDownlinkTx,
     UeDownlinkRx,
+    UeSyncSearchRx,
     UeUplinkTx,
     BsUplinkRx,
     BsMonostaticRx,
@@ -27,6 +28,8 @@ inline const char* to_string(CaptureRole role) noexcept {
         return "bs_downlink_tx";
     case CaptureRole::UeDownlinkRx:
         return "ue_downlink_rx";
+    case CaptureRole::UeSyncSearchRx:
+        return "ue_sync_search_rx";
     case CaptureRole::UeUplinkTx:
         return "ue_uplink_tx";
     case CaptureRole::BsUplinkRx:
@@ -41,6 +44,7 @@ inline const char* to_string(CaptureRole role) noexcept {
 
 enum class CaptureKind {
     CommunicationFrame,
+    SyncSearchBatch,
     PairedRadioFrame,
     SensingBatch,
 };
@@ -49,6 +53,8 @@ inline const char* to_string(CaptureKind kind) noexcept {
     switch (kind) {
     case CaptureKind::CommunicationFrame:
         return "communication_frame";
+    case CaptureKind::SyncSearchBatch:
+        return "sync_search_batch";
     case CaptureKind::PairedRadioFrame:
         return "paired_radio_frame";
     case CaptureKind::SensingBatch:
@@ -83,6 +89,57 @@ struct RfMetadata {
     std::string clock_source;
     std::string time_source;
     std::string duplex_mode;
+    std::string rx_antenna;
+};
+
+struct StreamChunkMetadata {
+    std::size_t destination_sample_offset = 0;
+    std::size_t requested_sample_count = 0;
+    std::size_t transferred_sample_count = 0;
+    std::int64_t radio_time_ns = -1;
+    std::int64_t host_time_ns = 0;
+    std::string error_code{"NONE"};
+    bool has_time_spec = false;
+    bool start_of_burst = false;
+    bool end_of_burst = false;
+    bool more_fragments = false;
+    std::size_t fragment_offset = 0;
+    bool out_of_sequence = false;
+};
+
+struct StreamCaptureMetadata {
+    std::uint64_t source_stream_index = 0;
+    std::size_t requested_sample_count = 0;
+    std::size_t transferred_sample_count = 0;
+    std::size_t call_count = 0;
+    std::size_t metadata_entries_dropped = 0;
+    bool complete = false;
+    bool stale_generation = false;
+    std::string state;
+    std::vector<StreamChunkMetadata> chunks;
+};
+
+struct SyncSearchMetadata {
+    bool evaluated = false;
+    bool sync_found = false;
+    bool secondary_sync_enabled = false;
+    bool secondary_sync_used = false;
+    bool cfo_training_enabled = false;
+    bool cfo_valid = false;
+    bool alignment_scheduled = false;
+    int zc_root = 0;
+    std::size_t cfo_training_period_samples = 0;
+    std::int64_t zc_position_samples = -1;
+    double zc_peak_power = 0.0;
+    double zc_average_power = 0.0;
+    double zc_peak_to_average = 0.0;
+    double zc_peak_to_average_db = -300.0;
+    double zc_threshold_ratio = 100.0;
+    double secondary_sync_metric = 0.0;
+    double cfo_training_metric = 0.0;
+    double cfo_hz = 0.0;
+    std::size_t available_symbols = 0;
+    std::int64_t alignment_samples = 0;
 };
 
 struct TxPacketGroundTruth {
@@ -202,6 +259,8 @@ struct CaptureRecord {
     RfMetadata rf;
     CaptureArtifacts artifacts;
     SensingMetadata sensing;
+    StreamCaptureMetadata stream;
+    SyncSearchMetadata sync_search;
 
     // Optional per-subcarrier constellation/power contract shared by the
     // Phase 0 recorder schema and the Phase 1 runtime modem.
@@ -214,6 +273,7 @@ struct CaptureRecord {
     std::string rx_grid_stage;
     std::string channel_estimator;
     std::string channel_stage;
+    std::string raw_iq_stage;
     bool channel_calibration_applied = false;
     bool contains_cp = true;
     bool contains_full_frame = true;
@@ -264,6 +324,8 @@ struct RecorderStats {
     std::uint64_t frames_committed = 0;
     std::uint64_t frames_dropped_queue_full = 0;
     std::uint64_t frames_rejected_filter = 0;
+    std::uint64_t pre_sync_batches_considered = 0;
+    std::uint64_t pre_sync_batches_selected = 0;
     std::uint64_t writer_failures = 0;
     std::uint64_t events_dropped_queue_full = 0;
     std::uint64_t bytes_written = 0;

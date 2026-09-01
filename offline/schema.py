@@ -1,4 +1,4 @@
-"""Dataset v1.0 schema constants for OpenISAC offline artifacts."""
+"""Dataset v1.1 schema constants for OpenISAC offline artifacts."""
 
 from __future__ import annotations
 
@@ -6,10 +6,10 @@ import re
 from typing import Optional
 
 DATASET_SCHEMA = "openisac-offline-dataset"
-DATASET_VERSION = "1.0"
+DATASET_VERSION = "1.1"
 
 FRAME_SCHEMA = "openisac-offline-frame"
-FRAME_VERSION = "1.0"
+FRAME_VERSION = "1.1"
 
 JSON_ENCODING = "utf-8"
 BYTE_ORDER = "little"
@@ -19,10 +19,12 @@ INTERNAL_GRID_AXIS_ORDER = ("ofdm_symbol", "subcarrier")
 SENSING_CHANNEL_AXIS_ORDER = ("slow_time", "subcarrier_or_zero_pad")
 
 RECORD_KIND_COMMUNICATION_FRAME = "communication_frame"
+RECORD_KIND_SYNC_SEARCH_BATCH = "sync_search_batch"
 RECORD_KIND_PAIRED_RADIO_FRAME = "paired_radio_frame"
 RECORD_KIND_SENSING_BATCH = "sensing_batch"
 RECORD_KINDS = (
     RECORD_KIND_COMMUNICATION_FRAME,
+    RECORD_KIND_SYNC_SEARCH_BATCH,
     RECORD_KIND_PAIRED_RADIO_FRAME,
     RECORD_KIND_SENSING_BATCH,
 )
@@ -45,6 +47,7 @@ FRAME_STATUSES = (FRAME_STATUS_COMPLETE,)
 
 ROLE_BS_DOWNLINK_TX = "bs_downlink_tx"
 ROLE_UE_DOWNLINK_RX = "ue_downlink_rx"
+ROLE_UE_SYNC_SEARCH_RX = "ue_sync_search_rx"
 ROLE_UE_BISTATIC = "ue_bistatic"
 ROLE_UE_UPLINK_TX = "ue_uplink_tx"
 ROLE_BS_UPLINK_RX = "bs_uplink_rx"
@@ -253,6 +256,7 @@ def is_standard_role(role: str) -> bool:
     if role in {
         ROLE_BS_DOWNLINK_TX,
         ROLE_UE_DOWNLINK_RX,
+        ROLE_UE_SYNC_SEARCH_RX,
         ROLE_UE_BISTATIC,
         ROLE_UE_UPLINK_TX,
         ROLE_BS_UPLINK_RX,
@@ -264,7 +268,11 @@ def is_standard_role(role: str) -> bool:
 
 def expected_link_direction(role: str) -> str:
     """Return the only valid link direction for a standard capture role."""
-    if role in {ROLE_BS_DOWNLINK_TX, ROLE_UE_DOWNLINK_RX}:
+    if role in {
+        ROLE_BS_DOWNLINK_TX,
+        ROLE_UE_DOWNLINK_RX,
+        ROLE_UE_SYNC_SEARCH_RX,
+    }:
         return LINK_DIRECTION_DOWNLINK
     if role in {ROLE_UE_UPLINK_TX, ROLE_BS_UPLINK_RX}:
         return LINK_DIRECTION_UPLINK

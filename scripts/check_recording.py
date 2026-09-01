@@ -146,9 +146,15 @@ def inspect_recording(selected: Path) -> dict[str, Any]:
     communication_expected = bool(
         profiles & {"communication_minimal", "communication_full", "isac_full"}
     )
+    pre_sync_diagnostic = schema.ROLE_UE_SYNC_SEARCH_RX in all_roles
     if communication_expected:
-        expected_roles = set(COMMUNICATION_ROLES)
-        if len(datasets) == 1:
+        if pre_sync_diagnostic:
+            expected_roles = {schema.ROLE_UE_SYNC_SEARCH_RX}
+            if len(datasets) > 1 or schema.ROLE_BS_DOWNLINK_TX in all_roles:
+                expected_roles.add(schema.ROLE_BS_DOWNLINK_TX)
+        else:
+            expected_roles = set(COMMUNICATION_ROLES)
+        if len(datasets) == 1 and not pre_sync_diagnostic:
             nodes = set(datasets[0].get("nodes", []))
             if "bs0" in nodes or all_roles & {
                 schema.ROLE_BS_DOWNLINK_TX,
@@ -170,7 +176,7 @@ def inspect_recording(selected: Path) -> dict[str, Any]:
             _error(errors, "missing_communication_role", f"缺少通訊 role：{role}")
 
     sensing_expected = bool(profiles & {"sensing_paired", "sensing_full", "isac_full"})
-    if sensing_expected:
+    if sensing_expected and not pre_sync_diagnostic:
         nodes = {node for dataset in datasets for node in dataset.get("nodes", [])}
         expect_bs = len(datasets) > 1 or "bs0" in nodes or any(
             schema.is_monostatic_role(role) for role in all_roles

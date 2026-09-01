@@ -2049,8 +2049,17 @@ private:
     size_t _send_frame_chunked(
         const std::complex<float>* data,
         size_t total_samps,
-        radio::TxMetadata md)
+        radio::TxMetadata md,
+        openisac::offline::StreamCaptureMetadata* stream_trace = nullptr)
     {
+        if (stream_trace != nullptr) {
+            stream_trace->state = "TX_STREAM";
+            stream_trace->requested_sample_count = total_samps;
+            stream_trace->transferred_sample_count = 0;
+            stream_trace->call_count = 0;
+            stream_trace->complete = false;
+            stream_trace->chunks.clear();
+        }
         if (total_samps == 0) {
             return 0;
         }
@@ -2067,7 +2076,26 @@ private:
         size_t total_sent = 0;
         while (total_sent < total_samps) {
             const size_t samps_this_call = std::min(chunk_samps, total_samps - total_sent);
+            const size_t destination_offset = total_sent;
             const size_t sent = _tx_stream->send(data + total_sent, samps_this_call, md, 2.0);
+            if (stream_trace != nullptr) {
+                openisac::offline::StreamChunkMetadata chunk;
+                chunk.destination_sample_offset = destination_offset;
+                chunk.requested_sample_count = samps_this_call;
+                chunk.transferred_sample_count = sent;
+                chunk.radio_time_ns = md.has_time_spec
+                    ? time_spec_to_ns(md.time_spec) : -1;
+                chunk.host_time_ns =
+                    openisac::offline::recorder_host_time_ns();
+                chunk.error_code = sent == samps_this_call
+                    ? "NONE" : (sent == 0 ? "ZERO_SEND" : "SHORT_SEND");
+                chunk.has_time_spec = md.has_time_spec;
+                chunk.start_of_burst = md.start_of_burst;
+                chunk.end_of_burst = md.end_of_burst;
+                stream_trace->chunks.push_back(std::move(chunk));
+                stream_trace->call_count = stream_trace->chunks.size();
+                stream_trace->transferred_sample_count += sent;
+            }
             total_sent += sent;
 
             md.start_of_burst = false;
@@ -2081,6 +2109,10 @@ private:
                 }
                 break;
             }
+        }
+
+        if (stream_trace != nullptr) {
+            stream_trace->complete = total_sent == total_samps;
         }
 
         return total_sent;
@@ -2108,6 +2140,21 @@ private:
 
             if (!got_event) {
                 continue;
+            }
+
+            if (_offline_recorder.enabled()) {
+                openisac::offline::RecorderEvent event;
+                event.event = "tx_async_event";
+                event.detail = std::string("code=") +
+                    tx_async_event_code_to_string(async_md.event_code) +
+                    ", channel=" + std::to_string(async_md.channel) +
+                    ", radio_time_ns=" +
+                    (async_md.has_time_spec
+                        ? std::to_string(time_spec_to_ns(async_md.time_spec))
+                        : std::string("null"));
+                event.host_time_ns =
+                    openisac::offline::recorder_host_time_ns();
+                _offline_recorder.emit_event(std::move(event));
             }
 
             auto log_event = [&](auto&& log_line) {
@@ -4016,7 +4063,9 @@ private:
                 const size_t sent = _send_frame_chunked(
                     frame_to_send.samples.data(),
                     frame_to_send.samples.size(),
-                    md);
+                    md,
+                    frame_to_send.offline_capture
+                        ? &frame_to_send.offline_capture->stream : nullptr);
                 const bool complete_send = sent == frame_to_send.samples.size();
                 if (sent < frame_to_send.samples.size()) {
                     // In sim mode a short send after the hub stops is a clean shutdown,
@@ -4064,7 +4113,7 @@ private:
                         }
                     }
                 }
-                if (frame_to_send.offline_capture && complete_send) {
+                if (frame_to_send.offline_capture) {
                     auto& capture = *frame_to_send.offline_capture;
                     capture.identity.air_frame_seq = air_frame_seq;
                     capture.identity.frame_start_symbol_index =
@@ -4078,7 +4127,8 @@ private:
                     capture.identity.generation = 0;
                     capture.identity.host_time_ns =
                         openisac::offline::recorder_host_time_ns();
-                    capture.tx_send_complete = true;
+                    capture.stream.source_stream_index = air_frame_seq;
+                    capture.tx_send_complete = complete_send;
                     _offline_recorder.submit(std::move(capture));
                 }
                 // Return frame to pool for reuse (instead of destroying)

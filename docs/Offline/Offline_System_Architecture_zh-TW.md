@@ -21,11 +21,15 @@ identity、設定快照與校正資訊寫成可重現 Dataset。
 - queue 滿時依 drop policy 記錄錯誤，不允許默默阻塞即時 radio thread；
 - Dataset 封存後，Python 分析與 Replay 不需要 USRP 或 ChannelSimulator。
 
+例外是 `ue_sync_search_rx`：為避免同步搜尋時的磁碟 I/O 干擾，選定 batch 先有界保留在 RAM，
+正常停止 UE 後再交給 writer；其上限由 `pre_sync_max_batches` 控制。
+
 ## 2. 依附位置
 
 ```text
 OpenISAC runtime
 ├── BS downlink TX hook ──────────────► bs_downlink_tx
+├── UE pre-sync RX stream hook ───────► ue_sync_search_rx
 ├── UE downlink RX hook ──────────────► ue_downlink_rx
 ├── UE UplinkTxEngine hook ───────────► ue_uplink_tx
 ├── BS UplinkRxEngine hook ───────────► bs_uplink_rx

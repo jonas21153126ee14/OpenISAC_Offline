@@ -255,6 +255,7 @@ public:
               batch.data.resize(cfg.sync_samples());
               batch.usrp_time_ns = -1;
               batch.generation = 0;
+              batch.rx_calls.reserve(256);
               return batch;
           }),
           _channel_estimator(cfg.ofdm.fft_size),
@@ -464,6 +465,7 @@ public:
         }
         if (rx_thread_.joinable()) rx_thread_.join();
         if (process_thread_.joinable()) process_thread_.join();
+        _flush_pre_sync_records();
         sensing_running_.store(false);
         if (sensing_thread_.joinable()) sensing_thread_.join();
         if (_bistatic_sensing_channel) {
@@ -527,6 +529,9 @@ private:
 
     Config cfg_;
     openisac::offline::RecorderManager _offline_recorder;
+    std::vector<openisac::offline::CaptureRecord> _pre_sync_records;
+    std::atomic<std::uint64_t> _pre_sync_source_batch_index{0};
+    std::atomic<bool> _pre_sync_normal_observed{false};
     const bool _measurement_enabled;
     const DuplexFrameLayout _duplex_layout;
     const DataResourceGridLayout _data_resource_layout;
@@ -741,6 +746,23 @@ private:
         LOG_RT_WARN_M(Sync) << "[UE RX] " << context << " metadata error "
                       << rx_error_code_to_string(md.error_code) << ": "
                       << md.strerror();
+        if (_offline_recorder.enabled()) {
+            openisac::offline::RecorderEvent event;
+            event.event = "rx_metadata_error";
+            event.detail = std::string("context=") + context +
+                ", code=" + rx_error_code_to_string(md.error_code) +
+                ", out_of_sequence=" +
+                (md.out_of_sequence ? "true" : "false") +
+                ", radio_time_ns=" +
+                (md.has_time_spec
+                    ? std::to_string(time_spec_to_ns(md.time_spec))
+                    : std::string("null"));
+            event.generation =
+                _sync_generation.load(std::memory_order_relaxed);
+            event.host_time_ns =
+                openisac::offline::recorder_host_time_ns();
+            _offline_recorder.emit_event(std::move(event));
+        }
 
         switch (md.error_code) {
         case radio::RxError::Overflow:
@@ -3533,6 +3555,108 @@ private:
         issue_stop();
     }
 
+    bool _pre_sync_capture_enabled() const noexcept {
+        if (!_offline_recorder.enabled() ||
+            !_offline_recorder.config().capture_pre_sync_raw_iq) {
+            return false;
+        }
+        return !(_offline_recorder.config().pre_sync_stop_after_normal &&
+                 _pre_sync_normal_observed.load(std::memory_order_acquire));
+    }
+
+    void _buffer_pre_sync_record(
+        const SyncBatch& batch,
+        const openisac::offline::SyncSearchMetadata& diagnostics,
+        bool stale_generation)
+    {
+        if (!_pre_sync_capture_enabled()) return;
+        const auto local_capture_index =
+            _offline_recorder.reserve_pre_sync(batch.source_stream_index);
+        if (!local_capture_index.has_value()) return;
+
+        openisac::offline::CaptureRecord record;
+        record.role = openisac::offline::CaptureRole::UeSyncSearchRx;
+        record.kind = openisac::offline::CaptureKind::SyncSearchBatch;
+        record.identity.local_capture_index = *local_capture_index;
+        if (batch.usrp_time_ns >= 0) {
+            record.identity.radio_time_ns = batch.usrp_time_ns;
+            record.identity.first_sample_index = static_cast<std::int64_t>(
+                std::llround(
+                    static_cast<double>(batch.usrp_time_ns) *
+                    cfg_.rf_sampling.sample_rate * 1.0e-9));
+        }
+        record.identity.generation = batch.generation;
+        record.identity.host_time_ns = batch.rx_calls.empty()
+            ? openisac::offline::recorder_host_time_ns()
+            : batch.rx_calls.front().host_time_ns;
+        record.ofdm.fft_size = cfg_.ofdm.fft_size;
+        record.ofdm.cp_length = cfg_.ofdm.cp_length;
+        record.ofdm.num_symbols = cfg_.ofdm.num_symbols;
+        record.ofdm.sync_pos = cfg_.ofdm.sync_pos;
+        record.ofdm.sample_rate_hz = cfg_.rf_sampling.sample_rate;
+        record.ofdm.bandwidth_hz = cfg_.rf_sampling.bandwidth;
+        record.rf.center_frequency_hz =
+            current_rx_tune_.actual_rf_freq + current_rx_tune_.actual_dsp_freq;
+        record.rf.rx_gain_db = _rx_agc.current_gain_db();
+        record.rf.clock_source = cfg_.clock_time.clock_source;
+        record.rf.time_source = cfg_.clock_time.time_source;
+        record.rf.duplex_mode = duplex_mode_to_string(cfg_.uplink.duplex.mode);
+        record.rf.rx_antenna = cfg_.downlink.rx_antenna;
+        record.raw_iq_stage = "pre_sync_stream_rx";
+        record.contains_cp = true;
+        record.contains_full_frame = false;
+        record.contains_full_duplex_period = false;
+        record.stream.source_stream_index = batch.source_stream_index;
+        record.stream.requested_sample_count = cfg_.sync_samples();
+        record.stream.transferred_sample_count = batch.received_samples;
+        record.stream.call_count =
+            batch.rx_calls.size() + batch.metadata_entries_dropped;
+        record.stream.metadata_entries_dropped = batch.metadata_entries_dropped;
+        record.stream.complete = batch.complete;
+        record.stream.stale_generation = stale_generation;
+        record.stream.state = "SYNC_SEARCH";
+        record.stream.chunks.reserve(batch.rx_calls.size());
+        for (const auto& source : batch.rx_calls) {
+            openisac::offline::StreamChunkMetadata chunk;
+            chunk.destination_sample_offset = source.destination_sample_offset;
+            chunk.requested_sample_count = source.requested_sample_count;
+            chunk.transferred_sample_count = source.transferred_sample_count;
+            chunk.radio_time_ns = source.radio_time_ns;
+            chunk.host_time_ns = source.host_time_ns;
+            chunk.error_code = rx_error_code_to_string(source.error_code);
+            chunk.has_time_spec = source.has_time_spec;
+            chunk.start_of_burst = source.start_of_burst;
+            chunk.end_of_burst = source.end_of_burst;
+            chunk.more_fragments = source.more_fragments;
+            chunk.fragment_offset = source.fragment_offset;
+            chunk.out_of_sequence = source.out_of_sequence;
+            record.stream.chunks.push_back(std::move(chunk));
+        }
+        record.sync_search = diagnostics;
+        // Preserve the active detector contract even for partial/stale batches
+        // that were captured but intentionally not evaluated.
+        record.sync_search.secondary_sync_enabled =
+            cfg_.ofdm.enable_sec_sync_symbol;
+        record.sync_search.cfo_training_enabled =
+            cfo_training_sequence_enabled(cfg_);
+        record.sync_search.zc_root = cfg_.ofdm.zc_root;
+        record.sync_search.cfo_training_period_samples =
+            cfg_.ofdm.cfo_training_period_samples;
+        record.sync_search.zc_threshold_ratio = 100.0;
+        const std::size_t copied_samples =
+            std::min(batch.received_samples, batch.data.size());
+        record.artifacts.raw_iq.assign(
+            batch.data.begin(), batch.data.begin() + copied_samples);
+        _pre_sync_records.push_back(std::move(record));
+    }
+
+    void _flush_pre_sync_records() noexcept {
+        for (auto& record : _pre_sync_records) {
+            _offline_recorder.submit_wait(std::move(record));
+        }
+        _pre_sync_records.clear();
+    }
+
     /**
      * @brief Handle Synchronization Search State.
      * 
@@ -3545,15 +3669,53 @@ private:
             (sync_batch != nullptr) ? sync_batch->data : _sync_scratch_buffer;
         const uint64_t batch_generation =
             _sync_generation.load(std::memory_order_acquire);
+        const bool capture_pre_sync = _pre_sync_capture_enabled();
+        const uint64_t source_stream_index =
+            _pre_sync_source_batch_index.fetch_add(
+                1, std::memory_order_relaxed);
+        if (sync_batch != nullptr) {
+            sync_batch->usrp_time_ns = -1;
+            sync_batch->generation = batch_generation;
+            sync_batch->source_stream_index = source_stream_index;
+            sync_batch->received_samples = 0;
+            sync_batch->metadata_entries_dropped = 0;
+            sync_batch->complete = false;
+            sync_batch->capture_only = false;
+            sync_batch->rx_calls.clear();
+        }
 
         int64_t first_time_ns = -1;
         size_t received = 0;
         while (received < cfg_.sync_samples() && running_.load()) {
+            const size_t requested = cfg_.sync_samples() - received;
+            const size_t destination_offset = received;
             const size_t got = rx_stream_->recv(
                 &target_buffer[received],
-                cfg_.sync_samples() - received,
+                requested,
                 md
             );
+            if (sync_batch != nullptr && capture_pre_sync) {
+                constexpr size_t kMaximumRxCallMetadata = 4096;
+                if (sync_batch->rx_calls.size() < kMaximumRxCallMetadata) {
+                    SyncRxCallMetadata call;
+                    call.destination_sample_offset = destination_offset;
+                    call.requested_sample_count = requested;
+                    call.transferred_sample_count = got;
+                    call.radio_time_ns = metadata_time_to_ns(md);
+                    call.host_time_ns =
+                        openisac::offline::recorder_host_time_ns();
+                    call.error_code = md.error_code;
+                    call.has_time_spec = md.has_time_spec;
+                    call.start_of_burst = md.start_of_burst;
+                    call.end_of_burst = md.end_of_burst;
+                    call.more_fragments = md.more_fragments;
+                    call.fragment_offset = md.fragment_offset;
+                    call.out_of_sequence = md.out_of_sequence;
+                    sync_batch->rx_calls.push_back(call);
+                } else {
+                    ++sync_batch->metadata_entries_dropped;
+                }
+            }
             bool restart_read = false;
             if (_handle_rx_metadata_error(md, "sync search", &restart_read) && restart_read) {
                 break;
@@ -3569,13 +3731,34 @@ private:
                 LOG_RT_WARN_HZ_M(Sync, 5) << "UE sync queue full; dropping newly received sync batch"
                                 << ": received_samples=" << received;
             }
+            if (capture_pre_sync && _offline_recorder.enabled()) {
+                openisac::offline::RecorderEvent event;
+                event.event = "pre_sync_capture_gap";
+                event.detail =
+                    "sync queue full; raw IQ unavailable, source_stream_index=" +
+                    std::to_string(source_stream_index) +
+                    ", received_samples=" + std::to_string(received);
+                event.generation = batch_generation;
+                event.host_time_ns =
+                    openisac::offline::recorder_host_time_ns();
+                _offline_recorder.emit_event(std::move(event));
+            }
             return;
         }
+        sync_batch->usrp_time_ns = first_time_ns;
+        sync_batch->generation = batch_generation;
+        sync_batch->received_samples = received;
+        sync_batch->complete = received == cfg_.sync_samples();
         if (received < cfg_.sync_samples()) {
             if (received > 0 && running_.load(std::memory_order_relaxed)) {
                 LOG_RT_WARN_HZ_M(Sync, 5) << "UE sync read ended early; dropping partial sync batch"
                                 << ": received_samples=" << received
                                 << ", expected_samples=" << cfg_.sync_samples();
+            }
+            if (capture_pre_sync &&
+                (received > 0 || !sync_batch->rx_calls.empty())) {
+                sync_batch->capture_only = true;
+                sync_queue_.producer_commit();
             }
             return;
         }
@@ -3586,10 +3769,12 @@ private:
                 << ": batch_generation=" << batch_generation
                 << ", current_generation="
                 << _sync_generation.load(std::memory_order_relaxed);
+            if (capture_pre_sync) {
+                sync_batch->capture_only = true;
+                sync_queue_.producer_commit();
+            }
             return;
         }
-        sync_batch->usrp_time_ns = first_time_ns;
-        sync_batch->generation = batch_generation;
         sync_queue_.producer_commit();
     }
 
@@ -3748,6 +3933,17 @@ private:
 //        LOG_G_INFO_M(Root) <<  discard_samples_<< std::endl;
         _set_uplink_waveform_enabled(true);
         state_ = RxState::NORMAL;
+        _pre_sync_normal_observed.store(true, std::memory_order_release);
+        if (_offline_recorder.enabled()) {
+            openisac::offline::RecorderEvent event;
+            event.event = "ue_receiver_normal";
+            event.detail = "receiver completed alignment and entered NORMAL";
+            event.generation =
+                _sync_generation.load(std::memory_order_relaxed);
+            event.host_time_ns =
+                openisac::offline::recorder_host_time_ns();
+            _offline_recorder.emit_event(std::move(event));
+        }
         LOG_G_INFO_M(Sync)
             << "[UE] receiver state NORMAL; downlink and uplink payload traffic may start.";
     }
@@ -3828,7 +4024,10 @@ private:
      * Performs cross-correlation with the local Zadoff-Chu sequence to detect frame start.
      * Also estimates coarse Carrier Frequency Offset (CFO) using Cyclic Prefix (CP) correlation.
      */
-    void process_sync_data(const AlignedVector& sync_data, int64_t sync_time_ns) {
+    void process_sync_data(
+        const AlignedVector& sync_data,
+        int64_t sync_time_ns,
+        openisac::offline::SyncSearchMetadata* diagnostics = nullptr) {
         const size_t symbol_len = cfg_.ofdm.fft_size + cfg_.ofdm.cp_length;
         const bool allow_freq_adjust = _control_time_gates.allow_freq_adjust(sync_time_ns);
         bool issued_freq_adjust = false;
@@ -3837,6 +4036,14 @@ private:
         constexpr float kZcEnergyThreshold = 100.0f;
         constexpr float kSecSyncMetricThreshold = 0.10f;
         constexpr float kCfoTrainingMetricThreshold = 0.10f;
+        openisac::offline::SyncSearchMetadata diagnostic;
+        diagnostic.evaluated = true;
+        diagnostic.secondary_sync_enabled = cfg_.ofdm.enable_sec_sync_symbol;
+        diagnostic.cfo_training_enabled = cfo_training_sequence_enabled(cfg_);
+        diagnostic.zc_root = cfg_.ofdm.zc_root;
+        diagnostic.cfo_training_period_samples =
+            cfg_.ofdm.cfo_training_period_samples;
+        diagnostic.zc_threshold_ratio = kZcEnergyThreshold;
         const size_t local_zc_search_radius = 2 * cfg_.ofdm.cp_length;
         const bool log_sync_profile = LOG_MOD_ON(Sync);
         const bool collect_alias_candidates =
@@ -3862,6 +4069,8 @@ private:
                 cfg_.ofdm.cp_length,
                 cfg_.ofdm.cfo_training_period_samples,
                 cfg_.rf_sampling.sample_rate);
+            diagnostic.cfo_training_metric = std::max<double>(
+                diagnostic.cfo_training_metric, estimate.metric);
             if (log_sync_profile) {
                 LOG_RT_INFO_M(Sync) << "CFO training field estimate: metric="
                               << estimate.metric
@@ -3877,6 +4086,7 @@ private:
                 cfg_.ofdm.fft_size,
                 cfg_.ofdm.cp_length,
                 cfg_.rf_sampling.sample_rate);
+            diagnostic.secondary_sync_metric = sec_result.max_metric;
             if (sec_result.valid && sec_result.max_metric > kSecSyncMetricThreshold) {
                 const int expected_zc_start = sec_result.coarse_symbol_start +
                     static_cast<int>(symbol_len);
@@ -3950,6 +4160,9 @@ private:
             sync_found = (avg_corr > 0.0f) && ((max_corr / avg_corr) > kZcEnergyThreshold);
         }
 
+        diagnostic.sync_found = sync_found;
+        diagnostic.secondary_sync_used = used_sec_sync_symbol;
+
         if (sync_found) {
             _restore_uplink_tx_gain_after_sync();
             _sync_search_gain_sweep.note_sync_found();
@@ -3965,6 +4178,7 @@ private:
                 static_cast<size_t>(cfg_.ofdm.num_symbols*2),
                 (sync_data.size() - symbol_offset) / symbol_len
             );
+            diagnostic.available_symbols = available_symbols;
             
             // Use SyncProcessor for CFO estimation
             if (available_symbols > 0) {
@@ -4022,6 +4236,8 @@ private:
                         (cp_refine.max_corr / cp_refine.avg_corr) > kZcEnergyThreshold) {
                         cfo = cp_refine.cfo_hz;
                         max_pos = cp_refine.max_pos;
+                        max_corr = cp_refine.max_corr;
+                        avg_corr = cp_refine.avg_corr;
                         LOG_RT_INFO_M(Sync) << "CP CFO alias refine: modulo CFO=" << residual_cfo_hz
                                       << " Hz, alias index=" << cp_refine.alias_index
                                       << ", refined CFO=" << cfo << " Hz"
@@ -4031,6 +4247,8 @@ private:
                 
                 LOG_RT_INFO_M(Sync) << "CFO estimate: " << cfo << " Hz (using " << available_symbols
                               << " symbols)";
+                diagnostic.cfo_valid = true;
+                diagnostic.cfo_hz = cfo;
 
                 int predictive_delay_samples = 0;
                 if (cfg_.sync_tracking.predictive_delay) {
@@ -4085,6 +4303,9 @@ private:
                 _clear_frame_queue("fresh alignment scheduled");
                 _schedule_receive_alignment(static_cast<int32_t>(sync_offset_));
                 issued_alignment = true;
+                diagnostic.alignment_scheduled = true;
+                diagnostic.alignment_samples =
+                    sync_offset_.load(std::memory_order_relaxed);
             } else {
                 LOG_RT_WARN_M(Sync) << "No valid symbols for CFO estimation";
             }
@@ -4113,6 +4334,15 @@ private:
                 LOG_RT_INFO_M(Agc) << "Search RX AGC stepped gain to " << search_gain_db
                               << " dB after sync miss";
             }
+        }
+        diagnostic.zc_position_samples = max_pos;
+        diagnostic.zc_peak_power = max_corr;
+        diagnostic.zc_average_power = avg_corr;
+        diagnostic.zc_peak_to_average =
+            avg_corr > 0.0f ? static_cast<double>(max_corr / avg_corr) : 0.0;
+        diagnostic.zc_peak_to_average_db = peak_ratio_db(max_corr, avg_corr);
+        if (diagnostics != nullptr) {
+            *diagnostics = diagnostic;
         }
     }
 
@@ -4258,16 +4488,25 @@ private:
                     continue;
                 }
                 sync_backoff.reset();
-                if (sync_batch->generation !=
-                    _sync_generation.load(std::memory_order_acquire)) {
+                const bool stale_generation =
+                    sync_batch->generation !=
+                    _sync_generation.load(std::memory_order_acquire);
+                if (stale_generation) {
                     LOG_RT_WARN_M(Recovery) << "[UE recovery] dropping stale sync batch"
                                   << ": batch_generation=" << sync_batch->generation
                                   << ", current_generation="
                                   << _sync_generation.load(std::memory_order_acquire);
-                    sync_queue_.consumer_pop();
-                    continue;
                 }
-                process_sync_data(sync_batch->data, sync_batch->usrp_time_ns);
+                openisac::offline::SyncSearchMetadata diagnostics;
+                if (!stale_generation && !sync_batch->capture_only &&
+                    sync_batch->complete) {
+                    process_sync_data(
+                        sync_batch->data,
+                        sync_batch->usrp_time_ns,
+                        &diagnostics);
+                }
+                _buffer_pre_sync_record(
+                    *sync_batch, diagnostics, stale_generation);
                 sync_queue_.consumer_pop();
             } else {
                 if (_cpu_demod_slots.empty()) {
@@ -4368,6 +4607,15 @@ private:
         }
         _stop_cpu_demod_workers(demod_profile);
         _clear_frame_queue("demod pipeline shutdown", false);
+        while (SyncBatch* pending_sync = sync_queue_.consumer_slot()) {
+            openisac::offline::SyncSearchMetadata diagnostics;
+            _buffer_pre_sync_record(
+                *pending_sync,
+                diagnostics,
+                pending_sync->generation !=
+                    _sync_generation.load(std::memory_order_acquire));
+            sync_queue_.consumer_pop();
+        }
         sync_queue_.clear();
         _report_cpu_demod_profile_if_needed(demod_profile, do_eq_breakdown);
         log_process_load();

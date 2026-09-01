@@ -20,10 +20,10 @@ namespace openisac::offline {
 namespace {
 
 constexpr const char* kDatasetSchema = "openisac-offline-dataset";
-constexpr const char* kDatasetVersion = "1.0";
+constexpr const char* kDatasetVersion = "1.1";
 constexpr const char* kFrameSchema = "openisac-offline-frame";
-constexpr const char* kFrameVersion = "1.0";
-constexpr const char* kRecorderVersion = "1.0.0";
+constexpr const char* kFrameVersion = "1.1";
+constexpr const char* kRecorderVersion = "1.1.0";
 
 std::string json_escape(const std::string& value) {
     std::ostringstream out;
@@ -374,6 +374,7 @@ std::string link_direction(CaptureRole role) {
     switch (role) {
     case CaptureRole::BsDownlinkTx:
     case CaptureRole::UeDownlinkRx:
+    case CaptureRole::UeSyncSearchRx:
         return "downlink";
     case CaptureRole::UeUplinkTx:
     case CaptureRole::BsUplinkRx:
@@ -716,6 +717,40 @@ std::optional<std::uint64_t> RecorderManager::reserve_sensing_pair(
     }
 }
 
+std::optional<std::uint64_t> RecorderManager::reserve_pre_sync(
+    std::uint64_t source_batch_index) noexcept
+{
+    if (!accepting() || !config_.capture_pre_sync_raw_iq) {
+        return std::nullopt;
+    }
+    frames_considered_.fetch_add(1, std::memory_order_relaxed);
+    pre_sync_batches_considered_.fetch_add(1, std::memory_order_relaxed);
+    if (source_batch_index < config_.pre_sync_start_batch ||
+        ((source_batch_index - config_.pre_sync_start_batch) %
+         config_.pre_sync_batch_stride) != 0U) {
+        frames_rejected_filter_.fetch_add(1, std::memory_order_relaxed);
+        return std::nullopt;
+    }
+
+    std::uint64_t selected =
+        pre_sync_batches_selected_.load(std::memory_order_relaxed);
+    while (true) {
+        if (selected >= config_.pre_sync_max_batches) {
+            frames_rejected_filter_.fetch_add(1, std::memory_order_relaxed);
+            return std::nullopt;
+        }
+        if (pre_sync_batches_selected_.compare_exchange_weak(
+                selected,
+                selected + 1U,
+                std::memory_order_acq_rel,
+                std::memory_order_relaxed)) {
+            frames_selected_.fetch_add(1, std::memory_order_relaxed);
+            return next_pre_sync_local_capture_index_.fetch_add(
+                1, std::memory_order_relaxed);
+        }
+    }
+}
+
 bool RecorderManager::submit(CaptureRecord&& record) noexcept {
     if (!accepting()) return false;
     const std::uint64_t local_capture_index = record.identity.local_capture_index;
@@ -761,6 +796,42 @@ bool RecorderManager::submit(CaptureRecord&& record) noexcept {
     return true;
 }
 
+bool RecorderManager::submit_wait(CaptureRecord&& record) noexcept {
+    if (!accepting()) return false;
+    const std::uint64_t local_capture_index = record.identity.local_capture_index;
+    const std::uint64_t generation = record.identity.generation;
+    const auto deadline = std::chrono::steady_clock::now() +
+        std::chrono::seconds(30);
+
+    while (accepting() && std::chrono::steady_clock::now() < deadline) {
+        const bool acquired = acquire_producer_slot(
+            record_producer_active_, 4096U);
+        bool queued = false;
+        if (acquired) {
+            queued = records_.try_push(std::move(record));
+            record_producer_active_.clear(std::memory_order_release);
+        }
+        if (queued) {
+            frames_accepted_.fetch_add(1, std::memory_order_relaxed);
+            note_queue_depth(static_cast<std::uint64_t>(records_.size()));
+            wake_.notify_one();
+            return true;
+        }
+        wake_.notify_one();
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+
+    frames_dropped_queue_full_.fetch_add(1, std::memory_order_relaxed);
+    RecorderEvent event;
+    event.event = "recorder_shutdown_drain_failed";
+    event.detail = "timed out while draining in-memory diagnostic capture";
+    event.local_capture_index = local_capture_index;
+    event.generation = generation;
+    event.host_time_ns = recorder_host_time_ns();
+    emit_event(std::move(event));
+    return false;
+}
+
 bool RecorderManager::emit_event(RecorderEvent&& event) noexcept {
     if (!started_.load(std::memory_order_acquire)) return false;
     if (event.host_time_ns == 0) event.host_time_ns = recorder_host_time_ns();
@@ -800,6 +871,10 @@ RecorderStats RecorderManager::stats() const noexcept {
     result.frames_dropped_queue_full =
         frames_dropped_queue_full_.load(std::memory_order_relaxed);
     result.frames_rejected_filter = frames_rejected_filter_.load(std::memory_order_relaxed);
+    result.pre_sync_batches_considered =
+        pre_sync_batches_considered_.load(std::memory_order_relaxed);
+    result.pre_sync_batches_selected =
+        pre_sync_batches_selected_.load(std::memory_order_relaxed);
     result.writer_failures = writer_failures_.load(std::memory_order_relaxed);
     result.events_dropped_queue_full =
         events_dropped_queue_full_.load(std::memory_order_relaxed);
@@ -931,6 +1006,14 @@ void RecorderManager::write_session_start() {
              << "  \"profile\": " << json_quote(to_string(config_.profile)) << ",\n"
              << "  \"start_trigger\": " << json_quote(to_string(config_.start_trigger)) << ",\n"
              << "  \"drop_policy\": " << json_quote(to_string(config_.drop_policy)) << ",\n"
+             << "  \"pre_sync_capture\": {\"enabled\": "
+             << (config_.capture_pre_sync_raw_iq ? "true" : "false")
+             << ", \"start_batch\": " << config_.pre_sync_start_batch
+             << ", \"max_batches\": " << config_.pre_sync_max_batches
+             << ", \"batch_stride\": " << config_.pre_sync_batch_stride
+             << ", \"stop_after_normal\": "
+             << (config_.pre_sync_stop_after_normal ? "true" : "false")
+             << "},\n"
              << "  \"nodes\": [" << json_quote(config_.node_id) << "]\n"
              << "}\n";
     write_text_file(session_root_ / "dataset.json", manifest.str());
@@ -1000,6 +1083,14 @@ void RecorderManager::write_session_final(bool failed) {
              << "  \"profile\": " << json_quote(to_string(config_.profile)) << ",\n"
              << "  \"start_trigger\": " << json_quote(to_string(config_.start_trigger)) << ",\n"
              << "  \"drop_policy\": " << json_quote(to_string(config_.drop_policy)) << ",\n"
+             << "  \"pre_sync_capture\": {\"enabled\": "
+             << (config_.capture_pre_sync_raw_iq ? "true" : "false")
+             << ", \"start_batch\": " << config_.pre_sync_start_batch
+             << ", \"max_batches\": " << config_.pre_sync_max_batches
+             << ", \"batch_stride\": " << config_.pre_sync_batch_stride
+             << ", \"stop_after_normal\": "
+             << (config_.pre_sync_stop_after_normal ? "true" : "false")
+             << "},\n"
              << "  \"nodes\": [" << json_quote(config_.node_id) << "]\n"
              << "}\n";
     replace_text_file_atomic(session_root_ / "dataset.json", manifest.str());
@@ -1015,6 +1106,10 @@ void RecorderManager::write_session_final(bool failed) {
                << "  \"frames_dropped_queue_full\": "
                << current.frames_dropped_queue_full << ",\n"
                << "  \"frames_rejected_filter\": " << current.frames_rejected_filter << ",\n"
+               << "  \"pre_sync_batches_considered\": "
+               << current.pre_sync_batches_considered << ",\n"
+               << "  \"pre_sync_batches_selected\": "
+               << current.pre_sync_batches_selected << ",\n"
                << "  \"writer_failures\": " << current.writer_failures << ",\n"
                << "  \"events_dropped_queue_full\": "
                << current.events_dropped_queue_full << ",\n"
@@ -1101,6 +1196,9 @@ void RecorderManager::write_record(CaptureRecord& record) {
             record.artifacts.raw_iq.data(),
             record.artifacts.raw_iq.size());
         std::ostringstream json;
+        const std::string raw_stage = !record.raw_iq_stage.empty()
+            ? record.raw_iq_stage
+            : (is_tx ? "post_ifft_cp" : "aligned_rx");
         json << "{\"path\": " << json_quote(path)
              << ", \"dtype\": \"<f4-iq-interleaved\""
              << ", \"shape\": [" << record.artifacts.raw_iq.size() * 2U << "]"
@@ -1112,8 +1210,7 @@ void RecorderManager::write_record(CaptureRecord& record) {
              << ", \"contains_full_duplex_period\": "
              << (record.contains_full_duplex_period ? "true" : "false")
              << ", \"digital_scale\": " << finite_number(record.digital_scale)
-             << ", \"stage\": "
-             << json_quote(is_tx ? "post_ifft_cp" : "aligned_rx")
+             << ", \"stage\": " << json_quote(raw_stage)
              << "}";
         add_artifact(name, json.str());
     }
@@ -1524,7 +1621,10 @@ void RecorderManager::write_record(CaptureRecord& record) {
              << "    \"tx_gain_db\": " << finite_number(record.rf.tx_gain_db) << ",\n"
              << "    \"rx_gain_db\": " << finite_number(record.rf.rx_gain_db) << ",\n"
              << "    \"clock_source\": " << json_quote(record.rf.clock_source) << ",\n"
-             << "    \"time_source\": " << json_quote(record.rf.time_source) << "\n"
+             << "    \"time_source\": " << json_quote(record.rf.time_source) << ",\n"
+             << "    \"rx_antenna\": "
+             << (record.rf.rx_antenna.empty()
+                     ? "null" : json_quote(record.rf.rx_antenna)) << "\n"
              << "  },\n"
              << "  \"waveform\": {\"modulation\": "
              << (record.power_control_plan.has_value()
@@ -1565,8 +1665,94 @@ void RecorderManager::write_record(CaptureRecord& record) {
              << ", \"idle_waveform\": "
              << (record.idle_waveform.empty()
                      ? "null" : json_quote(record.idle_waveform))
-             << "},\n"
-             << "  \"configs\": {\n"
+             << "},\n";
+    if (!record.stream.state.empty()) {
+        metadata << "  \"stream\": {\n"
+                 << "    \"source_stream_index\": "
+                 << record.stream.source_stream_index << ",\n"
+                 << "    \"state\": " << json_quote(record.stream.state) << ",\n"
+                 << "    \"requested_sample_count\": "
+                 << record.stream.requested_sample_count << ",\n"
+                 << "    \"transferred_sample_count\": "
+                 << record.stream.transferred_sample_count << ",\n"
+                 << "    \"call_count\": " << record.stream.call_count << ",\n"
+                 << "    \"metadata_entries_dropped\": "
+                 << record.stream.metadata_entries_dropped << ",\n"
+                 << "    \"complete\": "
+                 << (record.stream.complete ? "true" : "false") << ",\n"
+                 << "    \"stale_generation\": "
+                 << (record.stream.stale_generation ? "true" : "false") << ",\n"
+                 << "    \"chunks\": [";
+        for (std::size_t i = 0; i < record.stream.chunks.size(); ++i) {
+            const auto& chunk = record.stream.chunks[i];
+            if (i != 0) metadata << ", ";
+            metadata << "{\"destination_sample_offset\": "
+                     << chunk.destination_sample_offset
+                     << ", \"requested_sample_count\": "
+                     << chunk.requested_sample_count
+                     << ", \"transferred_sample_count\": "
+                     << chunk.transferred_sample_count
+                     << ", \"radio_time_ns\": " << chunk.radio_time_ns
+                     << ", \"host_time_ns\": " << chunk.host_time_ns
+                     << ", \"error_code\": " << json_quote(chunk.error_code)
+                     << ", \"has_time_spec\": "
+                     << (chunk.has_time_spec ? "true" : "false")
+                     << ", \"start_of_burst\": "
+                     << (chunk.start_of_burst ? "true" : "false")
+                     << ", \"end_of_burst\": "
+                     << (chunk.end_of_burst ? "true" : "false")
+                     << ", \"more_fragments\": "
+                     << (chunk.more_fragments ? "true" : "false")
+                     << ", \"fragment_offset\": " << chunk.fragment_offset
+                     << ", \"out_of_sequence\": "
+                     << (chunk.out_of_sequence ? "true" : "false") << "}";
+        }
+        metadata << "]\n  },\n";
+    }
+    if (record.kind == CaptureKind::SyncSearchBatch) {
+        metadata << "  \"sync_search\": {\n"
+                 << "    \"evaluated\": "
+                 << (record.sync_search.evaluated ? "true" : "false") << ",\n"
+                 << "    \"sync_found\": "
+                 << (record.sync_search.sync_found ? "true" : "false") << ",\n"
+                 << "    \"secondary_sync_enabled\": "
+                 << (record.sync_search.secondary_sync_enabled ? "true" : "false") << ",\n"
+                 << "    \"secondary_sync_used\": "
+                 << (record.sync_search.secondary_sync_used ? "true" : "false") << ",\n"
+                 << "    \"cfo_training_enabled\": "
+                 << (record.sync_search.cfo_training_enabled ? "true" : "false") << ",\n"
+                 << "    \"zc_root\": " << record.sync_search.zc_root << ",\n"
+                 << "    \"cfo_training_period_samples\": "
+                 << record.sync_search.cfo_training_period_samples << ",\n"
+                 << "    \"zc_position_samples\": "
+                 << record.sync_search.zc_position_samples << ",\n"
+                 << "    \"zc_peak_power\": "
+                 << finite_number(record.sync_search.zc_peak_power) << ",\n"
+                 << "    \"zc_average_power\": "
+                 << finite_number(record.sync_search.zc_average_power) << ",\n"
+                 << "    \"zc_peak_to_average\": "
+                 << finite_number(record.sync_search.zc_peak_to_average) << ",\n"
+                 << "    \"zc_peak_to_average_db\": "
+                 << finite_number(record.sync_search.zc_peak_to_average_db) << ",\n"
+                 << "    \"zc_threshold_ratio\": "
+                 << finite_number(record.sync_search.zc_threshold_ratio) << ",\n"
+                 << "    \"secondary_sync_metric\": "
+                 << finite_number(record.sync_search.secondary_sync_metric) << ",\n"
+                 << "    \"cfo_training_metric\": "
+                 << finite_number(record.sync_search.cfo_training_metric) << ",\n"
+                 << "    \"cfo_valid\": "
+                 << (record.sync_search.cfo_valid ? "true" : "false") << ",\n"
+                 << "    \"cfo_hz\": "
+                 << finite_number(record.sync_search.cfo_hz) << ",\n"
+                 << "    \"available_symbols\": "
+                 << record.sync_search.available_symbols << ",\n"
+                 << "    \"alignment_scheduled\": "
+                 << (record.sync_search.alignment_scheduled ? "true" : "false") << ",\n"
+                 << "    \"alignment_samples\": "
+                 << record.sync_search.alignment_samples << "\n"
+                 << "  },\n";
+    }
+    metadata << "  \"configs\": {\n"
              << "    \"BS.yaml\": " << bs_snapshot << ",\n"
              << "    \"UE.yaml\": " << ue_snapshot << "\n"
              << "  },\n"

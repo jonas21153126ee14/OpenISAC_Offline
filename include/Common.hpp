@@ -3494,6 +3494,26 @@ inline bool load_offline_recorder_config(
         load_value(section, "start_frame", recorder.start_frame);
         load_value(section, "max_frames", recorder.max_frames);
         load_value(section, "frame_stride", recorder.frame_stride);
+        load_value(
+            section,
+            "capture_pre_sync_raw_iq",
+            recorder.capture_pre_sync_raw_iq);
+        load_value(
+            section,
+            "pre_sync_start_batch",
+            recorder.pre_sync_start_batch);
+        load_value(
+            section,
+            "pre_sync_max_batches",
+            recorder.pre_sync_max_batches);
+        load_value(
+            section,
+            "pre_sync_batch_stride",
+            recorder.pre_sync_batch_stride);
+        load_value(
+            section,
+            "pre_sync_stop_after_normal",
+            recorder.pre_sync_stop_after_normal);
         if (section["drop_policy"]) {
             recorder.drop_policy = openisac::offline::parse_drop_policy(
                 section["drop_policy"].as<std::string>());
@@ -4681,10 +4701,31 @@ inline void log_ue_agc_mode(const Config& cfg) {
 /**
  * @brief Synchronization search batch with source USRP timestamp.
  */
+struct SyncRxCallMetadata {
+    size_t destination_sample_offset = 0;
+    size_t requested_sample_count = 0;
+    size_t transferred_sample_count = 0;
+    int64_t radio_time_ns = -1;
+    int64_t host_time_ns = 0;
+    radio::RxError error_code = radio::RxError::None;
+    bool has_time_spec = false;
+    bool start_of_burst = false;
+    bool end_of_burst = false;
+    bool more_fragments = false;
+    size_t fragment_offset = 0;
+    bool out_of_sequence = false;
+};
+
 struct SyncBatch {
     AlignedVector data;
     int64_t usrp_time_ns = -1;
     uint64_t generation = 0;
+    uint64_t source_stream_index = 0;
+    size_t received_samples = 0;
+    size_t metadata_entries_dropped = 0;
+    bool complete = false;
+    bool capture_only = false;
+    std::vector<SyncRxCallMetadata> rx_calls;
 };
 
 inline int64_t time_spec_to_ns(const radio::TimeSpec& time_spec) {

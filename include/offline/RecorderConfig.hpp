@@ -110,6 +110,16 @@ struct RecorderConfig {
     std::uint64_t frame_stride = 1;
     DropPolicy drop_policy = DropPolicy::DropNewest;
 
+    // UE synchronization-search capture is intentionally independent of the
+    // normal communication trigger/budget.  A first_payload session cannot
+    // arm before synchronization, so enabling this hook always captures from
+    // UE startup while the ordinary roles retain their configured trigger.
+    bool capture_pre_sync_raw_iq = false;
+    std::uint64_t pre_sync_start_batch = 0;
+    std::uint64_t pre_sync_max_batches = 16;
+    std::uint64_t pre_sync_batch_stride = 1;
+    bool pre_sync_stop_after_normal = true;
+
     // Optional values distinguish a YAML override from profile defaults.
     std::optional<bool> save_raw_iq;
     std::optional<bool> save_grid;
@@ -206,6 +216,15 @@ inline void validate_recorder_config(const RecorderConfig& config) {
     }
     if (config.frame_stride < 1) {
         throw std::invalid_argument("offline_recorder.frame_stride must be >= 1");
+    }
+    if (config.pre_sync_batch_stride < 1) {
+        throw std::invalid_argument(
+            "offline_recorder.pre_sync_batch_stride must be >= 1");
+    }
+    if (config.capture_pre_sync_raw_iq && config.pre_sync_max_batches < 1) {
+        throw std::invalid_argument(
+            "offline_recorder.pre_sync_max_batches must be >= 1 when "
+            "capture_pre_sync_raw_iq is enabled");
     }
     if (config.start_trigger == StartTrigger::FirstPayload &&
         config.start_frame != 0) {
