@@ -79,12 +79,12 @@ stdbuf -oL -eL ./UE 2>&1 | tee -i data/sim_record_run001/ue.log
 位置：`~/workarea/OpenISAC_Offline`
 
 ```bash
-python3 -B offline/tests/send_udp_payloads.py \
+python3 -B scripts/udp_sender.py \
   --host 127.0.0.1 --port 50000 \
   --duration 30 --interval 0.001 --payload-bytes 256 \
   2>&1 | tee -i build/data/sim_record_run001/downlink_sender.log
 
-python3 -B offline/tests/send_udp_payloads.py \
+python3 -B scripts/udp_sender.py \
   --host 127.0.0.1 --port 50002 \
   --duration 30 --interval 0.001 --payload-bytes 256 \
   2>&1 | tee -i build/data/sim_record_run001/uplink_sender.log

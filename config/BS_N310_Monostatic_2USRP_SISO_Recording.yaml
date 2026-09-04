@@ -1,5 +1,6 @@
-# Two N310 / two PC SISO baseline: BS downlink/uplink communication plus monostatic sensing.
-# Defaults to independent internal clocks for bring-up; use external/external with a distributor for coherent two-USRP tests.
+# Two N310 / two PC SISO synchronization-diagnostic baseline.
+# Power Control stays disabled until UE reaches stable NORMAL and payload decoding passes.
+# Independent internal clocks are supported for bring-up; use a verified common reference as an A/B test.
 # ===== Radio backend =====
 radio:
   radio_backend: uhd  # Physical USRP; do not start ChannelSimulator
@@ -23,8 +24,8 @@ ofdm_frame:
   fft_size: 1024  # FFT size (subcarrier count)
   cp_length: 128  # Cyclic prefix length (samples)
   sync_pos: 1  # Sync symbol index in one frame
-  enable_sec_sync_symbol: false  # Reserve sync_pos-1 as a duplicate ZC sync symbol
-  enable_cfo_training_sequence: false  # Reserve sync_pos+1 as a repeated CFO training field
+  enable_sec_sync_symbol: true  # Duplicate ZC symbol; must exactly match the UE
+  enable_cfo_training_sequence: true  # Repeated CFO training field; must exactly match the UE
   cfo_training_period_samples: 16  # Repetition period of CFO training field in samples
   num_symbols: 100  # Number of OFDM symbols per frame
   sensing_symbol_num: 100  # Number of symbols used in sensing processing
@@ -140,14 +141,15 @@ logging:
 # ===== Offline Recorder =====
 offline_recorder:
   enable: true
-  output_dir: ./data/n310_monostatic_2usrp_siso_recording
-  dataset_id: n310_monostatic_2usrp_siso_recording_bs
+  output_dir: ./data/n310_2pc_sync_diagnostic
+  dataset_id: n310_2pc_sync_diagnostic_bs
   node_id: bs0
   profile: isac_full
   queue_capacity_frames: 1024
-  start_trigger: first_payload
+  start_trigger: immediate  # Save a pre-UHD BS baseband reference even when the UE never reaches NORMAL
   start_frame: 0
   max_frames: 1000
   frame_stride: 1
   drop_policy: drop_newest
+  save_raw_iq: true
   yaml_snapshots: [BS.yaml, UE.yaml]

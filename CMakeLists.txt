@@ -72,65 +72,6 @@ else()
     target_compile_options(OpenISACOfflineIO PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 
-# if(OPENISAC_BUILD_OFFLINE_TESTS)
-#     enable_testing()
-#     find_package(Python3 3.10 REQUIRED COMPONENTS Interpreter)
-
-#     add_test(
-#         NAME OfflinePythonUnit
-#         COMMAND
-#             ${Python3_EXECUTABLE}
-#             -B
-#             -m unittest discover
-#             -s ${CMAKE_CURRENT_SOURCE_DIR}/offline/tests
-#             -p test_*.py
-#     )
-#     set_tests_properties(
-#         OfflinePythonUnit
-#         PROPERTIES WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-#     )
-
-#     # Phase 4 has an explicit target/test in addition to discovery so CMake
-#     # users can request the replay contract directly and see it by name in CTest.
-#     add_custom_target(
-#         OfflineReplayCheck
-#         COMMAND
-#             ${Python3_EXECUTABLE}
-#             -B
-#             -m unittest offline.tests.test_replay
-#         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-#         VERBATIM
-#     )
-#     add_test(
-#         NAME OfflineReplayPythonUnit
-#         COMMAND
-#             ${Python3_EXECUTABLE}
-#             -B
-#             -m unittest offline.tests.test_replay
-#     )
-#     set_tests_properties(
-#         OfflineReplayPythonUnit
-#         PROPERTIES WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-#     )
-
-#     add_executable(
-#         PowerControlRuntimeUnit
-#         src/power_control/Phase3BsControllerTest.cpp
-#     )
-#     target_link_libraries(PowerControlRuntimeUnit PRIVATE OpenISACPowerControl)
-#     add_test(NAME PowerControlRuntimeUnit COMMAND PowerControlRuntimeUnit)
-
-#     add_executable(
-#         LdpcPacketFlagsUnit
-#         src/offline/LdpcPacketFlagsTest.cpp
-#     )
-#     target_include_directories(LdpcPacketFlagsUnit PRIVATE
-#         ${CMAKE_CURRENT_SOURCE_DIR}/include
-#     )
-#     add_test(NAME LdpcPacketFlagsUnit COMMAND LdpcPacketFlagsUnit)
-
-# endif()
-
 if(OPENISAC_BUILD_OFFLINE_TESTS)
     enable_testing()
     add_executable(
@@ -146,6 +87,15 @@ if(OPENISAC_BUILD_OFFLINE_TESTS)
     )
     target_link_libraries(PowerControlRuntimeUnit PRIVATE OpenISACPowerControl)
     add_test(NAME PowerControlRuntimeUnit COMMAND PowerControlRuntimeUnit)
+
+    add_executable(
+        LdpcPacketFlagsUnit
+        src/offline/LdpcPacketFlagsTest.cpp
+    )
+    target_include_directories(LdpcPacketFlagsUnit PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/include
+    )
+    add_test(NAME LdpcPacketFlagsUnit COMMAND LdpcPacketFlagsUnit)
 endif()
 
 if(NOT OPENISAC_OFFLINE_CORE_ONLY AND NOT OPENISAC_BUILD_OFFLINE_TESTS)

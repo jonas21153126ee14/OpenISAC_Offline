@@ -468,7 +468,7 @@ def _recording_monostatic_issues(
     if recorder.get("enable") is not True:
         errors.append("BS.offline_recorder.enable 必須是 true")
     if recorder.get("profile") != "sensing_full":
-        errors.append("N310 單站必須使用 profile: sensing_full；tx_only 無法分析回波")
+        errors.append("N310 單站必須使用 profile: sensing_full，才能完整錄製 TX/RX sensing artifacts")
     if recorder.get("start_trigger") != "immediate":
         errors.append("N310 單站 sensing-only 錄製必須使用 start_trigger: immediate")
     if int(recorder.get("queue_capacity_frames", 0) or 0) < 1:

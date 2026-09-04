@@ -8,7 +8,7 @@
 4. CPU isolation、NIC IRQ、CPU governor、socket buffer 與儲存最佳化；
 5. 啟動前、執行中、停止後的檢測與驗收。
 
-Power Control 的完整階段測試另見 [N310 Monostatic 實作與動態 Power Control 完整手冊](N310_Monostatic_Implementation_Manual_zh-TW.md)；發生異常時依 [N310 Monostatic 逐步排錯手冊](N310_Monostatic_Troubleshooting_Manual_zh-TW.md) 定位。本文件負責把硬體與 PC 帶到「可安全啟動 OpenISAC」的狀態。
+Power Control 的完整階段測試請參考 [Power Control 文件](Power_Control/README.md)；硬體初始化、啟動與故障定位統一由本文件維護。
 
 ---
 
@@ -963,7 +963,7 @@ BS PC 送 downlink：
 
 ```bash
 cd "$OPENISAC_ROOT"
-python3 -B offline/tests/send_udp_payloads.py \
+python3 -B scripts/udp_sender.py \
   --host 127.0.0.1 --port 50000 \
   --duration 30 --interval 0.001 --payload-bytes 256 \
   |& tee "build/run/$RUN_ID/downlink_sender.log"
@@ -973,7 +973,7 @@ UE PC 啟用 uplink後才送：
 
 ```bash
 cd "$OPENISAC_ROOT"
-python3 -B offline/tests/send_udp_payloads.py \
+python3 -B scripts/udp_sender.py \
   --host 127.0.0.1 --port 50002 \
   --duration 30 --interval 0.001 --payload-bytes 256 \
   |& tee "build/run/$RUN_ID/uplink_sender.log"
@@ -1076,7 +1076,7 @@ UE PC 同樣檢查 `ue.log`。單一初始化 warning 可保存後判讀；持�
 | matched/effective payload TX coverage <80% | sender時序、sync reset、共同 sequence | frame budget、CPU/NIC drop | 改用 RX frames 當分母或只報少數 matched frame 的低 BER |
 | Sensing 無回波 | RX2 實際選擇、RF leakage、geometry | alignment、range window、MTI | 從 TX-only資料推測 RX 回波 |
 
-完整逐條排查請使用 [N310 Monostatic 逐步排錯手冊](N310_Monostatic_Troubleshooting_Manual_zh-TW.md)。
+完整逐條排查依本章故障矩陣與前述分層檢查順序進行。
 
 ---
 
@@ -1107,7 +1107,7 @@ UE PC 同樣檢查 `ue.log`。單一初始化 warning 可保存後判讀；持�
 - 外部同步 Run 任一 N310 unlock；
 - Recorder 容量不足；
 - UE RX antenna 實際選擇未確認；
-- monostatic preflight channel 契約仍與 runtime 架構衝突；
+- monostatic preflight 與 runtime 的 channel／antenna 契約不一致；
 - 任何既有 Dataset 可能被覆寫。
 
 ### 17.3 Run 後合格

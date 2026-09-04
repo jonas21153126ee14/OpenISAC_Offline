@@ -1,6 +1,6 @@
 # OpenISAC YAML 完整設定指南
 
-本文件以目前的 `include/Common.hpp`、`include/offline/RecorderConfig.hpp` 與八份正式 YAML 範本為準，
+本文件以目前的 `include/Common.hpp`、`include/offline/RecorderConfig.hpp` 與九份正式 YAML 範本為準，
 列出 BS、UE、ChannelSimulator、Offline Recorder 與 Power Control 會讀取的設定。
 
 ## 1. 設定檔與使用規則
@@ -10,8 +10,8 @@
 | `config/BS_Sim_Record.yaml` | BS 模擬、Offline 錄製與 Power Control 基線 |
 | `config/UE_Sim_Record.yaml` | UE 模擬、Offline 錄製與 Power Control 基線 |
 | `config/BS_N310_Monostatic_1USRP.yaml` | 單台 N310、無 UE：Monostatic CSI 驅動 BS 本機動態 Power Control |
-| `config/BS_N310_Monostatic_2USRP_SISO_Recording.yaml` | 兩台 N310 的 BS 純錄製基準 |
-| `config/UE_N310_Monostatic_2USRP_SISO_Recording.yaml` | 兩台 N310 的 UE 純錄製基準 |
+| `config/BS_N310_Monostatic_2USRP_SISO_Recording.yaml` | 雙 PC／雙 N310 的 BS 同步診斷基準；Power Control 關閉、secondary sync/CFO training 開啟 |
+| `config/UE_N310_Monostatic_2USRP_SISO_Recording.yaml` | 雙 PC／雙 N310 的 UE 同步診斷基準；同步 log 與 pre-sync raw IQ 開啟 |
 | `config/BS_N310_Monostatic_2USRP_SISO_Fixed_Constellation_Power_Control.yaml` | 兩台 N310 的 BS 固定 16 星座 Power Control |
 | `config/UE_N310_Monostatic_2USRP_SISO_Fixed_Constellation_Power_Control.yaml` | 兩台 N310 的 UE 固定 16 星座 Power Control |
 | `config/BS_N310_Monostatic_2USRP_SISO_Dynamic_Power_Control.yaml` | 兩台 N310 的 BS 動態 Power Control |

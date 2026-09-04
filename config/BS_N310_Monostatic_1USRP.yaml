@@ -155,7 +155,7 @@ offline_recorder:
   output_dir: ./data/n310_monostatic_1usrp
   dataset_id: n310_monostatic_1usrp_bs
   node_id: bs0
-  profile: isac_full
+  profile: sensing_full
   queue_capacity_frames: 1024
   start_trigger: immediate
   start_frame: 0

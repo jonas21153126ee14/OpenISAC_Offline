@@ -78,7 +78,7 @@ cmake --build build --parallel
 - 兩台 N310 固定七星座：`config/BS_N310_Monostatic_2USRP_SISO_Fixed_Constellation_Power_Control.yaml`、`config/UE_N310_Monostatic_2USRP_SISO_Fixed_Constellation_Power_Control.yaml`。
 - 兩台 N310 動態 Power Control：`config/BS_N310_Monostatic_2USRP_SISO_Dynamic_Power_Control.yaml`、`config/UE_N310_Monostatic_2USRP_SISO_Dynamic_Power_Control.yaml`。
 - 所有欄位請查閱[完整 YAML 設定指南](docs/Config_Setting.md)。
-- 異常訊息請查閱[常見問題與解法](docs/Common_Issues_And_Solutions_zh-TW.md)。
+- 異常訊息請查閱[實體實作指南的排錯章節](docs/Implenment_Guide.md#16-故障矩陣)。
 
 ## 3. 只選擇資料夾檢查錄製結果
 

@@ -95,11 +95,12 @@ Power Control 目前由啟動時 YAML 控制；`control_port` 不能即時切換
 
 ## 6. 相關文件與設定
 
+- [USRP N310 實體測試快速診斷手冊](N310_Fast_Diagnosis_Playbook_zh-TW.md)
 - [Power Control 手動模擬操作](Manual_Power_Control_Simulation_zh-TW.md)
 - [VMware 動態模擬問題、修正與 r08 結果](VMware_Dynamic_Power_Control_Troubleshooting_zh-TW.md)
 - [完整 YAML 設定說明](../Config_Setting.md)
 - [Offline 系統介紹](../Offline/Offline_System_Architecture_zh-TW.md)
-- [兩台 N310／兩台 PC 實驗清單](../USRP_N310_2PC_4Antenna_Experiment_Checklist_zh-TW.md)
+- [N310 實體操作與驗收清單](../Implenment_Guide.md)
 - `config/BS_Sim_Record.yaml`、`config/UE_Sim_Record.yaml`：模擬基線。
 - `scripts/run_standalone_monostatic_case.bash`：單機無 UE 動態模擬。
 - `scripts/run_joint_csi_ab_case.bash`：BS＋UE Joint CSI 動態模擬。

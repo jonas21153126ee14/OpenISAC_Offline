@@ -153,7 +153,7 @@ UE 先啟動可先完成 FFTW、demod 與 LDPC worker cold-start，避免 BS rec
 先送 uplink 一般 payload 到 BS 的 UDP port `50002`：
 
 ```bash
-python3 -B "$ROOT/offline/tests/send_udp_payloads.py" \
+python3 -B "$ROOT/scripts/udp_sender.py" \
   --port 50002 --duration 6 --interval 0.01 --payload-bytes 256 \
   >logs/uplink_sender.log 2>&1 &
 UL_SENDER_PID=$!
@@ -168,7 +168,7 @@ until grep -q 'UE ACK accepted' logs/bs.log; do sleep 0.05; done
 ACK 之後必須立即送一般 downlink payload 到 port `50000`，才會真正 activation：
 
 ```bash
-python3 -B "$ROOT/offline/tests/send_udp_payloads.py" \
+python3 -B "$ROOT/scripts/udp_sender.py" \
   --port 50000 --duration 4 --interval 0.005 --payload-bytes 256 \
   >logs/downlink_sender.log 2>&1 &
 DL_SENDER_PID=$!
@@ -204,10 +204,14 @@ python3 -B scripts/check_recording.py \
   "$RECORDING" \
   --output "$RECORDING/analysis/recording_check.json"
 
-python3 -B offline/tests/validate_power_control_isac_point.py \
+python3 -B scripts/analyze_communication_recording.py \
   "$RECORDING" \
-  --mode communication \
-  --output "$RESULT_DIR/point_validation.json"
+  --output "$RESULT_DIR/communication" \
+  --no-open-plots
+
+python3 -B scripts/analyze_power_control_safety.py \
+  "$RECORDING" \
+  --output "$RESULT_DIR/power_control_safety"
 
 grep -ERn \
   'ERROR|RX frame queue full|err_beyond_cp|writer failure|dropping packet|invalid plan announcement' \
@@ -242,10 +246,10 @@ grep -ERn \
 
 **現象：** configure 工具把 result path 當成 channel profile，立即拒絕執行。
 
-**根因：** `run_power_control_isac_point.bash` 的實際介面是：
+**根因：** 現行 `run_joint_csi_ab_case.bash` 的介面是：
 
 ```text
-BUILD_DIR NEW_OUTPUT_DIR CHANNEL_PROFILE SNR_DB RESULT_DIR [RUN_SECONDS]
+ROOT SOURCE PROFILE SNR_DB OUTPUT_ROOT RUN_SECONDS
 ```
 
 **錯誤概念：** 把 `RESULT_DIR` 放在 `CHANNEL_PROFILE` 前。
@@ -253,8 +257,8 @@ BUILD_DIR NEW_OUTPUT_DIR CHANNEL_PROFILE SNR_DB RESULT_DIR [RUN_SECONDS]
 **正確形式：**
 
 ```bash
-bash offline/tests/run_power_control_isac_point.bash \
-  build OUTPUT_DIR flat_awgn 20 RESULT_DIR 12
+bash scripts/run_joint_csi_ab_case.bash \
+  "$PWD" analytic flat_awgn 20 "$PWD/vmware_results/run01" 12
 ```
 
 ### 4.5 r02：UDP sender 太早啟動，缺少 downlink ground truth
