@@ -39,7 +39,9 @@ power_control:
   optimizer_standalone_monostatic: true
   optimizer_average_power: 1.0
   optimizer_peak_power: 4.0
-  optimizer_minimum_average_rate: 0.0
+  # Standalone waveform-design floor. 6.0 preserves joint constellation and
+  # power selection; 0.0 degenerates to the sensing-optimal all-QPSK solution.
+  optimizer_minimum_average_rate: 6.0
   optimizer_ber_threshold: 0.0001  # Ignored by standalone sensing-only optimization
   optimizer_communication_noise: 0.000001  # Ignored without a UE communication link
   optimizer_coherent_symbols: 16

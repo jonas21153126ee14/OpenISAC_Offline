@@ -351,7 +351,7 @@ power_control:
   optimizer_enabled: true
   optimizer_sensing_csi_source: monostatic
   optimizer_standalone_monostatic: true
-  optimizer_minimum_average_rate: 0.0
+  optimizer_minimum_average_rate: 6.0
   dynamic_enabled: true
 uplink:
   enabled: false
@@ -366,7 +366,7 @@ BS 由 Monostatic CSI 產生 sensing-only plan，在本機 staging／activation�
 | --- | --- |
 | `optimizer_average_power` | 全部 subcarrier 的平均線性功率限制。 |
 | `optimizer_peak_power` | 單一 subcarrier 的線性功率限制。 |
-| `optimizer_minimum_average_rate` | 最低平均 bits/RE；提高會迫使較高階星座。 |
+| `optimizer_minimum_average_rate` | 最低平均 bits/RE；standalone 預設 `6.0` 以保留星座＋功率聯合選擇，設 `0` 會退化為全 QPSK。 |
 | `optimizer_ber_threshold` | optimizer 模型的 BER 限制，不是量測 BER。 |
 | `optimizer_communication_noise` | optimizer 內部模型雜訊，不等於 ChannelSimulator SNR。 |
 | `optimizer_sensing_csi_source` | `analytic` 使用解析式目標；`monostatic` 使用 BS 感知 CSI。 |
@@ -389,7 +389,7 @@ bash scripts/run_standalone_monostatic_case.bash \
   "$PWD" graded_multitap_tdl 22 "$OUT" 4
 ```
 
-腳本只啟動 `ChannelSimulator` 與 `BS`，等待 `power_control_plan_staged_local` 後送 UDP `50000`，並要求出現 `power_control_plan_activated_bs`。
+腳本只啟動 `ChannelSimulator` 與 `BS`；預設不送 UDP，並要求本地計畫自行出現 `power_control_plan_staged_local` 與 `power_control_plan_activated_bs`。如需同時測試通訊 payload，可在命令最後加上 `udp`。
 
 ### 5.7 自動執行 analytic／monostatic A/B
 

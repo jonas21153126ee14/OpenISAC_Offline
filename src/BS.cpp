@@ -30,10 +30,48 @@
 #include <unordered_map>
 #include <memory>
 #include <filesystem>
+#include <numeric>
+#include <sstream>
 
 // Type aliases are now defined in Common.hpp
 
 namespace {
+
+std::string power_control_allocation_summary(
+    const openisac::power_control::AllocationPlan& plan)
+{
+    std::ostringstream summary;
+    summary << "constellation_counts=";
+    bool wrote_count = false;
+    for (const auto& constellation :
+         openisac::power_control::constellation_catalog()) {
+        const auto count = std::count(
+            plan.constellation_ids.begin(),
+            plan.constellation_ids.end(),
+            constellation.id);
+        if (count == 0) continue;
+        if (wrote_count) summary << '|';
+        summary << constellation.name << ':' << count;
+        wrote_count = true;
+    }
+    if (plan.power_linear.empty()) return summary.str();
+    const auto [minimum, maximum] = std::minmax_element(
+        plan.power_linear.begin(), plan.power_linear.end());
+    const double mean = std::accumulate(
+        plan.power_linear.begin(), plan.power_linear.end(), 0.0) /
+        static_cast<double>(plan.power_linear.size());
+    double variance = 0.0;
+    for (const double power : plan.power_linear) {
+        const double delta = power - mean;
+        variance += delta * delta;
+    }
+    variance /= static_cast<double>(plan.power_linear.size());
+    summary << ", power_min=" << *minimum
+            << ", power_mean=" << mean
+            << ", power_max=" << *maximum
+            << ", power_std=" << std::sqrt(variance);
+    return summary.str();
+}
 
 double power_control_digital_backoff(
     const std::optional<openisac::power_control::AllocationPlan>& plan)
@@ -183,6 +221,8 @@ struct QueuedTxFrame {
     AlignedVector samples;
     std::shared_ptr<const SymbolVector> symbols;
     std::unique_ptr<openisac::offline::CaptureRecord> offline_capture;
+    std::optional<std::uint64_t> power_control_plan_id;
+    std::uint8_t power_control_plan_tag{0};
     int64_t ingest_time_ns{0};    // T1: UDP packet received by _udp_recv_proc
     int64_t encoded_time_ns{0};   // T2: packet pushed into _data_packet_buffer (after LDPC encode)
     int64_t mod_done_time_ns{0};  // T3: frame pushed into _circular_buffer (after IFFT/CP)
@@ -1336,7 +1376,10 @@ private:
                                ? "monostatic"
                                : "analytic");
                 if (candidate.standalone_monostatic) {
-                    detail << ", communication_constraints=disabled";
+                    detail
+                        << ", communication_ber_constraints=disabled"
+                        << ", constellation_rate_constraint="
+                        << result.plan.minimum_average_rate;
                 }
                 if (candidate.sensing_csi.has_value()) {
                     const auto sensing_frame =
@@ -1358,7 +1401,9 @@ private:
                 }
                 detail
                        << ", average_rate=" << rate
-                       << ", maximum_power=" << maximum_power;
+                       << ", maximum_power=" << maximum_power
+                       << ", "
+                       << power_control_allocation_summary(result.plan);
                 openisac::offline::RecorderEvent event;
                 event.event = "power_control_candidate_generated";
                 event.detail = detail.str();
@@ -2291,29 +2336,13 @@ private:
                     if (power_control_fixed_mode_enabled(
                             _cfg.power_control)) {
                         const auto& plan = _cfg.power_control.static_plan;
-                        const auto& constellation =
-                            openisac::power_control::constellation_definition(
-                                plan.constellation_ids[k]);
                         // Preserve the deterministic low-correlation idle
                         // pattern. Repeating label 0 across the full band can
                         // create a large time-domain impulse for square QAM.
                         const auto qpsk_reference =
                             _pregen_symbols[pregen_offset + di];
-                        const auto idle_label =
-                            openisac::power_control::nearest_bit_label(
-                                constellation,
-                                {static_cast<double>(qpsk_reference.real()),
-                                 static_cast<double>(qpsk_reference.imag())});
-                        const auto& idle_point =
-                            openisac::power_control::point_for_label(
-                                constellation, idle_label);
-                        const double scale =
-                            std::sqrt(plan.power_linear[k]);
-                        template_symbol[k] = {
-                            static_cast<float>(
-                                idle_point.symbol.real() * scale),
-                            static_cast<float>(
-                                idle_point.symbol.imag() * scale)};
+                        template_symbol[k] = openisac::power_control::
+                            modulate_idle_reference(plan, k, qpsk_reference);
                     }
                 }
             }
@@ -2697,7 +2726,11 @@ private:
                 selected_plan = _phase4_plan_controller->tx_plan(
                     _next_tx_frame_seq.load(
                         std::memory_order_relaxed));
-                if (selected_plan.has_value() &&
+                // Joint BS+UE keeps its established encoder-side activation
+                // event. Standalone activation is emitted by _tx_proc for the
+                // first frame that actually carries the plan.
+                if (!_cfg.power_control.phase3.standalone_monostatic &&
+                    selected_plan.has_value() &&
                     (!before.has_value() ||
                      before->plan_id != selected_plan->plan_id)) {
                     openisac::offline::RecorderEvent event;
@@ -3506,6 +3539,10 @@ private:
         packet_truth.reserve(16);
         std::optional<openisac::power_control::AllocationPlan>
             frame_power_control_plan;
+        // Allocate the cache before the frame loop. Plan changes only rewrite
+        // existing storage instead of allocating in the steady-state RT path.
+        SymbolVector dynamic_idle_templates = _symbol_templates;
+        std::optional<std::uint64_t> dynamic_idle_template_plan_id;
 
         while (_running.load()) {
             frame_start = Clock::now(); // Record frame start time
@@ -3695,6 +3732,62 @@ private:
                     "BS communication TX received its first user payload");
             }
 
+            // Standalone monostatic sensing must not depend on application UDP
+            // traffic. A newly generated frame is queued behind the frames
+            // already buffered, so this is a conservative lower bound for its
+            // eventual air sequence. The controller therefore cannot activate
+            // a plan before its requested activation frame.
+            if (modulated_data_pool.empty() &&
+                _cfg.power_control.phase3.standalone_monostatic &&
+                _phase4_plan_controller) {
+                const std::uint64_t earliest_air_frame =
+                    _next_tx_frame_seq.load(std::memory_order_relaxed) +
+                    static_cast<std::uint64_t>(_circular_buffer.size());
+                frame_power_control_plan =
+                    _phase4_plan_controller->tx_plan(earliest_air_frame);
+            }
+
+            const SymbolVector* frame_symbol_templates = &_symbol_templates;
+            if (frame_power_control_plan.has_value()) {
+                if (!dynamic_idle_template_plan_id.has_value() ||
+                    *dynamic_idle_template_plan_id !=
+                        frame_power_control_plan->plan_id) {
+                    dynamic_idle_templates = _symbol_templates;
+                    for (size_t symbol = 0;
+                         symbol < _cfg.ofdm.num_symbols;
+                         ++symbol) {
+                        if (is_reserved_sync_symbol(_cfg, symbol)) continue;
+                        const int data_symbol_idx_int =
+                            _data_resource_layout
+                                .actual_symbol_to_data_symbol[symbol];
+                        if (data_symbol_idx_int < 0) continue;
+                        const size_t data_symbol_idx =
+                            static_cast<size_t>(data_symbol_idx_int);
+                        const size_t payload_begin =
+                            _data_resource_layout
+                                .payload_offsets[data_symbol_idx];
+                        const size_t payload_end =
+                            _data_resource_layout
+                                .payload_offsets[data_symbol_idx + 1];
+                        for (size_t payload_idx = payload_begin;
+                             payload_idx < payload_end;
+                             ++payload_idx) {
+                            const size_t subcarrier = static_cast<size_t>(
+                                _payload_subcarrier_indices_flat[payload_idx]);
+                            dynamic_idle_templates[symbol][subcarrier] =
+                                openisac::power_control::
+                                    modulate_idle_reference(
+                                        *frame_power_control_plan,
+                                        subcarrier,
+                                        _symbol_templates[symbol][subcarrier]);
+                        }
+                    }
+                    dynamic_idle_template_plan_id =
+                        frame_power_control_plan->plan_id;
+                }
+                frame_symbol_templates = &dynamic_idle_templates;
+            }
+
             double symbol_gen_time = 0.0;
             double ifft_time = 0.0;
             double cp_write_time = 0.0;
@@ -3717,7 +3810,7 @@ private:
                 }
 
                 prof_step_start = ProfileClock::now();
-                std::memcpy(_fft_in.data(), _symbol_templates[i].data(),
+                std::memcpy(_fft_in.data(), (*frame_symbol_templates)[i].data(),
                             _cfg.ofdm.fft_size * sizeof(std::complex<float>));
                 if (!is_reserved_sync_symbol(_cfg, i)) {
                     const int data_symbol_idx_int = _data_resource_layout.actual_symbol_to_data_symbol[i];
@@ -3815,6 +3908,13 @@ private:
                         queued_frame.offline_capture->identity.local_capture_index =
                             *local_capture_index;
                     }
+                }
+                if (frame_power_control_plan.has_value()) {
+                    queued_frame.power_control_plan_id =
+                        frame_power_control_plan->plan_id;
+                    queued_frame.power_control_plan_tag =
+                        openisac::power_control::allocation_plan_tag(
+                            *frame_power_control_plan);
                 }
                 queued_frame.samples = std::move(current_frame);
                 queued_frame.symbols = current_symbols;
@@ -3917,6 +4017,7 @@ private:
         long long next_frame_ticks = _start_time.to_ticks(tick_rate);
         uint64_t handled_time_error_count = _tx_time_error_count.load(std::memory_order_relaxed);
         bool next_frame_starts_burst = true;
+        std::optional<std::uint64_t> last_emitted_power_control_plan_id;
 
         if (_tx_dev->supports(radio::Capability::TimedTx) &&
             _tx_dev->supports(radio::Capability::FreeRunningClock)) {
@@ -4067,6 +4168,28 @@ private:
                     frame_to_send.offline_capture
                         ? &frame_to_send.offline_capture->stream : nullptr);
                 const bool complete_send = sent == frame_to_send.samples.size();
+                if (_phase4_plan_controller &&
+                    _cfg.power_control.phase3.standalone_monostatic &&
+                    complete_send &&
+                    frame_to_send.power_control_plan_id.has_value() &&
+                    (!last_emitted_power_control_plan_id.has_value() ||
+                     *last_emitted_power_control_plan_id !=
+                         *frame_to_send.power_control_plan_id)) {
+                    openisac::offline::RecorderEvent event;
+                    event.event = "power_control_plan_activated_bs";
+                    event.detail =
+                        "plan_id=" + std::to_string(
+                            *frame_to_send.power_control_plan_id) +
+                        ", plan_tag=" + std::to_string(
+                            static_cast<unsigned int>(
+                                frame_to_send.power_control_plan_tag));
+                    event.air_frame_seq = air_frame_seq;
+                    event.host_time_ns =
+                        openisac::offline::recorder_host_time_ns();
+                    _offline_recorder.emit_event(std::move(event));
+                    last_emitted_power_control_plan_id =
+                        frame_to_send.power_control_plan_id;
+                }
                 if (sent < frame_to_send.samples.size()) {
                     // In sim mode a short send after the hub stops is a clean shutdown,
                     // not a radio underflow — skip the underflow restart to avoid

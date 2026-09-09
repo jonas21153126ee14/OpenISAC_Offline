@@ -54,11 +54,6 @@ void require_valid_phase3_bs_config(
         throw std::invalid_argument(
             "Power_Control_Phase3 standalone mode requires monostatic CSI");
     }
-    if (config.standalone_monostatic &&
-        config.optimizer.minimum_average_rate != 0.0) {
-        throw std::invalid_argument(
-            "standalone monostatic Power Control requires optimizer_minimum_average_rate=0");
-    }
     // The Phase 2 optimizer performs its remaining parameter validation when
     // a candidate is generated. Validate the constraints needed by the CSI
     // front end here so configuration errors fail before the BS starts.
@@ -329,10 +324,11 @@ Phase3PlanCandidate generate_phase3_standalone_monostatic_plan_candidate(
     auto optimizer = config.optimizer;
     optimizer.plan_id =
         config.plan_id_base + monostatic_csi.update_sequence;
-    // No UE exists in this mode.  Use a deliberately non-binding synthetic
-    // communication model and expose zero minimum rate in the resulting plan;
-    // the monostatic CSI is used only by the sensing objective.
-    optimizer.minimum_average_rate = 0.0;
+    // No UE exists in this mode, so BER feasibility uses a deliberately
+    // non-binding synthetic communication model. Keep the configured minimum
+    // average constellation rate: it is the standalone waveform-design
+    // constraint that prevents the joint constellation/power problem from
+    // collapsing to the sensing-optimal all-QPSK solution.
     optimizer.communication_noise = 1.0e-12;
     const std::vector<double> unconstrained_communication_gains(
         fft_size, 1.0);

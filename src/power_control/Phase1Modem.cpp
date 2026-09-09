@@ -146,6 +146,24 @@ std::complex<float> modulate_payload_label(
         static_cast<float>(point.symbol.imag() * scale)};
 }
 
+std::complex<float> modulate_idle_reference(
+    const AllocationPlan& plan,
+    std::size_t subcarrier,
+    std::complex<float> reference)
+{
+    if (subcarrier >= plan.constellation_ids.size()) {
+        throw std::out_of_range(
+            "Power_Control_Phase1 idle subcarrier is outside the allocation plan");
+    }
+    const auto& constellation = constellation_definition(
+        plan.constellation_ids[subcarrier]);
+    const auto label = nearest_bit_label(
+        constellation,
+        {static_cast<double>(reference.real()),
+         static_cast<double>(reference.imag())});
+    return modulate_payload_label(plan, subcarrier, label);
+}
+
 PayloadMapResult map_payload_bits(
     const AllocationPlan& plan,
     const std::vector<int>& resource_subcarriers,

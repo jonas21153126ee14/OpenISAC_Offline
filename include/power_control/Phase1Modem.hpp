@@ -44,6 +44,16 @@ std::complex<float> modulate_payload_label(
     std::size_t subcarrier,
     std::uint16_t label);
 
+/**
+ * Map a deterministic legacy-QPSK reference onto the constellation and power
+ * selected for one subcarrier. This keeps idle sensing RE deterministic while
+ * making them obey the active allocation plan.
+ */
+std::complex<float> modulate_idle_reference(
+    const AllocationPlan& plan,
+    std::size_t subcarrier,
+    std::complex<float> reference);
+
 PayloadMapResult map_payload_bits(
     const AllocationPlan& plan,
     const std::vector<int>& resource_subcarriers,

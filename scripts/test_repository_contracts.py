@@ -73,6 +73,10 @@ class RepositoryContractsTest(unittest.TestCase):
             shutil.copyfile(source, launch_dir / "BS.yaml")
             errors, _ = _recording_monostatic_issues(config, launch_dir)
         self.assertEqual(errors, [])
+        self.assertGreaterEqual(
+            float(config["power_control"]["optimizer_minimum_average_rate"]),
+            6.0,
+        )
 
 
 if __name__ == "__main__":

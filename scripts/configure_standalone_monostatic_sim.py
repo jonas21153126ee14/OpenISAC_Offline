@@ -24,6 +24,7 @@ def main() -> int:
     parser.add_argument("--activation-lead-frames", type=int, default=256)
     parser.add_argument("--record-start-frame", type=int, default=300)
     parser.add_argument("--max-frames", type=int, default=120)
+    parser.add_argument("--minimum-average-rate", type=float, default=6.0)
     args = parser.parse_args()
 
     import yaml
@@ -56,7 +57,7 @@ def main() -> int:
         "optimizer_standalone_monostatic": True,
         "optimizer_average_power": 6.0,
         "optimizer_peak_power": 10.0,
-        "optimizer_minimum_average_rate": 0.0,
+        "optimizer_minimum_average_rate": args.minimum_average_rate,
         "optimizer_ber_threshold": 0.0001,
         "optimizer_communication_noise": 0.0094,
         "optimizer_coherent_symbols": 16,
@@ -107,6 +108,7 @@ def main() -> int:
                 "experiment": "standalone BS monostatic dynamic Power Control",
                 "channel_profile": args.channel_profile,
                 "target_snr_db": args.snr_db,
+                "minimum_average_rate": args.minimum_average_rate,
                 "dataset_id": f"{token}_bs",
             },
             indent=2,

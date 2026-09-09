@@ -19,8 +19,9 @@ BS announcement ─► UE stage／ACK ─► BS accept ─► 一般 DL payload 
 
 `optimizer_sensing_csi_source: analytic` 保留原本解析式感知目標；`monostatic` 則使用 BS 校正後、
 MTI 前的逐子載波感知通道功率。兩者都以 uplink communication CSI 約束 BER 與最低資料率。
-例外是 `optimizer_standalone_monostatic: true`：無 UE／uplink，通訊限制停用，BS 只依 Monostatic CSI
-產生並在本機啟用 sensing-only plan。
+例外是 `optimizer_standalone_monostatic: true`：無 UE／uplink，BER 限制停用，但保留
+`optimizer_minimum_average_rate` 作為感測波形的平均星座 bits/RE 下限；BS 依 Monostatic CSI 聯合選擇
+星座與功率，並在本機啟用 plan。
 
 支援 16 種星座：`QPSK`、`16QAM`、`64QAM`、`256QAM`、`8APSK`、`16APSK`、`32APSK`、
 `A-64APSK`、`B-64APSK`、`C-64APSK`、`D-16APSK`、`E-16APSK`、`F-16APSK`、
@@ -56,18 +57,19 @@ Power Control 目前由啟動時 YAML 控制；`control_port` 不能即時切換
 | 關閉 | `enabled/optimizer_enabled/dynamic_enabled: false` | 三者皆 false |
 | 固定配置 | `enabled: true`，optimizer/dynamic false，填入固定 plan | 使用完全相同 plan |
 | 動態 Joint CSI | `enabled/optimizer_enabled/dynamic_enabled: true`，source 設為 `monostatic` | enabled/dynamic true、optimizer false |
-| 單 N310 動態感知 | 同上，另設 `optimizer_standalone_monostatic: true`、最低 rate `0` | 不啟動 UE |
+| 單 N310 動態感知 | 同上，另設 `optimizer_standalone_monostatic: true`、最低 rate `6` | 不啟動 UE |
 
 動態模式另需：BS／UE `uplink.enabled: true`、BS 至少一個 sensing RX channel，以及一般 DL UDP `50000`
 觸發 activation。模擬啟動順序為 `ChannelSimulator → UE 預熱 → BS → UE NORMAL → UDP`。
 
-單 N310 standalone 模式例外：`uplink.enabled: false`，只啟動 BS；仍需送 UDP `50000`，因目前 plan
-只套用 downlink payload RE。
+單 N310 standalone 模式例外：`uplink.enabled: false`，只啟動 BS；idle sensing waveform 也會套用本地
+啟用的星座與功率 plan，不需要 UDP `50000`。
 
 主要調整項目：
 
 - `optimizer_average_power`／`optimizer_peak_power`：數位平均／單載波峰值限制。
-- `optimizer_minimum_average_rate`：通訊最低平均 bits/RE。
+- `optimizer_minimum_average_rate`：Joint 模式為通訊最低平均 bits/RE；standalone 模式為感測波形的
+  平均星座 bits/RE 下限。設成 `0` 會使純感測最佳解退化為全 QPSK。
 - `optimizer_sensing_mode`: `MF` 或 `RF`。
 - `optimizer_sensing_csi_source`: `analytic` 或 `monostatic`。
 - `optimizer_standalone_monostatic`: 無 UE 時設為 `true`。

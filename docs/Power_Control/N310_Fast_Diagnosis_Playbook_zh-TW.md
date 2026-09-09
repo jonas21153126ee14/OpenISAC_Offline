@@ -99,7 +99,7 @@ power_control:
   optimizer_enabled: true
   optimizer_sensing_csi_source: monostatic
   optimizer_standalone_monostatic: true
-  optimizer_minimum_average_rate: 0.0
+  optimizer_minimum_average_rate: 6.0
   dynamic_enabled: true
 uplink:
   enabled: false

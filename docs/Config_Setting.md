@@ -409,7 +409,7 @@ CPU index 必須存在於執行主機；不要直接複製另一台 PC 的 core 
 | `optimizer_sensing_csi_source` | `analytic` 使用解析式目標；`monostatic` 使用 BS 感知 CSI。一般模式的通訊限制仍來自 uplink CSI。 |
 | `optimizer_standalone_monostatic` | 無 UE 模式；只用 Monostatic CSI，BS 本機 staging／activation，不執行 announcement／ACK。 |
 | `optimizer_average_power`、`optimizer_peak_power` | optimizer 平均與單 subcarrier 峰值功率限制。 |
-| `optimizer_minimum_average_rate` | optimizer 最低平均 bits/RE。 |
+| `optimizer_minimum_average_rate` | optimizer 最低平均 bits/RE；standalone 時為感測波形星座下限，建議 `6.0`。設 `0` 會退化為全 QPSK。 |
 | `optimizer_ber_threshold` | optimizer 使用的 BER 約束。 |
 | `optimizer_communication_noise` | optimizer 通訊 noise model；不是 simulator SNR 開關。 |
 | `optimizer_coherent_symbols` | sensing objective coherent symbols。 |

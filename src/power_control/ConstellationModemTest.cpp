@@ -112,6 +112,21 @@ int main() {
 
         all_plan.average_power = allocation_average_power(all_plan);
         all_plan.peak_power = 1.0;
+
+        AllocationPlan idle_plan;
+        idle_plan.constellation_ids = {
+            ConstellationId::Qam16, ConstellationId::Qam16};
+        idle_plan.power_linear = {0.5, 3.0};
+        const std::complex<float> idle_reference{0.70710678F, -0.70710678F};
+        const auto idle_low = modulate_idle_reference(
+            idle_plan, 0, idle_reference);
+        const auto idle_high = modulate_idle_reference(
+            idle_plan, 1, idle_reference);
+        require(
+            std::abs(std::norm(idle_high) / std::norm(idle_low) - 6.0F) <
+                1.0e-4F,
+            "idle sensing RE did not apply per-subcarrier power");
+
         const auto restored = deserialize_allocation_plan(
             serialize_allocation_plan(all_plan));
         require(

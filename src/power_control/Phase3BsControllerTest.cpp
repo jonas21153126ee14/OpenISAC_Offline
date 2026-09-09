@@ -1,6 +1,7 @@
 #include "power_control/Phase3BsController.hpp"
 #include "power_control/Phase4PlanProtocol.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <complex>
 #include <iostream>
@@ -92,7 +93,7 @@ int main() {
 
         auto standalone_config = config;
         standalone_config.standalone_monostatic = true;
-        standalone_config.optimizer.minimum_average_rate = 0.0;
+        standalone_config.optimizer.minimum_average_rate = 6.0;
         const auto standalone = openisac::power_control::
             generate_phase3_standalone_monostatic_plan_candidate(
                 *sensing_snapshot, standalone_config);
@@ -103,11 +104,45 @@ int main() {
             standalone.optimization.plan.activation_frame == 21,
             "standalone activation frame is incorrect");
         require(
-            standalone.optimization.plan.minimum_average_rate == 0.0,
-            "standalone candidate retained a communication-rate constraint");
+            standalone.optimization.plan.minimum_average_rate == 6.0,
+            "standalone candidate lost its constellation-rate constraint");
+        require(
+            standalone.optimization.achieved_average_rate >= 6.0,
+            "standalone candidate violated its constellation-rate constraint");
+        require(
+            std::any_of(
+                standalone.optimization.plan.constellation_ids.begin(),
+                standalone.optimization.plan.constellation_ids.end(),
+                [](const auto id) {
+                    return id != openisac::power_control::ConstellationId::Qpsk;
+                }),
+            "standalone joint selection collapsed to all QPSK");
+        const auto [minimum_power, maximum_power] = std::minmax_element(
+            standalone.optimization.plan.power_linear.begin(),
+            standalone.optimization.plan.power_linear.end());
+        require(
+            maximum_power != standalone.optimization.plan.power_linear.end() &&
+                *maximum_power - *minimum_power > 1.0e-9,
+            "standalone joint selection collapsed to fixed power");
         require(
             standalone.channel_weighted_sensing_metric > 0.0,
             "standalone sensing metric is invalid");
+        std::cout << "standalone_rate="
+                  << standalone.optimization.achieved_average_rate
+                  << " constellation_counts=";
+        bool wrote_count = false;
+        for (const auto& constellation :
+             openisac::power_control::constellation_catalog()) {
+            const auto count = std::count(
+                standalone.optimization.plan.constellation_ids.begin(),
+                standalone.optimization.plan.constellation_ids.end(),
+                constellation.id);
+            if (count == 0) continue;
+            if (wrote_count) std::cout << '|';
+            std::cout << constellation.name << ':' << count;
+            wrote_count = true;
+        }
+        std::cout << '\n';
 
         openisac::power_control::Phase4RuntimeConfig phase4_config;
         phase4_config.enabled = true;

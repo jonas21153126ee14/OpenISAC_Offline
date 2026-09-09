@@ -8,6 +8,8 @@ import sys
 from pathlib import Path
 from typing import Any
 
+import yaml
+
 _REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 _SCRIPT_DIR = Path(__file__).resolve().parent
 for candidate in (_REPOSITORY_ROOT, _SCRIPT_DIR):
@@ -79,6 +81,16 @@ def inspect_recording(selected: Path) -> dict[str, Any]:
             name: (root / "configs" / name).is_file()
             for name in (schema.ARTIFACT_CONFIG_BS_YAML, schema.ARTIFACT_CONFIG_UE_YAML)
         }
+        standalone_monostatic = False
+        bs_config_path = root / "configs" / schema.ARTIFACT_CONFIG_BS_YAML
+        if bs_config_path.is_file():
+            bs_config = yaml.safe_load(bs_config_path.read_text(encoding="utf-8"))
+            if isinstance(bs_config, dict):
+                power_control = bs_config.get("power_control", {})
+                standalone_monostatic = bool(
+                    isinstance(power_control, dict)
+                    and power_control.get("optimizer_standalone_monostatic", False)
+                )
         summary = {
             "root": str(root),
             "dataset_id": dataset_id,
@@ -90,6 +102,7 @@ def inspect_recording(selected: Path) -> dict[str, Any]:
             "validation_issues": validation,
             "recorder_stats": stats,
             "config_snapshots": config_snapshots,
+            "standalone_monostatic": standalone_monostatic,
         }
         datasets.append(summary)
         all_roles.update(roles)
@@ -117,8 +130,17 @@ def inspect_recording(selected: Path) -> dict[str, Any]:
                     "dataset_validation_error",
                     f"{dataset_id}: {issue.get('message')}",
                 )
-        if not all(config_snapshots.values()):
-            missing = [name for name, exists in config_snapshots.items() if not exists]
+        required_snapshots = set()
+        nodes = set(summary["nodes"])
+        if "bs0" in nodes:
+            required_snapshots.add(schema.ARTIFACT_CONFIG_BS_YAML)
+        if "ue0" in nodes:
+            required_snapshots.add(schema.ARTIFACT_CONFIG_UE_YAML)
+        missing = [
+            name for name in sorted(required_snapshots)
+            if not config_snapshots[name]
+        ]
+        if missing:
             _error(
                 errors,
                 "missing_config_snapshot",
@@ -147,7 +169,11 @@ def inspect_recording(selected: Path) -> dict[str, Any]:
         profiles & {"communication_minimal", "communication_full", "isac_full"}
     )
     pre_sync_diagnostic = schema.ROLE_UE_SYNC_SEARCH_RX in all_roles
-    if communication_expected:
+    standalone_only = (
+        len(datasets) == 1
+        and bool(datasets[0].get("standalone_monostatic"))
+    )
+    if communication_expected and not standalone_only:
         if pre_sync_diagnostic:
             expected_roles = {schema.ROLE_UE_SYNC_SEARCH_RX}
             if len(datasets) > 1 or schema.ROLE_BS_DOWNLINK_TX in all_roles:

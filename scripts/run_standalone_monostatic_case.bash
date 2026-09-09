@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [[ $# -ne 5 ]]; then
-    echo "usage: $0 ROOT PROFILE SNR_DB OUTPUT_ROOT RUN_SECONDS" >&2
+if [[ $# -lt 5 || $# -gt 6 ]]; then
+    echo "usage: $0 ROOT PROFILE SNR_DB OUTPUT_ROOT RUN_SECONDS [idle|udp]" >&2
     exit 2
 fi
 
@@ -11,6 +11,11 @@ PROFILE="$2"
 SNR_DB="$3"
 OUTPUT_ROOT="$(realpath -m "$4")"
 RUN_SECONDS="$5"
+TRAFFIC_MODE="${6:-idle}"
+if [[ "$TRAFFIC_MODE" != "idle" && "$TRAFFIC_MODE" != "udp" ]]; then
+    echo "traffic mode must be idle or udp" >&2
+    exit 2
+fi
 BUILD="$ROOT/build"
 CONFIG_DIR="$OUTPUT_ROOT/config"
 RECORDING="$OUTPUT_ROOT/recordings"
@@ -69,9 +74,11 @@ if [[ "$staged" != true ]]; then
     exit 1
 fi
 
-python3 -B "$ROOT/scripts/udp_sender.py" \
-    --port 50000 --duration "$RUN_SECONDS" --interval 0.02 \
-    >"$LOG_DIR/downlink_udp.log" 2>&1 & dl_pid=$!
+if [[ "$TRAFFIC_MODE" == "udp" ]]; then
+    python3 -B "$ROOT/scripts/udp_sender.py" \
+        --port 50000 --duration "$RUN_SECONDS" --interval 0.02 \
+        >"$LOG_DIR/downlink_udp.log" 2>&1 & dl_pid=$!
+fi
 
 activated=false
 for _ in $(seq 1 240); do
@@ -87,7 +94,11 @@ if [[ "$activated" != true ]]; then
     exit 1
 fi
 
-wait "$dl_pid"; dl_pid=""
+if [[ "$TRAFFIC_MODE" == "udp" ]]; then
+    wait "$dl_pid"; dl_pid=""
+else
+    sleep "$RUN_SECONDS"
+fi
 sleep 0.25
 stop_all
 trap - EXIT INT TERM
@@ -96,4 +107,4 @@ wait "$sim_pid" 2>/dev/null || true
 
 record_count=0
 [[ -f "$BS_ROOT/index.jsonl" ]] && record_count=$(wc -l <"$BS_ROOT/index.jsonl")
-echo "mode=standalone dataset=$BS_ROOT records=$record_count"
+echo "mode=standalone traffic=$TRAFFIC_MODE dataset=$BS_ROOT records=$record_count"
