@@ -53,7 +53,8 @@ private:
 class SimRxStream : public IRxStream {
 public:
     SimRxStream(std::shared_ptr<sim_shm::ShmRing> ring,
-                std::shared_ptr<sim_shm::ShmControl> ctrl, size_t max_samps);
+                std::shared_ptr<sim_shm::ShmControl> ctrl, size_t max_samps,
+                int start_offset_samples = 0);
 
     size_t num_channels() const override { return 1; }
     size_t max_num_samps() const override { return _max_samps; }
@@ -72,6 +73,7 @@ private:
     bool _streaming = false;
     bool _start_pending = false;
     int64_t _requested_start_sample = 0;
+    int _start_offset_samples = 0;
 };
 
 // Simulation device. One per hub session; opens the hub control block and
@@ -103,6 +105,8 @@ private:
     std::string _session;
     double _tick_rate = 0.0;
     double _center_freq = 0.0;
+    bool _ue_clock = false;
+    int _rx_start_offset_samples = 0;
     std::shared_ptr<sim_shm::ShmControl> _ctrl;
 };
 

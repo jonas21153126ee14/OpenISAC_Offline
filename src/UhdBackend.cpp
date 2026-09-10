@@ -317,7 +317,7 @@ std::map<std::string, RegistryEntry>& registry() {
 
 IDevicePtr make_device(const DeviceConfig& cfg) {
     const bool is_sim = (cfg.backend == "sim");
-    const std::string key = cfg.backend + "|" + (is_sim ? cfg.sim_session : cfg.device_args);
+    const std::string key = cfg.backend + "|" + (is_sim ? cfg.sim_session + (cfg.sim_ue_clock ? "|ue" : "|bs") : cfg.device_args);
 
     std::lock_guard<std::mutex> lock(registry_mutex());
     auto& reg = registry();

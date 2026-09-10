@@ -2150,7 +2150,8 @@ public:
         size_t search_end,
         int max_alias_index,
         AlignedVector& cfo_compensated_buffer,
-        bool collect_alias_candidates = false
+        bool collect_alias_candidates = false,
+        bool combine_duplicate_zc = false
     ) const {
         SecSyncRefineResult best;
         if (!std::isfinite(modulo_cfo_hz) || !(alias_period_hz > 0.0) ||
@@ -2178,7 +2179,8 @@ public:
                 search_end,
                 trial_pos,
                 trial_max_corr,
-                trial_avg_corr);
+                trial_avg_corr,
+                combine_duplicate_zc);
             SecSyncRefineResult::AliasCandidate candidate;
             candidate.alias_index = alias;
             candidate.max_pos = trial_pos;
@@ -2215,7 +2217,8 @@ public:
         size_t search_end,
         int max_alias_index,
         AlignedVector& cfo_compensated_buffer,
-        bool collect_alias_candidates = false
+        bool collect_alias_candidates = false,
+        bool combine_duplicate_zc = false
     ) const {
         if (!coarse.valid || _symbol_len == 0) {
             return SecSyncRefineResult{};
@@ -2229,7 +2232,17 @@ public:
             search_end,
             max_alias_index,
             cfo_compensated_buffer,
-            collect_alias_candidates);
+            collect_alias_candidates,
+            combine_duplicate_zc);
+    }
+
+    SecSyncRefineResult find_local_sync(const AlignedVector& samples,
+                                       size_t begin, size_t end, bool duplicate) const {
+        SecSyncRefineResult result;
+        find_sync_position_in_range_direct(samples, begin, end, result.max_pos,
+            result.max_corr, result.avg_corr, duplicate);
+        result.valid = result.avg_corr > 0.0f && std::isfinite(result.max_corr);
+        return result;
     }
 
     /**
@@ -2295,7 +2308,8 @@ private:
         size_t search_end,
         int& max_pos,
         float& max_corr,
-        float& avg_corr
+        float& avg_corr,
+        bool combine_duplicate_zc = false
     ) const {
         const size_t n_windows = sync_data.size() >= _symbol_len
             ? (sync_data.size() - _symbol_len + 1)
@@ -2330,7 +2344,18 @@ private:
                 sum_real += x.real() * s.real() + x.imag() * s.imag();
                 sum_imag += x.imag() * s.real() - x.real() * s.imag();
             }
-            const float corr = static_cast<float>(sum_real * sum_real + sum_imag * sum_imag);
+            double energy = sum_real * sum_real + sum_imag * sum_imag;
+            if (combine_duplicate_zc && pos >= _symbol_len) {
+                double re = 0.0, im = 0.0;
+                for (size_t i = 0; i < _symbol_len; ++i) {
+                    const auto x = sync_data[pos - _symbol_len + i];
+                    const auto ref = _tx_sync_symbol[i];
+                    re += x.real() * ref.real() + x.imag() * ref.imag();
+                    im += x.imag() * ref.real() - x.real() * ref.imag();
+                }
+                energy += re * re + im * im;
+            }
+            const float corr = static_cast<float>(energy);
             if (corr > max_corr) {
                 max_corr = corr;
                 max_pos = static_cast<int>(pos);

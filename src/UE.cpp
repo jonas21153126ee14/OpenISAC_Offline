@@ -31,6 +31,7 @@
 #include "OFDMCore.hpp"
 #include "SensingChannel.hpp"
 #include "RadioBackend.hpp"
+#include "ClockTrackingRxStream.hpp"
 #include "offline/RecorderManager.hpp"
 
 namespace {
@@ -539,6 +540,14 @@ private:
     std::vector<int> _payload_subcarrier_indices_flat;
     radio::IDevicePtr dev_;        // RX (+ uplink TX) radio device, any backend
     radio::IRxStreamPtr rx_stream_;
+    std::shared_ptr<openisac::ClockTrackingRxStream> _clock_rx;
+    std::shared_ptr<openisac::ClockTrackingTxStream> _clock_tx;
+    double _clock_cfo_ema = 0.0, _clock_sro_ema = 0.0;
+    bool _clock_estimate_initialized = false;
+    size_t _clock_update_count = 0;
+    int64_t _clock_last_frame_ns = -1;
+    double _clock_last_ul_advance = 0.0;
+
     std::unique_ptr<UplinkTxEngine> _uplink_tx;  // non-null when duplex uplink enabled
     std::unique_ptr<openisac::power_control::Phase4UePlanController>
         _phase4_plan_controller;
@@ -637,6 +646,7 @@ private:
         _last_delay_index_err = 0;
         _reset_count = 0;
         sync_offset_.store(0, std::memory_order_relaxed);
+        _clock_last_ul_advance = 0.0;
         discard_samples_.store(0, std::memory_order_relaxed);
         _reset_uplink_tx_rx_alignment_shift(restart_epoch);
         _pending_alignment_id.store(0, std::memory_order_relaxed);
@@ -2689,6 +2699,8 @@ private:
         dcfg.sim_session = cfg_.simulation.session;
         dcfg.sim_tick_rate = cfg_.rf_sampling.sample_rate;
         dcfg.sim_center_freq = cfg_.downlink.center_freq;
+        dcfg.sim_ue_clock = cfg_.simulation.independent_clocks;
+        dcfg.sim_rx_start_offset_samples = cfg_.simulation.ue_rx_start_offset_samples;
         dcfg.sim_predictive_delay = cfg_.sync_tracking.predictive_delay;
         return radio::make_device(dcfg);
     }
@@ -2737,6 +2749,12 @@ private:
         args.args["sim_suffix"] = "rx.comm";
         args.channels = {cfg_.downlink.rx_channel};
         rx_stream_ = dev_->get_rx_stream(args);
+        if (cfg_.sync_tracking.independent_clock_tracking) {
+            _clock_rx = std::make_shared<openisac::ClockTrackingRxStream>(
+                rx_stream_, cfg_.rf_sampling.sample_rate);
+            rx_stream_ = _clock_rx;
+            LOG_G_INFO_M(Sync) << "[clock_track] enabled phase-continuous RX NCO and fractional resampler";
+        }
 
         if (is_sim) {
             LOG_G_INFO_M(Radio) << "RX radio backend: SIMULATION (session='" << cfg_.simulation.session
@@ -2783,7 +2801,13 @@ private:
         tx_args.channels = {cfg_.uplink.tx_channel};
         _uplink_tx = std::make_unique<UplinkTxEngine>(cfg_);
         _uplink_tx->set_offline_recorder(&_offline_recorder);
-        _uplink_tx->set_tx_stream(dev_->get_tx_stream(tx_args));
+        auto uplink_stream = dev_->get_tx_stream(tx_args);
+        if (_clock_rx) {
+            _clock_tx = std::make_shared<openisac::ClockTrackingTxStream>(
+                uplink_stream, cfg_.rf_sampling.sample_rate);
+            uplink_stream = _clock_tx;
+        }
+        _uplink_tx->set_tx_stream(uplink_stream);
         _uplink_tx->timing_advance().store(cfg_.uplink.ue_timing_advance, std::memory_order_relaxed);
         if (LOG_MOD_ON(UlTx)) {
             LOG_G_INFO_M(UlTx) << "[UL-TX] uplink transmit enabled" << (is_sim ? " (sim ul.tx)" : "")
@@ -3107,6 +3131,17 @@ private:
     }
 
     void adjust_rx_freq(double detected_offset, bool reset = false) {
+        if (_clock_rx) {
+            const double cfo = reset ? 0.0 : _clock_rx->target_cfo() - detected_offset;
+            _clock_rx->set_cfo(cfo);
+            _clock_estimate_initialized = false;
+            _clock_update_count = 0;
+            _clock_last_frame_ns = -1;
+            if (reset) _clock_rx->set_sro(0.0);
+            // Apply reciprocal UL carrier precompensation through the TX NCO.
+            _retune_uplink_tx_from_rx_correction(-cfo);
+            return;
+        }
         // Create new tune request
         radio::TuneRequest new_tune_req;
         new_tune_req.target_freq = current_rx_tune_.actual_rf_freq + detected_offset;
@@ -3129,6 +3164,13 @@ private:
     }
 
     void _retune_uplink_tx_from_rx_correction(double rx_dsp_correction_hz) {
+        if (_clock_tx) {
+            const double ul_freq = cfg_.uplink.duplex.mode == DuplexMode::FDD &&
+                cfg_.uplink.duplex.ul_center_freq > 0.0 ? cfg_.uplink.duplex.ul_center_freq : cfg_.downlink.center_freq;
+            // RX removes BS-UE CFO; TX adds the same CFO to cancel UE-BS.
+            _clock_tx->set_cfo(-rx_dsp_correction_hz * ul_freq / cfg_.downlink.center_freq);
+            return;
+        }
         if (!_uplink_tx || !dev_->supports(radio::Capability::RfDspTune)) {
             return;
         }
@@ -3603,7 +3645,7 @@ private:
         record.rf.duplex_mode = duplex_mode_to_string(cfg_.uplink.duplex.mode);
         record.rf.rx_antenna =
             dev_->get_rx_antenna(cfg_.downlink.rx_channel);
-        record.raw_iq_stage = "pre_sync_stream_rx";
+        record.raw_iq_stage = _clock_rx ? "pre_sync_clock_corrected_rx" : "pre_sync_stream_rx";
         record.contains_cp = true;
         record.contains_full_frame = false;
         record.contains_full_duplex_period = false;
@@ -3665,6 +3707,7 @@ private:
      * Used to find the start of a frame.
      */
     void handle_sync_search(radio::RxMetadata& md) {
+        if (_clock_rx) _clock_rx->begin_frame();
         SyncBatch* sync_batch = sync_queue_.producer_slot();
         AlignedVector& target_buffer =
             (sync_batch != nullptr) ? sync_batch->data : _sync_scratch_buffer;
@@ -3787,6 +3830,7 @@ private:
      * used for timing adjustments during normal operation.
      */
     void handle_alignment(radio::RxMetadata& md) {
+        if (_clock_rx) _clock_rx->begin_frame();
         const bool do_latency_profile =
             LOG_MOD_ON(DemodProfiling);
         const int alignment_samples = discard_samples_.load(std::memory_order_relaxed);
@@ -3837,6 +3881,11 @@ private:
         // Acquire pre-allocated RX frame from pool
         RxFrame frame = _rx_frame_pool.acquire();
         frame.Alignment = alignment_samples;
+        if (_clock_rx) {
+            frame.clock_cfo_hz = _clock_rx->applied_cfo();
+            frame.clock_sro_ppm = _clock_rx->applied_sro();
+            frame.clock_advance_samples = _clock_rx->clock_advance_samples();
+        }
         frame.usrp_time_ns = frame_time_ns;
         frame.host_enqueue_time_ns = do_latency_profile ? host_now_ns() : 0;
         frame.generation = _sync_generation.load(std::memory_order_acquire);
@@ -3956,11 +4005,17 @@ private:
      * for processing.
      */
     void handle_normal_rx(radio::RxMetadata& md) {
+        if (_clock_rx) _clock_rx->begin_frame();
         const bool do_latency_profile =
             LOG_MOD_ON(DemodProfiling);
         // Acquire pre-allocated RX frame from pool
         RxFrame frame = _rx_frame_pool.acquire();
         frame.Alignment = 0;
+        if (_clock_rx) {
+            frame.clock_cfo_hz = _clock_rx->applied_cfo();
+            frame.clock_sro_ppm = _clock_rx->applied_sro();
+            frame.clock_advance_samples = _clock_rx->clock_advance_samples();
+        }
         frame.usrp_time_ns = -1;
         frame.host_enqueue_time_ns = 0;
         frame.generation = _sync_generation.load(std::memory_order_acquire);
@@ -4108,15 +4163,27 @@ private:
                     cfg_.sync_tracking.sync_cfo_alias_search_range_hz,
                     sec_alias_period_hz);
 
+                auto guided_sec_result = sec_result;
+                int guided_alias_span = sec_alias_span;
+                if (_clock_rx && cfo_training_sequence_enabled(cfg_)) {
+                    const auto training = estimate_cfo_training(expected_zc_start);
+                    if (training.valid && training.metric > 0.5 &&
+                        std::abs(training.cfo_hz) <= cfg_.sync_tracking.sync_cfo_alias_search_range_hz) {
+                        guided_sec_result.coarse_cfo_hz += sec_alias_period_hz * std::round(
+                            (training.cfo_hz - sec_result.coarse_cfo_hz) / sec_alias_period_hz);
+                        guided_alias_span = 0;
+                    }
+                }
                 auto refine_result = _sync_processor.refine_sec_sync_with_alias_search(
                     sync_data,
-                    sec_result,
+                    guided_sec_result,
                     cfg_.rf_sampling.sample_rate,
                     search_start,
                     search_end,
-                    sec_alias_span,
+                    guided_alias_span,
                     _sync_cfo_compensated_buffer,
-                    collect_alias_candidates);
+                    collect_alias_candidates,
+                    static_cast<bool>(_clock_rx));
                 const auto cfo_training_est = estimate_cfo_training(refine_result.max_pos);
                 const bool cfo_training_alias_selected =
                     cfo_training_est.valid &&
@@ -4883,6 +4950,13 @@ private:
             capture.rf.duplex_mode =
                 duplex_mode_to_string(cfg_.uplink.duplex.mode);
             capture.rx_grid_stage = "post_fft_pre_equalizer";
+            if (_clock_rx) {
+                capture.raw_iq_stage = "post_clock_tracking_pre_fft";
+                capture.clock_tracking_enabled = true;
+                capture.clock_cfo_removed_hz = result.frame.clock_cfo_hz;
+                capture.clock_sro_ppm = result.frame.clock_sro_ppm;
+                capture.clock_advance_samples = result.frame.clock_advance_samples;
+            }
             capture.channel_estimator = "sync_lmmse_midframe_ls";
             capture.channel_stage = "pre_equalizer";
             if (_offline_recorder.config().wants_raw_iq()) {
@@ -5862,7 +5936,39 @@ private:
                 _akf.notify_control_action(applied_delta_ppm);
             }
         }
-        if (cfo_observation_valid) {
+        if (_clock_rx && cfo_observation_valid && frame.Alignment == 0 &&
+            frame.usrp_time_ns > _clock_last_frame_ns &&
+            result.delay_average_mag > 0.0f && result.delay_max_mag / result.delay_average_mag > 20.0f) {
+            const auto& track = cfg_.sync_tracking;
+            const double step = 1.0 + frame.clock_sro_ppm * 1e-6;
+            const double total_cfo = frame.clock_cfo_hz + result.detected_freq_offset / step;
+            const double residual_sro = -static_cast<double>(result.beta) * cfg_.ofdm.fft_size * 1e6 /
+                (2.0 * M_PI * (cfg_.ofdm.fft_size + cfg_.ofdm.cp_length));
+            const double total_sro = frame.clock_sro_ppm + residual_sro * step;
+            if (openisac::finite_clock_value(total_cfo) && openisac::finite_clock_value(total_sro) &&
+                std::abs(total_cfo) <= track.sync_cfo_alias_search_range_hz &&
+                std::abs(total_sro) <= track.clock_max_sro_ppm) {
+                if (!_clock_estimate_initialized) {
+                    _clock_cfo_ema = total_cfo;
+                    _clock_sro_ema = total_sro;
+                    _clock_estimate_initialized = true;
+                } else {
+                    _clock_cfo_ema += track.clock_cfo_ema_alpha * (total_cfo - _clock_cfo_ema);
+                    _clock_sro_ema += track.clock_sro_ema_alpha * (total_sro - _clock_sro_ema);
+                }
+                _clock_last_frame_ns = frame.usrp_time_ns;
+                if (++_clock_update_count >= track.clock_tracking_update_frames) {
+                    _clock_update_count = 0;
+                    _clock_rx->set_cfo(_clock_cfo_ema);
+                    _clock_rx->set_sro(_clock_sro_ema);
+                    _retune_uplink_tx_from_rx_correction(-_clock_cfo_ema);
+                    LOG_RT_INFO_HZ_M(Sync, 2) << "[clock_track] cfo_hz=" << _clock_cfo_ema
+                        << " sro_ppm=" << _clock_sro_ema
+                        << " residual_cfo_hz=" << result.detected_freq_offset
+                        << " residual_sro_ppm=" << residual_sro;
+                }
+            }
+        } else if (!_clock_rx && cfo_observation_valid) {
             _freq_offset_sum += result.detected_freq_offset;
             _freq_offset_count++;
             if (_freq_offset_count >= 434) {
@@ -5915,6 +6021,19 @@ private:
             prof_step_end - prof_step_start).count();
 
         prof_step_start = ProfileClock::now();
+        if (_clock_rx) {
+            const int64_t advance = std::llround(frame.clock_advance_samples);
+            if (frame.Alignment != 0) {
+                _clock_last_ul_advance = static_cast<double>(advance);
+            } else {
+                const int64_t delta = advance - static_cast<int64_t>(_clock_last_ul_advance);
+                if (delta != 0 && std::abs(delta) <= static_cast<int64_t>(cfg_.ofdm.cp_length)) {
+                    _apply_uplink_tx_rx_alignment_delta(static_cast<int32_t>(delta),
+                        _alignment_schedule_count.load(), _stream_restart_count.load());
+                }
+                _clock_last_ul_advance = static_cast<double>(advance);
+            }
+        }
         sfo_estimator.update(
             result.adjusted_delay_index + result.fractional_delay,
             frame.Alignment);
@@ -5990,6 +6109,29 @@ private:
                               << ", near_fs_count=" << agc_adjustment.near_full_scale_count
                               << ", hard_fs_count=" << agc_adjustment.hard_full_scale_count
                               << ", saturation=" << agc_adjustment.saturation_detected << ")";
+            }
+        }
+        if (_clock_rx && err_beyond_cp && !_sync_in_progress && allow_alignment) {
+            const size_t expected = cfg_.ofdm.sync_pos * sync_symbol_len;
+            const size_t radius = 2 * cfg_.ofdm.cp_length;
+            const auto local = _sync_processor.find_local_sync(frame.frame_data,
+                expected > radius ? expected - radius : 0,
+                expected + radius, cfg_.ofdm.enable_sec_sync_symbol);
+            if (local.valid && local.max_corr / local.avg_corr > 100.0f) {
+                const int shift = local.max_pos - static_cast<int>(expected) -
+                    cfg_.sync_tracking.desired_peak_pos;
+                if (shift != 0 && std::abs(shift) <= static_cast<int>(radius)) {
+                    _schedule_receive_alignment(shift);
+                    _sync_in_progress = true;
+                    _sync_in_progress_hold_frames = 0;
+                    _reset_count = 0;
+                    _control_time_gates.mark_alignment_now(radio_time_now());
+                    LOG_RT_INFO_M(Sync) << "[clock_track] local_reacquisition shift=" << shift
+                        << " peak_ratio=" << local.max_corr / local.avg_corr;
+                    _submit_downlink_capture(result.offline_capture, nullptr);
+                    _release_cpu_demod_result(result);
+                    return false;
+                }
             }
         }
         if ((result.delay_average_mag > 0.0f) &&
@@ -6112,7 +6254,8 @@ private:
                 << " cp=" << cp_length
                 << " adj_idx=" << result.adjusted_delay_index
                 << " peak_ratio=" << peak_ratio
-                << " (tracking alignment disabled; only hard reset can recover)";
+                << (_clock_rx ? " (local ZC reacquisition not confident; reset fallback)" :
+                    " (tracking alignment disabled; only hard reset can recover)");
         }
         if (err_in_align_window && sync_enabled) {
             if (!_sync_in_progress && allow_alignment) {

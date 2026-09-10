@@ -406,9 +406,10 @@ struct SimControlBlock {
     std::atomic<int64_t> comm_rx_freq_correction_millihz; // Receiver-side comm RX tune correction
     std::atomic<int64_t> uplink_tx_freq_correction_millihz; // UE TX target-frequency correction
     char pad[8];
+    std::atomic<int64_t> ue_clock_sample_index; // independent UE epoch and integrated sample clock
 };
 
-static constexpr uint64_t kShmCtrlMagic = 0x4F49534143435454ull; // "OISACCTT"
+static constexpr uint64_t kShmCtrlMagic = 0x4F49534143435455ull; // "OISACCTT"
 
 class ShmControl {
 public:
@@ -422,7 +423,7 @@ public:
                 double tick_rate,
                 uint32_t num_sensing_channels,
                 double configured_cfo_hz,
-                double configured_sample_rate_offset_ppm) {
+                double configured_sample_rate_offset_ppm, double ue_time_offset_s = 0.0) {
         _name = name;
         ::shm_unlink(name.c_str()); // remove stale segment from a previous run if present
         int fd = ::shm_open(name.c_str(), O_CREAT | O_RDWR, 0666);
@@ -435,6 +436,7 @@ public:
         ::close(fd);
         _blk->running.store(1, std::memory_order_relaxed);
         _blk->global_sample_index.store(0, std::memory_order_relaxed);
+        _blk->ue_clock_sample_index.store(static_cast<int64_t>(std::llround(ue_time_offset_s * tick_rate)));
         _blk->tick_rate = tick_rate;
         _blk->configured_cfo_hz = configured_cfo_hz;
         _blk->configured_sample_rate_offset_ppm = configured_sample_rate_offset_ppm;
@@ -482,6 +484,9 @@ public:
     }
     void advance(uint64_t n) {
         if (_blk) _blk->global_sample_index.fetch_add(n, std::memory_order_release);
+    }
+    int64_t ue_clock_sample_index() const {
+        return _blk ? _blk->ue_clock_sample_index.load(std::memory_order_acquire) : 0;
     }
     double tick_rate() const { return _blk ? _blk->tick_rate : 0.0; }
     double configured_cfo_hz() const {

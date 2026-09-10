@@ -36,6 +36,11 @@ option(
     "Build dependency-free Offline Dataset I/O tests"
     OFF
 )
+option(
+    OPENISAC_BUILD_UHD_RF_TESTS
+    "Build RF reset integration tests using libuhd and a virtual test device (Linux)"
+    OFF
+)
 find_package(Threads REQUIRED)
 
 add_library(OpenISACPowerControl STATIC
@@ -74,6 +79,9 @@ endif()
 
 if(OPENISAC_BUILD_OFFLINE_TESTS)
     enable_testing()
+    add_executable(ClockTrackingUnit src/ClockTrackingTest.cpp)
+    target_include_directories(ClockTrackingUnit PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+    add_test(NAME ClockTrackingUnit COMMAND ClockTrackingUnit)
     add_executable(
         ConstellationModemUnit
         src/power_control/ConstellationModemTest.cpp
@@ -100,6 +108,11 @@ if(OPENISAC_BUILD_OFFLINE_TESTS)
     add_executable(RfStateRestorerUnit src/offline/RfStateRestorerTest.cpp)
     target_include_directories(RfStateRestorerUnit PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
     add_test(NAME RfStateRestorerUnit COMMAND RfStateRestorerUnit)
+endif()
+
+if(OPENISAC_BUILD_UHD_RF_TESTS)
+    enable_testing()
+    add_subdirectory(tests/uhd_rf)
 endif()
 
 if(NOT OPENISAC_OFFLINE_CORE_ONLY AND NOT OPENISAC_BUILD_OFFLINE_TESTS)
@@ -468,6 +481,15 @@ target_compile_options(ChannelSimulator PRIVATE
 #===========================================================
 # Installation Rules
 #===========================================================
+if(OPENISAC_BUILD_OFFLINE_TESTS)
+    add_executable(ClockAcquisitionUnit src/ClockAcquisitionTest.cpp src/AsyncLogger.cpp)
+    target_include_directories(ClockAcquisitionUnit PRIVATE ${OPENISAC_INCLUDE_DIR}
+        ${FFTW3f_INCLUDE_DIRS} ${YAMLCPP_INCLUDE_DIRS} ${OPENISAC_ZMQ_INCLUDE_DIRS})
+    target_link_libraries(ClockAcquisitionUnit PRIVATE OpenISACPowerControl
+        ${FFTW3f_LIBRARIES} ${OPENISAC_YAMLCPP_TARGET} ${YAMLCPP_LIBRARIES}
+        ${OPENISAC_ZMQ_LINK} Threads::Threads OpenMP::OpenMP_CXX)
+    add_test(NAME ClockAcquisitionUnit COMMAND ClockAcquisitionUnit)
+endif()
 set(INSTALL_TARGETS BS UE)
 
 install(TARGETS ${INSTALL_TARGETS}

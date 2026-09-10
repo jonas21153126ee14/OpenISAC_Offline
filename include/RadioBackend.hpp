@@ -154,6 +154,8 @@ struct DeviceConfig {
     std::string sim_session;      // ChannelSimulator session name
     double sim_tick_rate = 0.0;   // sample rate (Hz) reported as the radio clock
     double sim_center_freq = 0.0; // center freq used to synthesize tune results
+    bool sim_ue_clock = false; // UE endpoint with independent clock/epoch
+    int sim_rx_start_offset_samples = 0;
     bool sim_predictive_delay = false; // validate simulator CFO/SRO consistency for UE prediction
 };
 

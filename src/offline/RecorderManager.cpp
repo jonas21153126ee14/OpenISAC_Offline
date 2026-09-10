@@ -1666,6 +1666,13 @@ void RecorderManager::write_record(CaptureRecord& record) {
              << (record.idle_waveform.empty()
                      ? "null" : json_quote(record.idle_waveform))
              << "},\n";
+    if (record.clock_tracking_enabled) {
+        metadata << "  \"clock_tracking\": {\"cfo_removed_hz\": "
+                 << finite_number(record.clock_cfo_removed_hz)
+                 << ", \"sro_ppm\": " << finite_number(record.clock_sro_ppm)
+                 << ", \"source_advance_samples\": " << finite_number(record.clock_advance_samples)
+                 << ", \"timestamp_domain\": \"raw_receiver_clock\"},\n";
+    }
     if (!record.stream.state.empty()) {
         metadata << "  \"stream\": {\n"
                  << "    \"source_stream_index\": "

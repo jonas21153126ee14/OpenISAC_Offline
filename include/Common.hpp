@@ -234,6 +234,18 @@ struct SimConfig {
     int control_port = 10002;                  // ZMQ ROUTER port for ChannelSimulator runtime controls
     double cfo_hz = 0.0;                        // Initial BS->UE CFO; reciprocal UL is opposite/scaled and TX-retuned (Hz)
     double sample_rate_offset_ppm = 0.0;        // UE sample clock offset relative to the BS clock (ppm)
+    bool independent_clocks = false;
+    double bs_clock_offset_ppm = 0.0;
+    double ue_clock_offset_ppm = 0.0;
+    double bs_clock_drift_ppm_per_s = 0.0;
+    double ue_clock_drift_ppm_per_s = 0.0;
+    double bs_clock_wander_ppm = 0.0;
+    double ue_clock_wander_ppm = 0.0;
+    double clock_wander_period_s = 20.0;
+    uint64_t clock_seed = 1;
+    double ue_time_offset_s = 0.0;
+    int ue_rx_start_offset_samples = 0; // independent receiver start, not propagation delay
+    double initial_phase_rad = 0.0;
     int timing_offset_samples = 0;             // Constant integer sample delay injected on RX
     // Physical ULA element spacing in meters. The steering vector's electrical spacing
     // (d/lambda) is derived from this and `center_freq`, so the simulated angles track
@@ -1069,6 +1081,12 @@ struct ClockTimeConfig {
 };
 
 struct SyncTrackingConfig {
+    bool independent_clock_tracking = false;
+    size_t clock_tracking_update_frames = 8;
+    double clock_cfo_ema_alpha = 0.25;
+    double clock_sro_ema_alpha = 0.10;
+    double clock_max_sro_ppm = 200.0;
+
     size_t sync_queue_size = 8;        // Capacity of demod sync-search queue
     double sync_cfo_alias_search_range_hz = 800000.0; // Max absolute CFO span covered by sync alias search
     int delay_adjust_step = 2;         // Delay adjustment step
@@ -2626,6 +2644,18 @@ inline void emit_simulation_config(YAML::Emitter& out, const Config& cfg) {
     out << YAML::Key << "snr_control_enable" << YAML::Value << sim.snr_control_enable;
     out << YAML::Key << "target_snr_db" << YAML::Value << sim.target_snr_db;
     out << YAML::Key << "control_port" << YAML::Value << sim.control_port;
+    out << YAML::Key << "independent_clocks" << YAML::Value << sim.independent_clocks;
+    out << YAML::Key << "bs_clock_offset_ppm" << YAML::Value << sim.bs_clock_offset_ppm;
+    out << YAML::Key << "ue_clock_offset_ppm" << YAML::Value << sim.ue_clock_offset_ppm;
+    out << YAML::Key << "bs_clock_drift_ppm_per_s" << YAML::Value << sim.bs_clock_drift_ppm_per_s;
+    out << YAML::Key << "ue_clock_drift_ppm_per_s" << YAML::Value << sim.ue_clock_drift_ppm_per_s;
+    out << YAML::Key << "bs_clock_wander_ppm" << YAML::Value << sim.bs_clock_wander_ppm;
+    out << YAML::Key << "ue_clock_wander_ppm" << YAML::Value << sim.ue_clock_wander_ppm;
+    out << YAML::Key << "clock_wander_period_s" << YAML::Value << sim.clock_wander_period_s;
+    out << YAML::Key << "clock_seed" << YAML::Value << sim.clock_seed;
+    out << YAML::Key << "ue_time_offset_s" << YAML::Value << sim.ue_time_offset_s;
+    out << YAML::Key << "ue_rx_start_offset_samples" << YAML::Value << sim.ue_rx_start_offset_samples;
+    out << YAML::Key << "initial_phase_rad" << YAML::Value << sim.initial_phase_rad;
     out << YAML::Key << "cfo_hz" << YAML::Value << sim.cfo_hz;
     out << YAML::Key << "sample_rate_offset_ppm" << YAML::Value << sim.sample_rate_offset_ppm;
     out << YAML::Key << "timing_offset_samples" << YAML::Value << sim.timing_offset_samples;
@@ -2683,6 +2713,18 @@ inline void load_simulation_config(const YAML::Node& config, Config& cfg) {
         if (sim_node["snr_control_enable"]) sim.snr_control_enable = sim_node["snr_control_enable"].as<bool>();
         if (sim_node["target_snr_db"]) sim.target_snr_db = sim_node["target_snr_db"].as<double>();
         if (sim_node["control_port"]) sim.control_port = sim_node["control_port"].as<int>();
+        if (sim_node["independent_clocks"]) sim.independent_clocks = sim_node["independent_clocks"].as<bool>();
+        if (sim_node["bs_clock_offset_ppm"]) sim.bs_clock_offset_ppm = sim_node["bs_clock_offset_ppm"].as<double>();
+        if (sim_node["ue_clock_offset_ppm"]) sim.ue_clock_offset_ppm = sim_node["ue_clock_offset_ppm"].as<double>();
+        if (sim_node["bs_clock_drift_ppm_per_s"]) sim.bs_clock_drift_ppm_per_s = sim_node["bs_clock_drift_ppm_per_s"].as<double>();
+        if (sim_node["ue_clock_drift_ppm_per_s"]) sim.ue_clock_drift_ppm_per_s = sim_node["ue_clock_drift_ppm_per_s"].as<double>();
+        if (sim_node["bs_clock_wander_ppm"]) sim.bs_clock_wander_ppm = sim_node["bs_clock_wander_ppm"].as<double>();
+        if (sim_node["ue_clock_wander_ppm"]) sim.ue_clock_wander_ppm = sim_node["ue_clock_wander_ppm"].as<double>();
+        if (sim_node["clock_wander_period_s"]) sim.clock_wander_period_s = sim_node["clock_wander_period_s"].as<double>();
+        if (sim_node["clock_seed"]) sim.clock_seed = sim_node["clock_seed"].as<uint64_t>();
+        if (sim_node["ue_time_offset_s"]) sim.ue_time_offset_s = sim_node["ue_time_offset_s"].as<double>();
+        if (sim_node["ue_rx_start_offset_samples"]) sim.ue_rx_start_offset_samples = sim_node["ue_rx_start_offset_samples"].as<int>();
+        if (sim_node["initial_phase_rad"]) sim.initial_phase_rad = sim_node["initial_phase_rad"].as<double>();
         if (sim_node["cfo_hz"]) sim.cfo_hz = sim_node["cfo_hz"].as<double>();
         if (sim_node["sample_rate_offset_ppm"]) sim.sample_rate_offset_ppm = sim_node["sample_rate_offset_ppm"].as<double>();
         if (sim_node["timing_offset_samples"]) sim.timing_offset_samples = sim_node["timing_offset_samples"].as<int>();
@@ -4427,6 +4469,11 @@ inline bool load_ue_config_from_yaml(Config& cfg, const std::string& filepath) {
         config_detail::load_value(sync, "sync_queue_size", cfg.sync_tracking.sync_queue_size);
         config_detail::load_value(
             sync, "sync_cfo_alias_search_range_hz", cfg.sync_tracking.sync_cfo_alias_search_range_hz);
+        config_detail::load_value(sync, "independent_clock_tracking", cfg.sync_tracking.independent_clock_tracking);
+        config_detail::load_value(sync, "clock_tracking_update_frames", cfg.sync_tracking.clock_tracking_update_frames);
+        config_detail::load_value(sync, "clock_cfo_ema_alpha", cfg.sync_tracking.clock_cfo_ema_alpha);
+        config_detail::load_value(sync, "clock_sro_ema_alpha", cfg.sync_tracking.clock_sro_ema_alpha);
+        config_detail::load_value(sync, "clock_max_sro_ppm", cfg.sync_tracking.clock_max_sro_ppm);
         config_detail::load_value(sync, "reset_hold_s", cfg.sync_tracking.reset_hold_s);
         config_detail::load_value(sync, "software_sync", cfg.sync_tracking.software_sync);
         config_detail::load_value(sync, "predictive_delay", cfg.sync_tracking.predictive_delay);
@@ -4601,6 +4648,19 @@ inline void finalize_ue_network_defaults(Config& cfg) {
         LOG_G_WARN_M(Config) << "sync_queue_size=0 is invalid. Clamping to 1.";
         cfg.sync_tracking.sync_queue_size = 1;
     }
+    if (cfg.sync_tracking.independent_clock_tracking) {
+        if (!cfg.sync_tracking.software_sync || cfg.sync_tracking.hardware_sync ||
+            cfg.sync_tracking.clock_tracking_update_frames == 0 ||
+            cfg.sync_tracking.clock_tracking_update_frames > 64 ||
+            !(cfg.sync_tracking.clock_cfo_ema_alpha > 0.0 && cfg.sync_tracking.clock_cfo_ema_alpha <= 1.0) ||
+            !(cfg.sync_tracking.clock_sro_ema_alpha > 0.0 && cfg.sync_tracking.clock_sro_ema_alpha <= 1.0) ||
+            !(cfg.sync_tracking.clock_max_sro_ppm > 0.0 && cfg.sync_tracking.clock_max_sro_ppm <= 1000.0)) {
+            LOG_G_ERROR_M(Config) << "Invalid independent clock tracking settings";
+            throw std::invalid_argument("Invalid independent clock tracking settings");
+        }
+        // CFO includes independent LO error and Doppler; never derive ADC rate from it.
+        cfg.sync_tracking.predictive_delay = false;
+    }
     if (cfg.sync_tracking.sync_cfo_alias_search_range_hz < 0.0 ||
         !std::isfinite(cfg.sync_tracking.sync_cfo_alias_search_range_hz)) {
         LOG_G_WARN_M(Config) << "sync_cfo_alias_search_range_hz is invalid. Clamping to 0 Hz.";
@@ -4756,6 +4816,10 @@ inline int64_t metadata_time_to_ns(const uhd::rx_metadata_t& md) {
  * Contains the raw time-domain samples of a received OFDM frame and alignment information.
  */
 struct RxFrame {
+    double clock_cfo_hz = 0.0; // NCO removal latched for this frame
+    double clock_sro_ppm = 0.0; // input samples per output sample, minus one
+    double clock_advance_samples = 0.0; // integrated fractional correction
+
     AlignedVector frame_data;  // Received symbol collection
     int Alignment;
     int64_t usrp_time_ns = -1; // USRP timestamp of the frame start sample

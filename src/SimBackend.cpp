@@ -102,8 +102,9 @@ bool SimTxStream::recv_async_msg(AsyncMetadata& /*metadata*/, double timeout) {
 // ---------------------------------------------------------------------------
 
 SimRxStream::SimRxStream(std::shared_ptr<sim_shm::ShmRing> ring,
-                         std::shared_ptr<sim_shm::ShmControl> ctrl, size_t max_samps)
-    : _ring(std::move(ring)), _ctrl(std::move(ctrl)), _max_samps(max_samps) {}
+                         std::shared_ptr<sim_shm::ShmControl> ctrl, size_t max_samps, int start_offset_samples)
+    : _ring(std::move(ring)), _ctrl(std::move(ctrl)), _max_samps(max_samps),
+      _start_offset_samples(std::max(0, start_offset_samples)) {}
 
 bool SimRxStream::_apply_pending_start(
     std::atomic<int>* running,
@@ -132,6 +133,9 @@ bool SimRxStream::_apply_pending_start(
         // the initial receive command to that authoritative origin.
         requested_start = timeline_origin;
     }
+    // Receiver starts at an arbitrary point of the BS waveform, independently
+    // of RF propagation delay. Returned metadata still names the actual sample.
+    requested_start += _start_offset_samples;
 
     const int64_t current = _ring->absolute_consumed();
     if (current == sim_shm::kShmTimelineUnset) {
@@ -211,7 +215,8 @@ void SimRxStream::issue_stream_cmd(const StreamCmd& cmd) {
 SimDevice::SimDevice(const DeviceConfig& cfg)
     : _session(cfg.sim_session),
       _tick_rate(cfg.sim_tick_rate),
-      _center_freq(cfg.sim_center_freq) {
+      _center_freq(cfg.sim_center_freq), _ue_clock(cfg.sim_ue_clock),
+      _rx_start_offset_samples(cfg.sim_rx_start_offset_samples) {
     _ctrl = std::make_shared<sim_shm::ShmControl>();
     const std::string ctrl_name = sim_shm::make_shm_name(_session, "ctrl");
     if (!_ctrl->open(ctrl_name)) {
@@ -250,7 +255,8 @@ bool SimDevice::supports(Capability cap) const {
 
 TimeSpec SimDevice::time_now() const {
     const double tick_rate = (_ctrl && _ctrl->tick_rate() > 0.0) ? _ctrl->tick_rate() : 1.0;
-    const uint64_t idx = _ctrl ? _ctrl->clock_sample_index() : 0;
+    const int64_t idx = !_ctrl ? 0 : (_ue_clock ? _ctrl->ue_clock_sample_index() :
+        static_cast<int64_t>(_ctrl->clock_sample_index()));
     return TimeSpec::from_ticks(static_cast<long long>(idx), tick_rate);
 }
 
@@ -316,7 +322,8 @@ IRxStreamPtr SimDevice::get_rx_stream(const StreamArgs& args) {
         throw std::runtime_error("SimDevice: failed to open RX ring " + name +
                                  " (is ChannelSimulator running?)");
     }
-    return std::make_shared<SimRxStream>(ring, _ctrl, /*max_samps*/ ring->capacity());
+    return std::make_shared<SimRxStream>(ring, _ctrl, /*max_samps*/ ring->capacity(),
+        _ue_clock ? _rx_start_offset_samples : 0);
 }
 
 bool SimDevice::running() const {

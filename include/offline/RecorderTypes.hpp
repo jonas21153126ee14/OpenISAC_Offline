@@ -274,6 +274,10 @@ struct CaptureRecord {
     std::string channel_estimator;
     std::string channel_stage;
     std::string raw_iq_stage;
+    bool clock_tracking_enabled = false;
+    double clock_cfo_removed_hz = 0.0;
+    double clock_sro_ppm = 0.0;
+    double clock_advance_samples = 0.0;
     bool channel_calibration_applied = false;
     bool contains_cp = true;
     bool contains_full_frame = true;
