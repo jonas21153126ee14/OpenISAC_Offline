@@ -164,6 +164,61 @@ std::complex<float> modulate_idle_reference(
     return modulate_payload_label(plan, subcarrier, label);
 }
 
+IdleConstellationSequence::IdleConstellationSequence(std::size_t subcarriers)
+    : channels_(subcarriers) {}
+
+std::uint64_t IdleConstellationSequence::random_word(Channel& channel) {
+    // SplitMix64: explicitly specified operations keep replay independent of
+    // standard-library shuffle/distribution implementations.
+    auto value = (channel.random_state += UINT64_C(0x9e3779b97f4a7c15));
+    value = (value ^ (value >> 30U)) * UINT64_C(0xbf58476d1ce4e5b9);
+    value = (value ^ (value >> 27U)) * UINT64_C(0x94d049bb133111eb);
+    return value ^ (value >> 31U);
+}
+
+void IdleConstellationSequence::shuffle(Channel& channel) {
+    for (std::size_t i = 0; i < channel.count; ++i) {
+        channel.labels[i] = static_cast<std::uint16_t>(i);
+    }
+    for (std::size_t size = channel.count; size > 1; --size) {
+        const auto bound = static_cast<std::uint64_t>(size);
+        const auto threshold = (std::uint64_t{0} - bound) % bound;
+        std::uint64_t word;
+        do { word = random_word(channel); } while (word < threshold);
+        std::swap(channel.labels[size - 1], channel.labels[word % bound]);
+    }
+    channel.cursor = 0;
+}
+
+void IdleConstellationSequence::configure(const AllocationPlan& plan) {
+    if (plan.constellation_ids.size() != channels_.size() ||
+        plan.power_linear.size() != channels_.size()) {
+        throw std::invalid_argument("idle sequence allocation size mismatch");
+    }
+    for (std::size_t sc = 0; sc < channels_.size(); ++sc) {
+        auto& channel = channels_[sc];
+        const auto& definition = constellation_definition(plan.constellation_ids[sc]);
+        if (definition.points.empty() || definition.points.size() > channel.alphabet.size()) {
+            throw std::invalid_argument("idle sequence constellation size unsupported");
+        }
+        channel.count = definition.points.size();
+        channel.random_state = plan.plan_id ^
+            (UINT64_C(0xd1b54a32d192ed03) * (sc + 1U));
+        for (std::size_t label = 0; label < channel.count; ++label) {
+            channel.alphabet[label] = modulate_payload_label(
+                plan, sc, static_cast<std::uint16_t>(label));
+        }
+        shuffle(channel);
+    }
+}
+
+std::complex<float> IdleConstellationSequence::next_symbol(std::size_t subcarrier) {
+    auto& channel = channels_.at(subcarrier);
+    if (channel.count == 0) throw std::logic_error("idle sequence is not configured");
+    if (channel.cursor == channel.count) shuffle(channel);
+    return channel.alphabet[channel.labels[channel.cursor++]];
+}
+
 PayloadMapResult map_payload_bits(
     const AllocationPlan& plan,
     const std::vector<int>& resource_subcarriers,

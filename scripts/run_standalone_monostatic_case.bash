@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [[ $# -lt 5 || $# -gt 6 ]]; then
-    echo "usage: $0 ROOT PROFILE SNR_DB OUTPUT_ROOT RUN_SECONDS [idle|udp]" >&2
+if [[ $# -lt 5 ]]; then
+    echo "usage: $0 ROOT PROFILE SNR_DB OUTPUT_ROOT RUN_SECONDS [idle|udp] [CONFIG_OPTIONS...]" >&2
     exit 2
 fi
 
@@ -30,7 +30,7 @@ python3 -B "$ROOT/scripts/configure_standalone_monostatic_sim.py" \
     --snr-db "$SNR_DB" \
     --activation-lead-frames 256 \
     --record-start-frame 300 \
-    --max-frames 120
+    --max-frames 120 "${@:7}"
 
 BS_DATASET="$(python3 -c 'import sys,yaml; print(yaml.safe_load(open(sys.argv[1]))["offline_recorder"]["dataset_id"])' "$CONFIG_DIR/BS.yaml")"
 BS_ROOT="$RECORDING/$BS_DATASET"

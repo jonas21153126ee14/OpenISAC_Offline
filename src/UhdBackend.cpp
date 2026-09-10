@@ -1,5 +1,6 @@
 #include "UhdBackend.hpp"
 #include "SimBackend.hpp"
+#include "RfStateRestorer.hpp"
 
 #include <map>
 #include <mutex>
@@ -14,6 +15,7 @@
 #include <uhd/types/tune_request.hpp>
 #include <uhd/types/tune_result.hpp>
 #include <uhd/utils/thread.hpp>
+#include <uhd/utils/log.hpp>
 
 namespace radio {
 
@@ -202,17 +204,41 @@ public:
     TimeSpec time_last_pps() const override { return from_uhd(_usrp->get_time_last_pps()); }
     double master_clock_rate() const override { return _usrp->get_master_clock_rate(); }
 
-    void set_tx_rate(double rate) override { _usrp->set_tx_rate(rate); }
-    void set_rx_rate(double rate) override { _usrp->set_rx_rate(rate); }
+    void set_tx_rate(double rate) override {
+        std::lock_guard<std::mutex> lock(_rf_config_mutex);
+        _usrp->set_tx_rate(rate);
+        _restore_rf_state("TX rate");
+    }
+    void set_rx_rate(double rate) override {
+        std::lock_guard<std::mutex> lock(_rf_config_mutex);
+        _usrp->set_rx_rate(rate);
+        _restore_rf_state("RX rate");
+    }
     double get_tx_rate(size_t chan) const override { return _usrp->get_tx_rate(chan); }
     double get_rx_rate(size_t chan) const override { return _usrp->get_rx_rate(chan); }
-    void set_tx_bandwidth(double bw, size_t chan) override { _usrp->set_tx_bandwidth(bw, chan); }
-    void set_rx_bandwidth(double bw, size_t chan) override { _usrp->set_rx_bandwidth(bw, chan); }
+    void set_tx_bandwidth(double bw, size_t chan) override {
+        std::lock_guard<std::mutex> lock(_rf_config_mutex);
+        _usrp->set_tx_bandwidth(bw, chan);
+        _restore_rf_state("TX bandwidth");
+    }
+    void set_rx_bandwidth(double bw, size_t chan) override {
+        std::lock_guard<std::mutex> lock(_rf_config_mutex);
+        _usrp->set_rx_bandwidth(bw, chan);
+        _restore_rf_state("RX bandwidth");
+    }
     size_t get_tx_num_channels() const override { return _usrp->get_tx_num_channels(); }
     size_t get_rx_num_channels() const override { return _usrp->get_rx_num_channels(); }
 
-    void set_tx_gain(double gain, size_t chan) override { _usrp->set_tx_gain(gain, chan); }
-    void set_rx_gain(double gain, size_t chan) override { _usrp->set_rx_gain(gain, chan); }
+    void set_tx_gain(double gain, size_t chan) override {
+        std::lock_guard<std::mutex> lock(_rf_config_mutex);
+        _usrp->set_tx_gain(gain, chan);
+        _rf_state.remember_tx_gain(chan, _usrp->get_tx_gain(chan));
+    }
+    void set_rx_gain(double gain, size_t chan) override {
+        std::lock_guard<std::mutex> lock(_rf_config_mutex);
+        _usrp->set_rx_gain(gain, chan);
+        _rf_state.remember_rx_gain(chan, _usrp->get_rx_gain(chan));
+    }
     GainRange get_tx_gain_range(size_t chan) const override {
         const auto r = _usrp->get_tx_gain_range(chan);
         return GainRange{r.start(), r.stop(), r.step()};
@@ -230,10 +256,20 @@ public:
     }
 
     TuneResult set_tx_freq(const TuneRequest& req, size_t chan) override {
-        return from_uhd(_usrp->set_tx_freq(to_uhd(req), chan));
+        std::lock_guard<std::mutex> lock(_rf_config_mutex);
+        const auto request = to_uhd(req);
+        const auto result = _usrp->set_tx_freq(request, chan);
+        _rf_state.remember_tx_tune(chan, resolved_rf_tune(
+            request, result, uhd::tune_request_t::POLICY_MANUAL));
+        return from_uhd(result);
     }
     TuneResult set_rx_freq(const TuneRequest& req, size_t chan) override {
-        return from_uhd(_usrp->set_rx_freq(to_uhd(req), chan));
+        std::lock_guard<std::mutex> lock(_rf_config_mutex);
+        const auto request = to_uhd(req);
+        const auto result = _usrp->set_rx_freq(request, chan);
+        _rf_state.remember_rx_tune(chan, resolved_rf_tune(
+            request, result, uhd::tune_request_t::POLICY_MANUAL));
+        return from_uhd(result);
     }
 
     ITxStreamPtr get_tx_stream(const StreamArgs& args) override {
@@ -244,7 +280,15 @@ public:
     }
 
 private:
+    void _restore_rf_state(const char* reason) {
+        if (_rf_state.empty()) return;
+        _rf_state.restore(*_usrp);
+        UHD_LOG_INFO("OpenISAC", "Reapplied configured TX/RX tunes and gains after " << reason);
+    }
+
     uhd::usrp::multi_usrp::sptr _usrp;
+    std::mutex _rf_config_mutex;
+    RfStateRestorer<uhd::tune_request_t> _rf_state;
 };
 
 // ---- Per-process device registry ------------------------------------------

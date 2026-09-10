@@ -81,7 +81,8 @@ public:
     bool enqueue_tx_symbols(
         const std::shared_ptr<const SymbolVector>& symbols,
         uint64_t frame_start_symbol_index,
-        uint64_t frame_seq
+        uint64_t frame_seq,
+        std::shared_ptr<const openisac::power_control::AllocationPlan> power_control_plan = nullptr
     );
     void process_bistatic_frame(const SensingFrame& frame, uint64_t frame_start_symbol_index);
 
@@ -120,6 +121,7 @@ private:
 
     struct TxSymbolsFrame {
         std::shared_ptr<const SymbolVector> symbols;
+        std::shared_ptr<const openisac::power_control::AllocationPlan> power_control_plan;
         uint64_t frame_start_symbol_index = 0;
         uint64_t frame_seq = 0;
         uint64_t generation = 1;
@@ -202,6 +204,7 @@ private:
     };
 
     struct SensingComputeContext {
+        std::shared_ptr<const openisac::power_control::AllocationPlan> power_control_plan;
         std::vector<AlignedVector> accumulated_rx_symbols;
         std::vector<AlignedVector> accumulated_tx_symbols;
         SensingMaskLayout sensing_mask_layout;

@@ -113,6 +113,51 @@ int main() {
         all_plan.average_power = allocation_average_power(all_plan);
         all_plan.peak_power = 1.0;
 
+        // Exercise the runtime generator across frame-sized chunks, including
+        // alphabets larger than a frame and the hardware sensing stride.
+        auto sequence_plan = all_plan;
+        for (size_t sc = 0; sc < catalog.size(); ++sc) {
+            sequence_plan.power_linear[sc] = 0.25 + 0.2 * sc;
+        }
+        IdleConstellationSequence sequence(catalog.size()), replica(catalog.size());
+        sequence.configure(sequence_plan);
+        replica.configure(sequence_plan);
+        for (size_t sc = 0; sc < catalog.size(); ++sc) {
+            const auto& constellation = catalog[sc];
+            const size_t count = constellation.points.size();
+            std::vector<size_t> cycle_counts(count), sampled_counts(count);
+            double energy = 0.0, fourth = 0.0;
+            for (size_t frame = 0; frame < 2048; ++frame) {
+                for (size_t re = 0; re < 100; ++re) {
+                    const size_t index = frame * 100 + re;
+                    const auto symbol = sequence.next_symbol(sc);
+                    require(symbol == replica.next_symbol(sc), "idle sequence is not reproducible");
+                    const auto normalized = std::complex<double>(symbol) /
+                        std::sqrt(sequence_plan.power_linear[sc]);
+                    const auto label = nearest_bit_label(constellation, normalized);
+                    require(std::abs(normalized - point_for_label(constellation, label).symbol) < 1e-6,
+                        "idle symbol is outside selected constellation");
+                    ++cycle_counts[label];
+                    if (index % 20 == 0) ++sampled_counts[label];
+                    energy += std::norm(normalized);
+                    fourth += std::norm(normalized) * std::norm(normalized);
+                    if ((index + 1) % count == 0) {
+                        for (auto& hits : cycle_counts) {
+                            require(hits == 1, "idle cycle omitted or duplicated a constellation point");
+                            hits = 0;
+                        }
+                        require(std::abs(energy / count - 1.0) < 1e-6, "idle mean power mismatch");
+                        require(std::abs(fourth / count - constellation.fourth_moment) < 1e-6,
+                            "idle fourth moment mismatch");
+                        energy = fourth = 0.0;
+                    }
+                }
+            }
+            for (const auto hits : sampled_counts) {
+                require(hits > 0, "stride-20 sensing aliases away constellation points");
+            }
+        }
+
         AllocationPlan idle_plan;
         idle_plan.constellation_ids = {
             ConstellationId::Qam16, ConstellationId::Qam16};
@@ -218,7 +263,7 @@ int main() {
                 "joint CSI violated a BER power lower bound");
         }
 
-        std::cout << "ConstellationModemUnit passed: 16 catalogs, optimizer, TX, hard RX, soft RX, static/dynamic wire\n";
+        std::cout << "ConstellationModemUnit passed: 16 catalogs, complete idle cycles, stride 20, power/moments, optimizer, TX, hard RX, soft RX, static/dynamic wire\n";
         return 0;
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

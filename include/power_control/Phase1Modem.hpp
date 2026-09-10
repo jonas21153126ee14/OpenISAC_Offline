@@ -2,6 +2,7 @@
 
 #include "power_control/AllocationPlan.hpp"
 
+#include <array>
 #include <complex>
 #include <cstddef>
 #include <cstdint>
@@ -47,12 +48,39 @@ std::complex<float> modulate_payload_label(
 /**
  * Map a deterministic legacy-QPSK reference onto the constellation and power
  * selected for one subcarrier. This keeps idle sensing RE deterministic while
- * making them obey the active allocation plan.
+ * making them obey the active allocation plan. Legacy compatibility helper:
+ * four QPSK references cannot exercise a full higher-order alphabet. The BS
+ * idle runtime uses IdleConstellationSequence instead.
  */
 std::complex<float> modulate_idle_reference(
     const AllocationPlan& plan,
     std::size_t subcarrier,
     std::complex<float> reference);
+
+/**
+ * Stateful, balanced idle symbols. Each subcarrier visits every label once
+ * per independently shuffled cycle, then continues across frame boundaries.
+ * configure() is called only on a plan change; next_symbol() allocates nothing.
+ * Sync/pilot RE must not consume this sequence.
+ */
+class IdleConstellationSequence {
+public:
+    explicit IdleConstellationSequence(std::size_t subcarriers);
+    void configure(const AllocationPlan& plan);
+    std::complex<float> next_symbol(std::size_t subcarrier);
+
+private:
+    struct Channel {
+        std::array<std::complex<float>, 256> alphabet{};
+        std::array<std::uint16_t, 256> labels{};
+        std::uint64_t random_state = 0;
+        std::size_t count = 0;
+        std::size_t cursor = 0;
+    };
+    static std::uint64_t random_word(Channel& channel);
+    static void shuffle(Channel& channel);
+    std::vector<Channel> channels_;
+};
 
 PayloadMapResult map_payload_bits(
     const AllocationPlan& plan,

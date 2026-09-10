@@ -1200,6 +1200,9 @@ void SensingChannel::_capture_monostatic_pair(
     openisac::offline::CaptureRecord record;
     _populate_sensing_record_common(record);
     record.kind = openisac::offline::CaptureKind::PairedRadioFrame;
+    if (tx_frame.power_control_plan) {
+        record.power_control_plan = *tx_frame.power_control_plan;
+    }
     record.identity.local_capture_index = _offline_next_local_capture_index++;
     record.identity.air_frame_seq = tx_frame.frame_seq;
     record.identity.frame_start_symbol_index =
@@ -1321,6 +1324,9 @@ void SensingChannel::_capture_pre_mti_batch(
     openisac::offline::CaptureRecord record;
     _populate_sensing_record_common(record);
     record.kind = openisac::offline::CaptureKind::SensingBatch;
+    if (!_compute.bistatic_active && _compute.power_control_plan) {
+        record.power_control_plan = *_compute.power_control_plan;
+    }
     record.identity.local_capture_index = _offline_next_local_capture_index++;
     record.identity.air_frame_seq = source_frame_index;
     record.identity.frame_start_symbol_index = first_symbol_index;
@@ -1448,7 +1454,8 @@ bool SensingChannel::startup_rx_epoch_observed() const {
 bool SensingChannel::enqueue_tx_symbols(
     const std::shared_ptr<const SymbolVector>& symbols,
     uint64_t frame_start_symbol_index,
-    uint64_t frame_seq
+    uint64_t frame_seq,
+    std::shared_ptr<const openisac::power_control::AllocationPlan> power_control_plan
 ) {
     // Do not let continuous BS TX fill the pairing queue before the sensing RX
     // stream has produced its first aligned frame. If the two streams acquired
@@ -1504,6 +1511,7 @@ bool SensingChannel::enqueue_tx_symbols(
 
     TxSymbolsFrame tx_frame;
     tx_frame.symbols = symbols;
+    tx_frame.power_control_plan = std::move(power_control_plan);
     tx_frame.frame_start_symbol_index = frame_start_symbol_index;
     tx_frame.frame_seq = frame_seq;
     tx_frame.generation = _rx_io.pairing_generation.load(std::memory_order_acquire);
@@ -2166,9 +2174,9 @@ void SensingChannel::initialize_rx_and_sync(
         }
 
         io.rx_device->set_rx_rate(cfg.rf_sampling.sample_rate);
+        io.rx_device->set_rx_bandwidth(cfg.rf_sampling.bandwidth, io.channel_cfg.usrp_channel);
         io.rx_device->set_rx_freq(tune_req, io.channel_cfg.usrp_channel);
         io.rx_device->set_rx_gain(io.channel_cfg.rx_gain, io.channel_cfg.usrp_channel);
-        io.rx_device->set_rx_bandwidth(cfg.rf_sampling.bandwidth, io.channel_cfg.usrp_channel);
         const double actual_rx_rate = io.rx_device->get_rx_rate(io.channel_cfg.usrp_channel);
         io.rx_sample_rate = (actual_rx_rate > 0.0) ? actual_rx_rate : cfg.rf_sampling.sample_rate;
         const double actual_tick_rate = io.rx_device->master_clock_rate();
@@ -2573,6 +2581,7 @@ void SensingChannel::_handle_normal_rx() {
 void SensingChannel::_reset_monostatic_accumulators() {
     _compute.accumulated_rx_symbols.clear();
     _compute.accumulated_tx_symbols.clear();
+    _compute.compact_selected_tx_symbols.clear();
     _compute.next_symbol_to_sample = 0;
     _compute.current_batch_first_symbol = 0;
     _compute.current_batch_generation = 0;
@@ -2599,6 +2608,37 @@ void SensingChannel::_sensing_loop() {
         }
 
         _apply_batch_reset_if_due(tx_frame.frame_start_symbol_index);
+
+        const auto& previous_plan = _compute.power_control_plan;
+        const auto& next_plan = tx_frame.power_control_plan;
+        const bool plan_changed = previous_plan && next_plan
+            ? previous_plan->plan_id != next_plan->plan_id
+            : static_cast<bool>(previous_plan) != static_cast<bool>(next_plan);
+        const bool sampling_gap = _compute.batch_has_first_symbol &&
+            _compute.next_symbol_to_sample < tx_frame.frame_start_symbol_index;
+        if (plan_changed || sampling_gap) {
+            // Start the new CPI at the actual transmitted plan boundary. A
+            // partial old CPI cannot be combined with the new waveform. Keep
+            // MTI history to avoid resetting its clutter estimate; changes in
+            // the overall TX/RX gain may still require settling.
+            const size_t discarded_symbols = std::max(
+                _compute.accumulated_tx_symbols.size(),
+                _compute.compact_selected_tx_symbols.size());
+            _reset_monostatic_accumulators();
+            _compute.next_symbol_to_sample = tx_frame.frame_start_symbol_index;
+            if (_offline_recorder != nullptr && _offline_recorder->enabled()) {
+                openisac::offline::RecorderEvent event;
+                event.event = plan_changed ? "sensing_power_control_plan_boundary"
+                                           : "sensing_sampling_gap";
+                event.detail = "channel=" + std::to_string(_rx_io.logical_id) +
+                    ", plan_id=" + (next_plan ? std::to_string(next_plan->plan_id) : "none") +
+                    ", discarded_partial_symbols=" + std::to_string(discarded_symbols);
+                event.air_frame_seq = tx_frame.frame_seq;
+                event.host_time_ns = openisac::offline::recorder_host_time_ns();
+                _offline_recorder->emit_event(std::move(event));
+            }
+        }
+        _compute.power_control_plan = next_plan;
 
         const auto now = std::chrono::steady_clock::now();
         _send_heartbeat_if_due(now);

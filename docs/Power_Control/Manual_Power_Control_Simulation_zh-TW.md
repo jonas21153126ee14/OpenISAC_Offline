@@ -391,6 +391,50 @@ bash scripts/run_standalone_monostatic_case.bash \
 
 腳本只啟動 `ChannelSimulator` 與 `BS`；預設不送 UDP，並要求本地計畫自行出現 `power_control_plan_staged_local` 與 `power_control_plan_activated_bs`。如需同時測試通訊 payload，可在命令最後加上 `udp`。
 
+#### Idle 完整星座驗證
+
+BS 的 idle payload RE 使用所選星座的完整字母表：每個子載波將全部 label
+各用一次，再重新洗牌；序列跨 frame 延續，計畫改變才重新初始化。
+符號乘上 `sqrt(power_linear[k])`，完整週期的平均能量及四階矩符合星座模型。
+這是均衡的測試序列，並非獨立同分布的通訊資料；單一 frame 或部分週期不保證精確平均功率。
+sync、comb pilot、midframe pilot、保留的 sensing RE 不消耗此序列。
+
+感測及 recorder 保留實際 TX grid。實際送出計畫改變時，捨棄舊計畫未完成的 CPI，
+從新 frame 開始感測批次，記錄 `sensing_power_control_plan_boundary` 及捨棄符號數。
+缺幀導致採樣中斷時同樣重啟部分 CPI，記錄 `sensing_sampling_gap`；保留 MTI 歷史。
+已完成的 CPI 不受影響。計畫必須維持足夠時間，才有完整星座週期與可完成的 CPI。
+
+以下為 VMware 的有界驗證設定，最低平均階數仍為 6；10 MS/s 用於降低虛擬機錄製負載，
+不更動 N310 設定檔，也不代表已驗證 N310 的最高即時取樣率。
+
+```bash
+OUT="$PWD/vmware_results/idle_full_notch"
+bash scripts/run_standalone_monostatic_case.bash \
+  "$PWD" flat_awgn 40 "$OUT" 16 idle \
+  --record-start-frame 0 --max-frames 1000 --activation-lead-frames 32 \
+  --sensing-symbol-stride 20 --optimizer-update-interval 8 \
+  --optimizer-iterations 100 --optimizer-rate-samples 31 --optimizer-power-samples 41 \
+  --average-power 1 --peak-power 4 --sample-rate 10000000 \
+  --sensing-scene two_path_notch --sensing-backend
+python3 -B scripts/check_recording.py "$OUT/recordings" --output "$OUT/recording_check.json"
+python3 -B scripts/validate_idle_constellation_recording.py \
+  "$OUT/recordings/standalone_flat_awgn_snr40_bs" --output "$OUT/analysis"
+python3 -B scripts/analyze_sensing_recording.py "$OUT/recordings" \
+  --mode monostatic --no-videos --plot-every-frames 25 --output "$OUT/sensing_analysis"
+```
+
+`--sensing-scene two_path_notch` 使用兩個等強靜態反射及一個移動目標建立單站 CSI 凹口。
+`flat_awgn` 只指定 communication taps；無 UE 模式的單站 CSI 由 `simulation.targets` 決定。
+改用 `--sensing-scene template` 可比較原本的 30 m / 5 m/s、75 m / -3 m/s、120 m 靜態場景。
+驗證器檢查每個有 idle payload RE 的子載波、所有實際錄下的計畫及 TX/感測參考；
+有限錄製窗口的 label 次數差允許最多 2。stride 抽樣覆蓋另列，不保證單一 CPI 涵蓋 256 點。
+
+現有離線 CFAR 僅在 training/guard window 完整的區域搜尋：1024 range bins 時，
+`train_range=8`、`guard_range=2`，前 10 bins 不會偵測。在 10 MS/s 下約為前 150 m；
+因此 template 場景的 RD 可以有正常目標峰值，但預設 CFAR 仍漏報近距離目標。
+應依所需距離重新設計 CFAR 邊界／單側訓練窗口，或使用足夠頻寬縮小此盲區；
+不能以降低偵測門檻代替缺失的搜尋區域。
+
 ### 5.7 自動執行 analytic／monostatic A/B
 
 ```bash

@@ -96,6 +96,10 @@ if(OPENISAC_BUILD_OFFLINE_TESTS)
         ${CMAKE_CURRENT_SOURCE_DIR}/include
     )
     add_test(NAME LdpcPacketFlagsUnit COMMAND LdpcPacketFlagsUnit)
+
+    add_executable(RfStateRestorerUnit src/offline/RfStateRestorerTest.cpp)
+    target_include_directories(RfStateRestorerUnit PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+    add_test(NAME RfStateRestorerUnit COMMAND RfStateRestorerUnit)
 endif()
 
 if(NOT OPENISAC_OFFLINE_CORE_ONLY AND NOT OPENISAC_BUILD_OFFLINE_TESTS)

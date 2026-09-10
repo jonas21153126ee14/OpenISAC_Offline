@@ -2756,6 +2756,7 @@ private:
                                 cfg_.uplink.duplex.ul_center_freq > 0.0)
             ? cfg_.uplink.duplex.ul_center_freq : cfg_.downlink.center_freq;
         dev_->set_tx_rate(cfg_.rf_sampling.sample_rate);
+        dev_->set_tx_bandwidth(cfg_.rf_sampling.bandwidth, cfg_.uplink.tx_channel);
         current_ul_tx_tune_ = dev_->set_tx_freq(radio::TuneRequest(ul_freq), cfg_.uplink.tx_channel);
         if (dev_->supports(radio::Capability::HardwareGain)) {
             const radio::GainRange tx_gain_range = dev_->get_tx_gain_range(cfg_.uplink.tx_channel);
@@ -2776,7 +2777,6 @@ private:
             }
             dev_->set_tx_gain(_uplink_tx_gain_restore_db, cfg_.uplink.tx_channel);
         }
-        dev_->set_tx_bandwidth(cfg_.rf_sampling.bandwidth, cfg_.uplink.tx_channel);
 
         radio::StreamArgs tx_args("fc32", cfg_.uplink.wire_format_tx);
         tx_args.args["sim_suffix"] = "ul.tx";

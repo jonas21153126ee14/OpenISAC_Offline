@@ -222,6 +222,7 @@ struct QueuedTxFrame {
     std::shared_ptr<const SymbolVector> symbols;
     std::unique_ptr<openisac::offline::CaptureRecord> offline_capture;
     std::optional<std::uint64_t> power_control_plan_id;
+    std::shared_ptr<const openisac::power_control::AllocationPlan> power_control_plan;
     std::uint8_t power_control_plan_tag{0};
     int64_t ingest_time_ns{0};    // T1: UDP packet received by _udp_recv_proc
     int64_t encoded_time_ns{0};   // T2: packet pushed into _data_packet_buffer (after LDPC encode)
@@ -1956,13 +1957,14 @@ private:
             }
         }
 
+        // N310 bandwidth changes can reinitialize the RFIC. Tune afterwards.
+        _tx_dev->set_tx_bandwidth(_cfg.rf_sampling.bandwidth, _cfg.downlink.tx_channel);
         const radio::TuneRequest tune_req(_cfg.downlink.center_freq);
         const radio::TuneResult tx_tune = _tx_dev->set_tx_freq(tune_req, _cfg.downlink.tx_channel);
         LOG_G_INFO_M(Radio) << "Actual TX RF Freq: " << format_freq_hz(tx_tune.actual_rf_freq)
                      << " Hz, DSP: " << format_freq_hz(tx_tune.actual_dsp_freq)
                      << " Hz";
         _tx_dev->set_tx_gain(_cfg.downlink.tx_gain, _cfg.downlink.tx_channel);
-        _tx_dev->set_tx_bandwidth(_cfg.rf_sampling.bandwidth, _cfg.downlink.tx_channel);
 
         radio::StreamArgs tx_stream_args("fc32", _cfg.downlink.wire_format_tx);
         tx_stream_args.args["block_id"] = "radio";
@@ -2038,9 +2040,9 @@ private:
             }
         }
         ul_rx_dev->set_rx_rate(_cfg.rf_sampling.sample_rate);
+        ul_rx_dev->set_rx_bandwidth(_cfg.rf_sampling.bandwidth, ul_rx_ch);
         ul_rx_dev->set_rx_freq(radio::TuneRequest(ul_freq), ul_rx_ch);
         ul_rx_dev->set_rx_gain(_cfg.uplink.rx_gain, ul_rx_ch);
-        ul_rx_dev->set_rx_bandwidth(_cfg.rf_sampling.bandwidth, ul_rx_ch);
 
         radio::StreamArgs ul_rx_args("fc32", _cfg.uplink.rx_wire_format);
         ul_rx_args.args["sim_suffix"] = "rx.ul";
@@ -2333,17 +2335,6 @@ private:
                 const int payload_rank = _data_resource_layout.payload_rank[non_pilot_base + di];
                 if (payload_rank >= 0) {
                     _payload_subcarrier_indices_flat.push_back(static_cast<int>(k));
-                    if (power_control_fixed_mode_enabled(
-                            _cfg.power_control)) {
-                        const auto& plan = _cfg.power_control.static_plan;
-                        // Preserve the deterministic low-correlation idle
-                        // pattern. Repeating label 0 across the full band can
-                        // create a large time-domain impulse for square QAM.
-                        const auto qpsk_reference =
-                            _pregen_symbols[pregen_offset + di];
-                        template_symbol[k] = openisac::power_control::
-                            modulate_idle_reference(plan, k, qpsk_reference);
-                    }
                 }
             }
             // Pilots are written after sensing-pilot RE so pilots keep highest priority
@@ -3539,10 +3530,9 @@ private:
         packet_truth.reserve(16);
         std::optional<openisac::power_control::AllocationPlan>
             frame_power_control_plan;
-        // Allocate the cache before the frame loop. Plan changes only rewrite
-        // existing storage instead of allocating in the steady-state RT path.
-        SymbolVector dynamic_idle_templates = _symbol_templates;
-        std::optional<std::uint64_t> dynamic_idle_template_plan_id;
+        openisac::power_control::IdleConstellationSequence idle_sequence(
+            _cfg.ofdm.fft_size);
+        std::shared_ptr<const openisac::power_control::AllocationPlan> idle_plan;
 
         while (_running.load()) {
             frame_start = Clock::now(); // Record frame start time
@@ -3747,45 +3737,16 @@ private:
                     _phase4_plan_controller->tx_plan(earliest_air_frame);
             }
 
-            const SymbolVector* frame_symbol_templates = &_symbol_templates;
+            if (!frame_power_control_plan.has_value() &&
+                power_control_fixed_mode_enabled(_cfg.power_control)) {
+                frame_power_control_plan = _cfg.power_control.static_plan;
+            }
             if (frame_power_control_plan.has_value()) {
-                if (!dynamic_idle_template_plan_id.has_value() ||
-                    *dynamic_idle_template_plan_id !=
-                        frame_power_control_plan->plan_id) {
-                    dynamic_idle_templates = _symbol_templates;
-                    for (size_t symbol = 0;
-                         symbol < _cfg.ofdm.num_symbols;
-                         ++symbol) {
-                        if (is_reserved_sync_symbol(_cfg, symbol)) continue;
-                        const int data_symbol_idx_int =
-                            _data_resource_layout
-                                .actual_symbol_to_data_symbol[symbol];
-                        if (data_symbol_idx_int < 0) continue;
-                        const size_t data_symbol_idx =
-                            static_cast<size_t>(data_symbol_idx_int);
-                        const size_t payload_begin =
-                            _data_resource_layout
-                                .payload_offsets[data_symbol_idx];
-                        const size_t payload_end =
-                            _data_resource_layout
-                                .payload_offsets[data_symbol_idx + 1];
-                        for (size_t payload_idx = payload_begin;
-                             payload_idx < payload_end;
-                             ++payload_idx) {
-                            const size_t subcarrier = static_cast<size_t>(
-                                _payload_subcarrier_indices_flat[payload_idx]);
-                            dynamic_idle_templates[symbol][subcarrier] =
-                                openisac::power_control::
-                                    modulate_idle_reference(
-                                        *frame_power_control_plan,
-                                        subcarrier,
-                                        _symbol_templates[symbol][subcarrier]);
-                        }
-                    }
-                    dynamic_idle_template_plan_id =
-                        frame_power_control_plan->plan_id;
+                if (!idle_plan || idle_plan->plan_id != frame_power_control_plan->plan_id) {
+                    idle_sequence.configure(*frame_power_control_plan);
+                    idle_plan = std::make_shared<const openisac::power_control::AllocationPlan>(
+                        *frame_power_control_plan);
                 }
-                frame_symbol_templates = &dynamic_idle_templates;
             }
 
             double symbol_gen_time = 0.0;
@@ -3810,7 +3771,7 @@ private:
                 }
 
                 prof_step_start = ProfileClock::now();
-                std::memcpy(_fft_in.data(), (*frame_symbol_templates)[i].data(),
+                std::memcpy(_fft_in.data(), _symbol_templates[i].data(),
                             _cfg.ofdm.fft_size * sizeof(std::complex<float>));
                 if (!is_reserved_sync_symbol(_cfg, i)) {
                     const int data_symbol_idx_int = _data_resource_layout.actual_symbol_to_data_symbol[i];
@@ -3835,6 +3796,15 @@ private:
                         for (size_t payload_idx = 0; payload_idx < payload_available; ++payload_idx) {
                             const int k = payload_sc_ptr[payload_idx];
                             fft_ptr[k] = payload_ptr[payload_begin + payload_idx];
+                        }
+                        // Consume the sequence only on idle payload RE. Pilots
+                        // and synchronization retain their known references.
+                        if (frame_power_control_plan.has_value()) {
+                            for (size_t payload_idx = payload_available;
+                                 payload_idx < payload_count; ++payload_idx) {
+                                const size_t k = static_cast<size_t>(payload_sc_ptr[payload_idx]);
+                                fft_ptr[k] = idle_sequence.next_symbol(k);
+                            }
                         }
                     }
                 }
@@ -3910,6 +3880,7 @@ private:
                     }
                 }
                 if (frame_power_control_plan.has_value()) {
+                    queued_frame.power_control_plan = idle_plan;
                     queued_frame.power_control_plan_id =
                         frame_power_control_plan->plan_id;
                     queued_frame.power_control_plan_tag =
@@ -4232,7 +4203,8 @@ private:
                             ch->enqueue_tx_symbols(
                                 frame_to_send.symbols,
                                 frame_start_symbol,
-                                air_frame_seq);
+                                air_frame_seq,
+                                frame_to_send.power_control_plan);
                         }
                     }
                 }
