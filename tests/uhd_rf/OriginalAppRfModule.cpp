@@ -13,6 +13,8 @@ using Clock = std::chrono::steady_clock;
 struct Audit {
     std::shared_ptr<State> state;
     std::array<Channels, 2> cached_rf{}, cached_dsp{}, rates{};
+    std::array<Channels, 2> property_rf{}, property_dsp{};
+    bool final_readback = false;
     std::string path;
     Clock::time_point start = Clock::now();
     double time_offset = 0;
@@ -48,6 +50,9 @@ struct Audit {
             << ",\"event\":\"" << event << "\",\"direction\":" << direction
             << ",\"channel\":" << ch << ",\"value\":" << value
             << ",\"resets\":" << state->resets
+            << ",\"reset_enabled\":" << (state->reset_enabled ? "true" : "false")
+            << ",\"rate_reset_enabled\":" << (state->rate_reset_enabled ? "true" : "false")
+            << ",\"tune_resets_gain\":" << (state->tune_resets_gain ? "true" : "false")
             << ",\"tx_samples\":" << tx_samples << ",\"rx_samples\":" << rx_samples;
         for (size_t d = 0; d < 2; ++d) {
             const std::string prefix = d == TX ? "tx_" : "rx_";
@@ -58,6 +63,14 @@ struct Audit {
                 out << ",\"" << prefix << item.first << "\":[";
                 for (size_t c = 0; c < 4; ++c) { if (c) out << ','; out << (*item.second)[c]; }
                 out << ']';
+            }
+            if (final_readback) {
+                for (const auto& item : std::vector<std::pair<std::string, const Channels*>>{
+                        {"property_rf", &property_rf[d]}, {"property_dsp", &property_dsp[d]}}) {
+                    out << ",\"" << prefix << item.first << "\":[";
+                    for (size_t c = 0; c < 4; ++c) { if (c) out << ','; out << (*item.second)[c]; }
+                    out << ']';
+                }
             }
         }
         out << "}\n";
@@ -119,6 +132,7 @@ public:
         const char* mode = std::getenv("OPENISAC_RF_RESET_MODE");
         state->reset_enabled = !mode || std::string(mode) != "none";
         state->rate_reset_enabled = mode && std::string(mode) == "all";
+        state->tune_resets_gain = state->reset_enabled;
         const std::string mb = "/mboards/0/";
         _tree->access<uhd::time_spec_t>(mb + "time/now")
             .set_publisher([a = audit] { return uhd::time_spec_t(a->now()); })
@@ -143,7 +157,24 @@ public:
         }
         audit->record("device_created");
     }
-    ~AuditedDevice() override { audit->record("device_destroyed"); }
+    ~AuditedDevice() override {
+        // Read the actual UHD property tree after the application's complete
+        // lifecycle; keep these readbacks separate from the model's RF state.
+        for (size_t d = 0; d < 2; ++d) {
+            const std::string dir = d == TX ? "tx" : "rx";
+            for (size_t ch = 0; ch < 4; ++ch) {
+                const std::string board = ch < 2 ? "A" : "B";
+                const std::string fe = "/mboards/0/dboards/" + board + "/" + dir
+                    + "_frontends/" + std::to_string(ch % 2) + "/";
+                const std::string dsp = "/mboards/0/" + dir + "_dsps/" + std::to_string(ch) + "/";
+                audit->property_rf[d][ch] = _tree->access<double>(fe + "freq/value").get();
+                audit->property_dsp[d][ch] = _tree->access<double>(dsp + "freq/value").get();
+            }
+        }
+        audit->final_readback = true;
+        audit->record("final_readback");
+        audit->record("device_destroyed");
+    }
     uhd::tx_streamer::sptr get_tx_stream(const uhd::stream_args_t& args) override {
         const size_t ch = args.channels.empty() ? 0 : args.channels[0];
         audit->record("tx_stream_created", TX, ch);

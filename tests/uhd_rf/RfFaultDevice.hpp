@@ -35,7 +35,7 @@ struct State {
     std::array<Channels, 2> rf{}, dsp{}, gain{};
     size_t resets = 0, rf_writes = 0, gain_writes = 0, tx_streams = 0, rx_streams = 0;
     bool fail_next_tune = false;
-    bool reset_enabled = true, rate_reset_enabled = true;
+    bool reset_enabled = true, rate_reset_enabled = true, tune_resets_gain = true;
     std::mutex mutex;
     State() { for (auto& direction : rf) direction.fill(default_rf); }
     void reset(size_t board, bool rate_change = false) {
@@ -121,7 +121,7 @@ public:
                             s->rf[d][peer] = coerced;
                         }
                         // Stress the required frequency-before-gain recovery order.
-                        s->gain[d][ch] = 0;
+                        if (s->tune_resets_gain) s->gain[d][ch] = 0;
                         return coerced;
                     });
                 _tree->create<uhd::meta_range_t>(fe + "freq/range")

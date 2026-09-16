@@ -66,6 +66,23 @@ python3 tests/uhd_rf/run_original_app.py \
 Python 需要 PyYAML。外部 build 目錄缺少原版相對路徑 LDPC 資源時，runner
 只會建立指向官方 `.alist` 的連結，並檢查內容雜湊。
 
+只驗證正常初始化時，在上述 runner 命令加入 `--reset-mode none`。
+此模式關閉 rate／bandwidth 重置，以及模型額外注入的調頻清除 gain 行為；
+不修改原版 BS／UE 的初始化順序。`--reset-mode both` 是原有故障對照套件的預設。
+需重新建置 `OpenIsacRfAudit`，以保存結束前直接讀取的 UHD property-tree RF/DSP。
+正常模式要求已設定 channel 的 YAML 頻率、模型 RF 狀態與最終 UHD property 回讀相符、
+DSP 偏移為零、所有注入開關關閉、reset 次數為零，且完整進入收發 loop 並正常退出。
+這是無故障模型中的設定一致性驗證，不能推論實體 N310 是否會觸發 RFIC 重置。
+
+測試目前系統時，將 `--original` 換成 `--current <工作區>`，並提供
+`--build-source <該二進位的建置來源目錄> --reset-mode none`。
+runner 會核對 CMakeCache 與全部 `src/`、`include/`、CMakeLists.txt 的 SHA-256，
+使用目前雙 N310 Recording 模板，保留同步機制設定，另加入 BS 同時啟用 sensing／uplink 的第五種情境。
+測試副本僅改成虛擬裝置、loopback 網路、不綁定 CPU、關閉錄製及各情境的功能開關。
+此處仍只驗證 RF 設定，不能驗證實機共用 RX channel、同步成功或 UDP 解碼。
+可用 `--frequency-hz 3500000000` 或 `--frequency-hz 5000000000` 指定測試載頻，
+仍須使用 `--reset-mode none`；未指定時維持 2.4 GHz，正式部署 YAML 不會被改寫。
+
 四種案例為 BS sensing、BS duplex、UE 僅接收下行、UE duplex，每種各跑
 「不重置」與「bandwidth 重置」。設定由官方 X310 duplex 模板衍生，改用
 測試裝置、30.72 MS/s、30.72 MHz 頻寬、2.4 GHz、內部時鐘、loopback 網路

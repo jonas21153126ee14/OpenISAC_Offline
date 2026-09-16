@@ -1,6 +1,12 @@
 # N310 頻寬重初始化後頻率回到 2.5 GHz
 
-這是原版 OpenISAC V1.2 已有的初始化缺陷，不是後加 Offline／Power Control 或 idle 星座生成所引入。
+此修正處理「頻寬重初始化使已設定的 RF／gain 丟失」的條件性風險。
+先前原版 OpenISAC V1.2 的 FAIL 來自主動故障注入，不能當成實體 N310 已發生錯頻的證據。
+2026-09-12 關閉所有故障注入，重跑原版 BS sensing、BS duplex、UE 下行及 UE duplex，四種情境皆通過：
+最終模型 RF 與 UHD property 回讀均符合 2.4 GHz 設定，DSP 為 0，reset 為 0；原版程式及初始化順序未修改。
+此正常模型未執行 N310 專用 RFNoC／MPM，實機是否觸發該風險仍需量測確認。
+同日以目前系統 `4621af49` 與雙 N310 Recording 模板重測，含 BS 同時啟用 sensing／uplink 的五種情境亦全部通過；
+最終模型 RF 與 UHD property 均為 2.4 GHz、DSP 為 0、故障注入與 reset 為 0。
 官方 V1.2 revision `d3cdb0d1fa57d4b70b27aa4a95dcbc7491d0dcb6` 的 BS TX、BS uplink RX、sensing RX、UE uplink TX，均在調頻及 gain 之後設定 bandwidth。
 目前專案最早提交 `7662177` 就含有相同順序。UE downlink RX 原本已有正確順序，但隨後初始化 uplink TX 仍可能重置同一 RFIC。
 
