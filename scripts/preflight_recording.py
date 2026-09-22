@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import math
 import shutil
 import sys
 from dataclasses import dataclass
@@ -299,6 +300,29 @@ def _recording_pair_issues(
     if bs_backend != ue_backend:
         errors.append(f"radio_backend 不一致：BS={bs_backend!r}, UE={ue_backend!r}")
         return errors, warnings
+
+    for section, keys in (
+        ("rf_sampling", ("sample_rate",)),
+        ("downlink", ("center_freq",)),
+        ("ofdm_frame", ("fft_size", "cp_length", "sync_pos", "num_symbols", "zc_root",
+                        "enable_sec_sync_symbol", "enable_cfo_training_sequence",
+                        "cfo_training_period_samples", "pilot_positions",
+                        "midframe_pilot_symbols", "midframe_pilot_seed")),
+    ):
+        for key in keys:
+            if bs.get(section, {}).get(key) != ue.get(section, {}).get(key):
+                errors.append(f"BS/UE {section}.{key} 必須一致")
+    for label, config in (("BS", bs), ("UE", ue)):
+        ofdm = config.get("ofdm_frame", {})
+        sensing = config.get("sensing", {})
+        stride = int(sensing.get("symbol_stride", 20))
+        symbols = int(ofdm.get("num_symbols", 100))
+        cfo_symbol = int(ofdm.get("sync_pos", 1)) + 1
+        if (ofdm.get("enable_cfo_training_sequence", False)
+                and sensing.get("output_mode", "dense") == "dense"
+                and stride > 0 and symbols > cfo_symbol
+                and cfo_symbol % math.gcd(stride, symbols) == 0):
+            errors.append(f"{label} sensing.symbol_stride={stride} 會取到 CFO training symbol {cfo_symbol}；請使用不重疊的 stride（本實驗為 20）")
 
     if bs_backend == "sim":
         bs_session = _mapping(bs.get("simulation"), "BS.simulation").get("session")

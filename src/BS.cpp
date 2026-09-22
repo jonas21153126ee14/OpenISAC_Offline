@@ -210,6 +210,7 @@ struct EncodedPacketGroundTruth {
 };
 
 struct EncodedPacket {
+    std::optional<std::uint64_t> announced_plan_id;
     AlignedIntVector qpsk_indices;
     bool mixed_payload = false;
     std::shared_ptr<const openisac::power_control::AllocationPlan>
@@ -218,6 +219,8 @@ struct EncodedPacket {
 };
 
 struct QueuedTxFrame {
+    float sensing_tx_reference_scale = 1.0f;
+    std::vector<std::uint64_t> announced_plan_ids;
     AlignedVector samples;
     std::shared_ptr<const SymbolVector> symbols;
     std::unique_ptr<openisac::offline::CaptureRecord> offline_capture;
@@ -300,14 +303,14 @@ public:
             static_cast<int32_t>(std::llround(cfg.downlink.tx_gain * 10.0)),
             std::memory_order_relaxed);
         if (power_control_optimizer_enabled(_cfg.power_control)) {
-            const bool standalone_monostatic =
-                _cfg.power_control.phase3.standalone_monostatic;
+            const bool monostatic_only =
+                openisac::power_control::uses_only_monostatic_csi(_cfg.power_control.phase3);
             if (_cfg.power_control.phase3.use_monostatic_csi &&
-                !_cfg.uplink.enabled && !standalone_monostatic) {
+                !_cfg.uplink.enabled && !monostatic_only) {
                 throw std::invalid_argument(
                     "joint communication/monostatic CSI requires uplink.enabled=true");
             }
-            if (!standalone_monostatic) {
+            if (!monostatic_only) {
                 _phase3_communication_csi_accumulator = std::make_unique<
                     openisac::power_control::Phase3CsiAccumulator>(
                         _cfg.power_control.phase3,
@@ -331,15 +334,17 @@ public:
                 << (_cfg.power_control.phase3.use_monostatic_csi
                         ? "monostatic"
                         : "analytic")
-                << ", standalone_monostatic="
-                << (standalone_monostatic ? "true" : "false");
+                << ", monostatic_only="
+                << (monostatic_only ? "true" : "false");
         }
         if (power_control_dynamic_mode_enabled(_cfg.power_control)) {
             _phase4_plan_controller = std::make_unique<
                 openisac::power_control::Phase4BsPlanController>(
                     _cfg.power_control.phase4);
             LOG_G_INFO_M(Sensing)
-                << (_cfg.power_control.phase3.standalone_monostatic
+                << (_cfg.power_control.phase4.announcement_only
+                        ? "[Power_Control_Phase4] downlink announcement-only mode; no UE CSI/ACK"
+                        : _cfg.power_control.phase3.standalone_monostatic
                         ? "[Power_Control_Phase4] standalone local plan activation enabled"
                         : "[Power_Control_Phase4] dynamic BS/UE plan handshake enabled");
         }
@@ -1203,7 +1208,7 @@ private:
     }
 
     bool _queue_phase3_input_locked() {
-        if (_cfg.power_control.phase3.standalone_monostatic) {
+        if (openisac::power_control::uses_only_monostatic_csi(_cfg.power_control.phase3)) {
             if (!_phase3_latest_monostatic_csi.has_value()) return false;
             const auto monostatic_sequence =
                 _phase3_latest_monostatic_csi->update_sequence;
@@ -1337,14 +1342,14 @@ private:
                 const auto rate = result.achieved_average_rate;
                 const auto maximum_power = result.maximum_power;
                 const bool staged = _phase4_plan_controller &&
-                    (candidate.standalone_monostatic
+                    (_cfg.power_control.phase3.standalone_monostatic
                         ? _phase4_plan_controller->stage_local_candidate(
                             result.plan)
                         : _phase4_plan_controller->stage_candidate(
                             result.plan));
                 if (staged) {
                     openisac::offline::RecorderEvent staged_event;
-                    staged_event.event = candidate.standalone_monostatic
+                    staged_event.event = _cfg.power_control.phase3.standalone_monostatic
                         ? "power_control_plan_staged_local"
                         : "power_control_plan_staged";
                     staged_event.detail =
@@ -1354,7 +1359,7 @@ private:
                     staged_event.air_frame_seq = source_frame;
                     _offline_recorder.emit_event(std::move(staged_event));
                     LOG_G_INFO_M(Sensing)
-                        << (candidate.standalone_monostatic
+                        << (_cfg.power_control.phase3.standalone_monostatic
                                 ? "[Power_Control_Phase4] locally staged plan_id="
                                 : "[Power_Control_Phase4] staged plan_id=")
                         << plan_id;
@@ -2520,7 +2525,9 @@ private:
                 const auto& candidate = *_phase3_latest_candidate;
                 openisac::offline::PowerControlCandidateMetadata metadata;
                 metadata.plan = candidate.optimization.plan;
-                metadata.source = candidate.standalone_monostatic
+                metadata.source = _cfg.power_control.phase3.monostatic_only
+                    ? "bs_monostatic_csi_downlink_announcement"
+                    : candidate.standalone_monostatic
                     ? "bs_monostatic_csi_standalone"
                     : candidate.sensing_csi.has_value()
                     ? "bs_uplink_communication_plus_monostatic_csi"
@@ -2720,7 +2727,7 @@ private:
                 // Joint BS+UE keeps its established encoder-side activation
                 // event. Standalone activation is emitted by _tx_proc for the
                 // first frame that actually carries the plan.
-                if (!_cfg.power_control.phase3.standalone_monostatic &&
+                if (!openisac::power_control::uses_only_monostatic_csi(_cfg.power_control.phase3) &&
                     selected_plan.has_value() &&
                     (!before.has_value() ||
                      before->plan_id != selected_plan->plan_id)) {
@@ -2868,6 +2875,11 @@ private:
             arq_copy = packet; // copy before moving into the encoded queue
         }
         EncodedPacket queued_packet;
+        if (is_phase4_control && _cfg.power_control.phase4.announcement_only) {
+            const auto message = openisac::power_control::parse_phase4_message(
+                payload_data, payload_len, _cfg.ofdm.fft_size);
+            queued_packet.announced_plan_id = message.plan_id;
+        }
         queued_packet.ground_truth = _make_packet_ground_truth(
             payload_data,
             payload_len,
@@ -3527,6 +3539,7 @@ private:
         AlignedIntVector data_pool;
         data_pool.reserve(max_data_syms_per_frame);
         std::vector<EncodedPacketGroundTruth> packet_truth;
+        std::vector<std::uint64_t> announced_plan_ids;
         packet_truth.reserve(16);
         std::optional<openisac::power_control::AllocationPlan>
             frame_power_control_plan;
@@ -3547,6 +3560,7 @@ private:
             data_pool.clear();
             modulated_data_pool.clear();
             packet_truth.clear();
+            announced_plan_ids.clear();
             frame_power_control_plan.reset();
             int64_t frame_ingest_ns = 0;  // T1: UDP recv time of first real packet
             int64_t frame_encoded_ns = 0; // T2: LDPC encode done time of first real packet
@@ -3599,6 +3613,8 @@ private:
                     break;
                 }
                 EncodedPacket encoded_packet = std::move(*pkt_slot);
+                if (encoded_packet.announced_plan_id)
+                    announced_plan_ids.push_back(*encoded_packet.announced_plan_id);
                 _data_packet_buffer.consumer_pop();
                 // Consume paired timestamps; use first packet's timestamps as frame reference
                 if (do_latency_profile) {
@@ -3728,7 +3744,7 @@ private:
             // eventual air sequence. The controller therefore cannot activate
             // a plan before its requested activation frame.
             if (modulated_data_pool.empty() &&
-                _cfg.power_control.phase3.standalone_monostatic &&
+                openisac::power_control::uses_only_monostatic_csi(_cfg.power_control.phase3) &&
                 _phase4_plan_controller) {
                 const std::uint64_t earliest_air_frame =
                     _next_tx_frame_seq.load(std::memory_order_relaxed) +
@@ -3860,6 +3876,8 @@ private:
             }
             {
                 QueuedTxFrame queued_frame;
+                queued_frame.sensing_tx_reference_scale = frame_scale / base_scale;
+                queued_frame.announced_plan_ids = announced_plan_ids;
                 // TX circular buffer cushions modulation; backoff when full is OK.
                 // (Hard-RT is _tx_proc sample send, which never sleeps on empty.)
                 SPSCBackoff queue_backoff;
@@ -4139,8 +4157,12 @@ private:
                     frame_to_send.offline_capture
                         ? &frame_to_send.offline_capture->stream : nullptr);
                 const bool complete_send = sent == frame_to_send.samples.size();
+                if (complete_send && _phase4_plan_controller) {
+                    for (const auto plan_id : frame_to_send.announced_plan_ids)
+                        _phase4_plan_controller->announcement_transmitted(plan_id, air_frame_seq);
+                }
                 if (_phase4_plan_controller &&
-                    _cfg.power_control.phase3.standalone_monostatic &&
+                    openisac::power_control::uses_only_monostatic_csi(_cfg.power_control.phase3) &&
                     complete_send &&
                     frame_to_send.power_control_plan_id.has_value() &&
                     (!last_emitted_power_control_plan_id.has_value() ||
@@ -4204,7 +4226,8 @@ private:
                                 frame_to_send.symbols,
                                 frame_start_symbol,
                                 air_frame_seq,
-                                frame_to_send.power_control_plan);
+                                frame_to_send.power_control_plan,
+                                frame_to_send.sensing_tx_reference_scale);
                         }
                     }
                 }

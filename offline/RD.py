@@ -87,11 +87,16 @@ class OpenISACMTIFilter:
     a fresh instance for independent one-batch analysis.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, *, steady_state: bool = False) -> None:
+        # Older datasets used zero initial state; opt in only when recorded
+        # metadata declares the runtime's first-sample constant reference.
+        self._steady_state = steady_state
+        self._reference: Optional[np.ndarray] = None
         self._state0: Optional[np.ndarray] = None
         self._state1: Optional[np.ndarray] = None
 
     def reset(self) -> None:
+        self._reference = None
         self._state0 = None
         self._state1 = None
 
@@ -110,6 +115,10 @@ class OpenISACMTIFilter:
 
         assert self._state1 is not None
         output = values.copy()
+        if self._steady_state and values.shape[0]:
+            if self._reference is None:
+                self._reference = values[0].copy()
+            output -= self._reference
         for stage, (b0, b1, b2, a1, a2) in enumerate(_OPENISAC_MTI_SOS):
             state0 = self._state0[stage]
             state1 = self._state1[stage]

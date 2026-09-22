@@ -32,6 +32,7 @@
 #include "SensingChannel.hpp"
 #include "RadioBackend.hpp"
 #include "ClockTrackingRxStream.hpp"
+#include "ConstellationDebug.hpp"
 #include "offline/RecorderManager.hpp"
 
 namespace {
@@ -273,9 +274,16 @@ public:
               pdf_pub_->send_container(data);
           }, std::chrono::milliseconds(50), DataSender<std::complex<float>, AlignedAlloc>::DeliveryMode::LatestOnly,
              "UE delay-spectrum debug sender"),
-          constellation_sender_(10, [this](const auto& data) {
-              constellation_pub_->send_container(data);
-          }, std::chrono::milliseconds(50), DataSender<std::complex<float>, AlignedAlloc>::DeliveryMode::LatestOnly,
+          constellation_sender_(2, [this](const auto& data) {
+              if (data.empty()) return;
+              const auto& snapshot = data.back();
+              const auto wire = openisac::constellation_debug::serialize(snapshot);
+              constellation_pub_->send_frame({
+                  {snapshot.overview.data(), snapshot.overview.size() * sizeof(std::complex<float>)},
+                  {wire.metadata.data(), wire.metadata.size()},
+                  {wire.samples.data(), wire.samples.size()},
+              });
+          }, std::chrono::milliseconds(50), DataSender<openisac::constellation_debug::Snapshot>::DeliveryMode::LatestOnly,
              "UE constellation debug sender"),
           uplink_self_channel_sender_(2, [this](const auto& data) {
               uplink_self_channel_pub_->send_container(data);
@@ -883,7 +891,9 @@ private:
     // Data sender management
     DataSender<std::complex<float>, AlignedAlloc> channel_sender_;
     DataSender<std::complex<float>, AlignedAlloc> pdf_sender_;
-    DataSender<std::complex<float>, AlignedAlloc> constellation_sender_;
+    DataSender<openisac::constellation_debug::Snapshot> constellation_sender_;
+    openisac::constellation_debug::Snapshot _constellation_bank;
+    std::chrono::steady_clock::time_point _constellation_last_publish{};
     DataSender<std::complex<float>, AlignedAlloc> uplink_self_channel_sender_;
     DataSender<std::complex<float>, AlignedAlloc> uplink_self_pdf_sender_;
     DataSender<uint8_t> uplink_self_scan_sender_;
@@ -892,7 +902,7 @@ private:
     // Debug publish stride: constellation / channel / PDF snapshots are copied
     // out of the demod path once every N frames (senders pace at 50 ms anyway).
     static constexpr uint32_t kDebugPublishStride = 8;
-    uint32_t _constellation_frame_counter = 0;
+    uint64_t _constellation_frame_counter = 0;
     
     // Sensing related variables
     SPSCRingBuffer<SensingFrame> sensing_queue_{4};
@@ -1324,6 +1334,7 @@ private:
         AlignedVector delay_spectrum;
         bool has_constellation = false;
         AlignedVector constellation_symbol;
+        openisac::constellation_debug::Frame constellation_debug;
         SensingFrame sense_frame;
         bool has_sensing = false;
         bool has_llr_float = false;
@@ -1339,6 +1350,7 @@ private:
         float llr_scale_snapshot = 2.0f;
         bool want_debug_copies = false;
         std::optional<std::uint64_t> offline_capture_index;
+        std::uint64_t display_sequence = 0;
     };
 
     struct CpuDemodSlot {
@@ -2226,6 +2238,13 @@ private:
                 throw std::runtime_error("Failed to compact payload subcarrier indices for CPU RX.");
             }
         }
+        _constellation_bank.session = static_cast<std::uint64_t>(host_now_ns());
+        _constellation_bank.data_indices = _payload_subcarrier_indices_flat;
+        auto& bins = _constellation_bank.data_indices;
+        std::sort(bins.begin(), bins.end());
+        bins.erase(std::unique(bins.begin(), bins.end()), bins.end());
+        _constellation_bank.pilot_indices.assign(
+            cfg_.ofdm.pilot_positions.begin(), cfg_.ofdm.pilot_positions.end());
     }
 
     void _build_cfo_symbol_skip_mask() {
@@ -4642,6 +4661,7 @@ private:
                     llr_scale_snapshot,
                     (_constellation_frame_counter++ % kDebugPublishStride) == 0,
                     offline_capture_index,
+                    _constellation_frame_counter,
                 };
                 if (spsc_wait_push(launch_slot.task_queue, std::move(task), [this]() {
                         return !running_.load(std::memory_order_acquire);
@@ -4894,6 +4914,7 @@ private:
         result.dropped = false;
         result.evm_valid = false;
         result.has_constellation = false;
+        result.constellation_debug.reset(task.display_sequence, static_cast<std::uint64_t>(host_now_ns()));
         result.cfo_sfo_estimate_valid = false;
         result.alpha = 0.0f;
         result.beta = 0.0f;
@@ -5265,8 +5286,7 @@ private:
         result.profile.eq_pilot_phase_attempt_total += prof_eq_pilot_phase_attempt;
         result.profile.eq_pilot_phase_success_total += prof_eq_pilot_phase_success;
 
-        if (_data_resource_layout.payload_re_count > 0 &&
-            power_control_modem_enabled(cfg_.power_control)) {
+        if (_data_resource_layout.payload_re_count > 0) {
             ctx.phase1_payload_samples.clear();
             for (size_t sym_idx = 0;
                  sym_idx < ctx.symbols.size();
@@ -5659,6 +5679,10 @@ private:
                                     ctx.phase1_llrs);
                             resource_offset =
                                 payload_first + payload_resources;
+                            result.constellation_debug.add_payload(
+                                mini_header.flags, &*selected_plan, mini_header.plan_tag,
+                                _payload_subcarrier_indices_flat, payload_first,
+                                ctx.phase1_payload_samples.data() + payload_first, payload_resources);
                             if (result.offline_capture) {
                                 result.offline_capture
                                     ->power_control_plan =
@@ -5690,6 +5714,9 @@ private:
                             }
                             resource_offset =
                                 payload_first + payload_resources;
+                            result.constellation_debug.add_payload(
+                                mini_header.flags, nullptr, 0, _payload_subcarrier_indices_flat,
+                                payload_first, ctx.phase1_payload_samples.data() + payload_first, payload_resources);
                         }
                     } catch (const std::exception& error) {
                         LOG_RT_WARN_HZ_M(Demod, 2)
@@ -5788,6 +5815,32 @@ private:
         result.profile.llr_total += std::chrono::duration<double, std::micro>(
             prof_step_end - prof_step_start).count();
 
+        // Legacy demapping has no per-packet walk. Inspect only validated headers
+        // for display; never alter its LLR stream, sync or decode decisions.
+        if (!power_control_modem_enabled(cfg_.power_control)) {
+            std::size_t offset = 0;
+            while (offset + LdpcPacketFraming::kControlSymbols <= ctx.phase1_payload_samples.size()) {
+                std::array<float, LdpcPacketFraming::kControlBits> control{};
+                for (std::size_t i = 0; i < LdpcPacketFraming::kControlSymbols; ++i) {
+                    const auto sample = ctx.phase1_payload_samples[offset + i];
+                    control[i * 2] = sample.real() * scale_llr;
+                    control[i * 2 + 1] = sample.imag() * scale_llr;
+                }
+                LdpcMiniHeader header;
+                if (!LdpcPacketFraming::detect_marker_llrs(control.data()) ||
+                    !LdpcPacketFraming::decode_mini_header_llrs(
+                        control.data() + LdpcPacketFraming::kMarkerBits, header) ||
+                    LdpcPacketFraming::is_power_control(header)) break;
+                const std::size_t first = offset + LdpcPacketFraming::kControlSymbols;
+                const std::size_t count = LdpcPacketFraming::payload_blocks_for_len(header.payload_len) *
+                    LdpcPacketFraming::kLdpcCodeBitsPerBlock / 2;
+                if (!count || count > ctx.phase1_payload_samples.size() - first) break;
+                result.constellation_debug.add_payload(header.flags, nullptr, 0,
+                    _payload_subcarrier_indices_flat, first,
+                    ctx.phase1_payload_samples.data() + first, count);
+                offset = first + count;
+            }
+        }
         if (task.want_debug_copies && !ctx.symbols.empty()) {
             const AlignedVector& last_symbol = ctx.symbols.back();
             std::copy(last_symbol.begin(), last_symbol.end(),
@@ -6425,9 +6478,21 @@ private:
             channel_sender_.add_data(AlignedVector(result.h_est));
             pdf_sender_.add_data(AlignedVector(result.delay_spectrum));
             if (result.has_constellation) {
-                constellation_sender_.add_data(AlignedVector(result.constellation_symbol));
+                _constellation_bank.overview.assign(
+                    result.constellation_symbol.begin(), result.constellation_symbol.end());
                 result.has_constellation = false;
             }
+        }
+        // Merge every accepted frame before the display throttle. LatestOnly may
+        // drop snapshots, but every later snapshot still carries dormant types.
+        _constellation_bank.merge(result.constellation_debug);
+        const auto display_now = std::chrono::steady_clock::now();
+        if (!_constellation_bank.overview.empty() &&
+            display_now - _constellation_last_publish >= std::chrono::milliseconds(50)) {
+            DataSender<openisac::constellation_debug::Snapshot>::DataPackage snapshots;
+            snapshots.push_back(_constellation_bank);
+            constellation_sender_.add_data(std::move(snapshots));
+            _constellation_last_publish = display_now;
         }
         _publish_uplink_self_channel_debug(frame);
         prof_step_end = ProfileClock::now();
@@ -6858,10 +6923,11 @@ private:
             {
                 if (LdpcPacketFraming::is_power_control_update(
                         mini_header)) {
-                    if (!_phase4_plan_controller || !_uplink_tx) {
+                    if (!_phase4_plan_controller ||
+                        (!cfg_.power_control.phase4.announcement_only && !_uplink_tx)) {
                         LOG_G_WARN_M(Demod)
                             << "[Power_Control_Phase4] plan announcement "
-                               "received without enabled controller/uplink";
+                               "received without a configured plan receiver";
                         continue;
                     }
                     try {
@@ -6881,29 +6947,31 @@ private:
                             openisac::power_control::allocation_plan_tag(
                                 *previous_plan) == announcement.plan_tag;
                         auto ack = _phase4_plan_controller
-                            ->accept_announcement(announcement);
-                        bool ack_coalesced = false;
-                        if (!_uplink_tx->inject_control_payload(
-                                std::move(ack),
-                                LdpcPacketFraming::
-                                    kFlagPowerControlUpdate,
-                                &ack_coalesced)) {
-                            throw std::runtime_error(
-                                "failed to enqueue plan ACK");
+                            ->accept_announcement(announcement, !cfg_.power_control.phase4.announcement_only);
+                        if (!cfg_.power_control.phase4.announcement_only) {
+                            bool ack_coalesced = false;
+                            if (!_uplink_tx->inject_control_payload(
+                                    std::move(ack),
+                                    LdpcPacketFraming::
+                                        kFlagPowerControlUpdate,
+                                    &ack_coalesced)) {
+                                throw std::runtime_error(
+                                    "failed to enqueue plan ACK");
+                            }
+                            openisac::offline::RecorderEvent ack_event;
+                            ack_event.event = ack_coalesced
+                                ? "power_control_plan_ack_coalesced_ue"
+                                : "power_control_plan_ack_enqueued_ue";
+                            ack_event.detail =
+                                "plan_id=" +
+                                std::to_string(announcement.plan_id) +
+                                ", plan_tag=" + std::to_string(
+                                    announcement.plan_tag);
+                            ack_event.host_time_ns =
+                                openisac::offline::recorder_host_time_ns();
+                            _offline_recorder.emit_event(
+                                std::move(ack_event));
                         }
-                        openisac::offline::RecorderEvent ack_event;
-                        ack_event.event = ack_coalesced
-                            ? "power_control_plan_ack_coalesced_ue"
-                            : "power_control_plan_ack_enqueued_ue";
-                        ack_event.detail =
-                            "plan_id=" +
-                            std::to_string(announcement.plan_id) +
-                            ", plan_tag=" + std::to_string(
-                                announcement.plan_tag);
-                        ack_event.host_time_ns =
-                            openisac::offline::recorder_host_time_ns();
-                        _offline_recorder.emit_event(
-                            std::move(ack_event));
                         if (!repeated_announcement) {
                             openisac::offline::RecorderEvent event;
                             event.event = "power_control_plan_staged_ue";
@@ -6920,7 +6988,8 @@ private:
                         LOG_G_INFO_M(Demod)
                             << "[Power_Control_Phase4] staged plan_id="
                             << announcement.plan_id
-                            << " and queued ACK";
+                            << (cfg_.power_control.phase4.announcement_only
+                                ? " from downlink announcement (no ACK)" : " and queued ACK");
                     } catch (const std::exception& error) {
                         LOG_G_WARN_M(Demod)
                             << "[Power_Control_Phase4] invalid plan announcement: "

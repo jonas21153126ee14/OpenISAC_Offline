@@ -3549,11 +3549,15 @@ public:
         // Planar state + planar scratch lets the inner loop vectorize cleanly.
         _state_re.assign(8 * 2 * _range_fft_size, 0.0f);
         _state_im.assign(8 * 2 * _range_fft_size, 0.0f);
+        _reference_re.assign(_range_fft_size, 0.0f);
+        _reference_im.assign(_range_fft_size, 0.0f);
+        _reference_initialized = false;
     }
 
     void reset() {
         std::fill(_state_re.begin(), _state_re.end(), 0.0f);
         std::fill(_state_im.begin(), _state_im.end(), 0.0f);
+        _reference_initialized = false;
     }
 
     /**
@@ -3564,6 +3568,19 @@ public:
      * @param num_symbols Number of symbols in the buffer
      */
     void apply(AlignedVector& buffer, size_t N_proc, size_t num_symbols) {
+        if (num_symbols == 0 || N_proc == 0) return;
+        if (!_reference_initialized) {
+            // The cascade rejects DC. Treat the first channel observation as
+            // pre-existing constant clutter, instead of a step from zero that
+            // rings for thousands of slow-time samples. Subtracting this fixed
+            // reference implements that DC initial condition without changing
+            // the filter's response to subsequent motion or channel changes.
+            for (size_t col = 0; col < N_proc; ++col) {
+                _reference_re[col] = buffer[col].real();
+                _reference_im[col] = buffer[col].imag();
+            }
+            _reference_initialized = true;
+        }
         static const float SOS[8][6] = {
             {0.993542f, -1.987084f, 0.993542f, 1.000000f, -1.993112f, 0.993951f},
             {0.981889f, -1.963778f, 0.981889f, 1.000000f, -1.981389f, 0.982224f},
@@ -3589,8 +3606,8 @@ public:
             float* __restrict__ im = _buf_im.data() + i * N_alloc;
             #pragma omp simd
             for (size_t col = 0; col < N_proc; ++col) {
-                re[col] = sd[col].real();
-                im[col] = sd[col].imag();
+                re[col] = sd[col].real() - _reference_re[col];
+                im[col] = sd[col].imag() - _reference_im[col];
             }
         }
 
@@ -3648,6 +3665,9 @@ public:
     }
 
 private:
+    AlignedFloatVector _reference_re;
+    AlignedFloatVector _reference_im;
+    bool _reference_initialized = false;
     AlignedFloatVector _state_re;   // 8 stages x 2 taps x range_fft_size
     AlignedFloatVector _state_im;
     AlignedFloatVector _buf_re;     // deinterleave scratch (grows lazily)

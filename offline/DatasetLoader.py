@@ -869,6 +869,7 @@ class DatasetLoader:
             if candidate_source in {
                 schema.POWER_CONTROL_PHASE3_JOINT_CSI_SOURCE,
                 schema.POWER_CONTROL_PHASE3_STANDALONE_CSI_SOURCE,
+                schema.POWER_CONTROL_PHASE3_ANNOUNCEMENT_CSI_SOURCE,
             }:
                 for key in (
                     "monostatic_source_air_frame",

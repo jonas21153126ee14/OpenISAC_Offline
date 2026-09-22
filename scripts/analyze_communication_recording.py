@@ -16,6 +16,7 @@ if str(_REPOSITORY_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPOSITORY_ROOT))
 
 import numpy as np
+import yaml
 
 from offline import (
     DatasetLoader,
@@ -624,6 +625,31 @@ def _load_bit_bytes(frame: Any, artifact: str) -> np.ndarray | None:
     return np.unpackbits(values, bitorder="big")
 
 
+def _expected_user_coded_bits(tx_frame: Any, coded_size: int) -> int:
+    """Use the same packet population as LLR BER, retaining missing user bits.
+
+    Control announcements can share a frame with user data. Counting their
+    bits only in the denominator produced a false low-coverage failure.
+    Malformed or absent packet maps keep the conservative full-bit count.
+    """
+    packets = tx_frame.metadata.get("tx_packets")
+    if not isinstance(packets, list) or not packets:
+        return coded_size
+    total = 0
+    end = 0
+    for packet in packets:
+        try:
+            offset, count = int(packet["coded_bit_offset"]), int(packet["coded_bit_count"])
+            if offset != end or count < 0 or offset + count > coded_size:
+                return coded_size
+            end = offset + count
+            if schema.is_user_payload_packet_flags(packet.get("flags")):
+                total += count
+        except (KeyError, TypeError, ValueError):
+            return coded_size
+    return total if end == coded_size else coded_size
+
+
 def _coded_bits_from_llr(tx_frame: Any, rx_frame: Any) -> tuple[np.ndarray, np.ndarray] | None:
     """Align packet coded bits with the receiver's packet-ordered LLR stream.
 
@@ -964,9 +990,11 @@ def _aggregate_link_metrics(
             row["symbol_metric_error"] = str(exc)
 
         tx_coded = _load_bit_bytes(tx, "tx_coded_bits")
-        if tx_coded is not None:
-            expected_coded_bit_count += int(tx_coded.size)
         rx_hard = _load_bit_bytes(rx, "rx_hard_bits")
+        if tx_coded is not None:
+            expected_coded_bit_count += (
+                _expected_user_coded_bits(tx, int(tx_coded.size))
+                if rx_hard is None else int(tx_coded.size))
         coded_source = "rx_hard_bits"
         if tx_coded is not None and rx_hard is None:
             aligned = _coded_bits_from_llr(tx, rx)
@@ -1695,10 +1723,26 @@ def _communication_anomalies(
                 add("recorder_drop_or_failure", f"{dataset_id} {field}={value}，本次資料不可視為無損紀錄")
 
     ratio_floor = min(1.0, max(0.0, float(minimum_match_ratio)))
+    uplink_settings: dict[str, list[Any]] = {"BS": [], "UE": []}
+    for dataset in datasets:
+        for side in uplink_settings:
+            snapshot = Path(dataset["root"]) / "configs" / f"{side}.yaml"
+            if snapshot.is_file():
+                config = yaml.safe_load(snapshot.read_text(encoding="utf-8"))
+                uplink_settings[side].append(
+                    config.get("uplink", {}).get("enabled") if isinstance(config, dict) else None
+                )
+    uplink_explicitly_disabled = all(
+        values and all(value is False for value in values)
+        for values in uplink_settings.values()
+    )
     for direction, metrics in links.items():
         tx_frames = int(metrics.get("tx_frames", 0))
         rx_frames = int(metrics.get("rx_frames", 0))
         matched = int(metrics.get("matched_frames", 0))
+        if direction == "uplink" and tx_frames == 0 and rx_frames == 0 and uplink_explicitly_disabled:
+            # A disabled link has unavailable metrics; it is not a failed capture.
+            continue
         if tx_frames == 0 or rx_frames == 0:
             add("missing_link_role", f"{direction} 缺少 TX 或 RX 紀錄：TX={tx_frames}, RX={rx_frames}")
             continue

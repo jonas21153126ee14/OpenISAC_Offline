@@ -205,6 +205,12 @@ struct CaptureArtifacts {
 };
 
 struct SensingMetadata {
+    // Paired frames retain the logical pre-IFFT TX grid; this multiplier
+    // reproduces its frame-wide amplitude relative to the baseline waveform.
+    double tx_reference_scale = 1.0;
+    // Sensing batches have already divided out the above TX backoff.
+    bool tx_backoff_compensated = false;
+    std::string mti_initialization{"zero"};
     std::size_t symbol_count = 0;
     std::size_t range_fft_size = 0;
     std::size_t doppler_fft_size = 0;

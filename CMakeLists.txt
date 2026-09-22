@@ -79,6 +79,11 @@ endif()
 
 if(OPENISAC_BUILD_OFFLINE_TESTS)
     enable_testing()
+    add_executable(CaptureQueueUnit src/offline/CaptureQueueTest.cpp)
+    target_include_directories(CaptureQueueUnit PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+    target_link_libraries(CaptureQueueUnit PRIVATE Threads::Threads)
+    add_test(NAME CaptureQueueUnit COMMAND CaptureQueueUnit)
+    set_tests_properties(CaptureQueueUnit PROPERTIES TIMEOUT 30)
     add_executable(ClockTrackingUnit src/ClockTrackingTest.cpp)
     target_include_directories(ClockTrackingUnit PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
     add_test(NAME ClockTrackingUnit COMMAND ClockTrackingUnit)
@@ -89,12 +94,23 @@ if(OPENISAC_BUILD_OFFLINE_TESTS)
     target_link_libraries(ConstellationModemUnit PRIVATE OpenISACPowerControl)
     add_test(NAME ConstellationModemUnit COMMAND ConstellationModemUnit)
 
+    add_executable(ConstellationDebugUnit src/ConstellationDebugTest.cpp)
+    target_link_libraries(ConstellationDebugUnit PRIVATE OpenISACPowerControl)
+    if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+        target_compile_options(ConstellationDebugUnit PRIVATE -ffast-math)
+    endif()
+    add_test(NAME ConstellationDebugUnit COMMAND ConstellationDebugUnit)
+
     add_executable(
         PowerControlRuntimeUnit
         src/power_control/Phase3BsControllerTest.cpp
     )
     target_link_libraries(PowerControlRuntimeUnit PRIVATE OpenISACPowerControl)
     add_test(NAME PowerControlRuntimeUnit COMMAND PowerControlRuntimeUnit)
+
+    add_executable(AnnouncementOnlyUnit src/power_control/AnnouncementOnlyTest.cpp)
+    target_link_libraries(AnnouncementOnlyUnit PRIVATE OpenISACPowerControl)
+    add_test(NAME AnnouncementOnlyUnit COMMAND AnnouncementOnlyUnit)
 
     add_executable(
         LdpcPacketFlagsUnit
@@ -483,6 +499,14 @@ target_compile_options(ChannelSimulator PRIVATE
 #===========================================================
 if(OPENISAC_BUILD_OFFLINE_TESTS)
     add_executable(ClockAcquisitionUnit src/ClockAcquisitionTest.cpp src/AsyncLogger.cpp)
+    add_executable(MTIFilterUnit src/MTIFilterTest.cpp src/AsyncLogger.cpp)
+    target_compile_options(MTIFilterUnit PRIVATE ${COMMON_COMPILE_OPTIONS} -ffast-math)
+    target_include_directories(MTIFilterUnit PRIVATE ${OPENISAC_INCLUDE_DIR}
+        ${FFTW3f_INCLUDE_DIRS} ${YAMLCPP_INCLUDE_DIRS} ${OPENISAC_ZMQ_INCLUDE_DIRS})
+    target_link_libraries(MTIFilterUnit PRIVATE OpenISACPowerControl
+        ${FFTW3f_LIBRARIES} ${OPENISAC_YAMLCPP_TARGET} ${YAMLCPP_LIBRARIES}
+        ${OPENISAC_ZMQ_LINK} Threads::Threads OpenMP::OpenMP_CXX)
+    add_test(NAME MTIFilterUnit COMMAND MTIFilterUnit)
     target_include_directories(ClockAcquisitionUnit PRIVATE ${OPENISAC_INCLUDE_DIR}
         ${FFTW3f_INCLUDE_DIRS} ${YAMLCPP_INCLUDE_DIRS} ${OPENISAC_ZMQ_INCLUDE_DIRS})
     target_link_libraries(ClockAcquisitionUnit PRIVATE OpenISACPowerControl

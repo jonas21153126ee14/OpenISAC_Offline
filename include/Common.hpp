@@ -230,6 +230,7 @@ struct SimConfig {
     bool pacing_enabled = true;                // pace the simulator to wall-clock sample time
     double noise_power_dbfs = -100.0;          // AWGN power per RX channel (dBFS); very low = effectively off
     bool snr_control_enable = false;           // Enable target-SNR scaling of clean signal before AWGN
+    bool sensing_snr_control_enable = true;    // Legacy normalized echoes; false preserves physical TX power changes
     double target_snr_db = 40.0;               // Target SNR when snr_control_enable is true
     int control_port = 10002;                  // ZMQ ROUTER port for ChannelSimulator runtime controls
     double cfo_hz = 0.0;                        // Initial BS->UE CFO; reciprocal UL is opposite/scaled and TX-retuned (Hz)
@@ -2642,6 +2643,7 @@ inline void emit_simulation_config(YAML::Emitter& out, const Config& cfg) {
     out << YAML::Key << "pacing_enabled" << YAML::Value << sim.pacing_enabled;
     out << YAML::Key << "noise_power_dbfs" << YAML::Value << sim.noise_power_dbfs;
     out << YAML::Key << "snr_control_enable" << YAML::Value << sim.snr_control_enable;
+    out << YAML::Key << "sensing_snr_control_enable" << YAML::Value << sim.sensing_snr_control_enable;
     out << YAML::Key << "target_snr_db" << YAML::Value << sim.target_snr_db;
     out << YAML::Key << "control_port" << YAML::Value << sim.control_port;
     out << YAML::Key << "independent_clocks" << YAML::Value << sim.independent_clocks;
@@ -2711,6 +2713,7 @@ inline void load_simulation_config(const YAML::Node& config, Config& cfg) {
         if (sim_node["pacing_enabled"]) sim.pacing_enabled = sim_node["pacing_enabled"].as<bool>();
         if (sim_node["noise_power_dbfs"]) sim.noise_power_dbfs = sim_node["noise_power_dbfs"].as<double>();
         if (sim_node["snr_control_enable"]) sim.snr_control_enable = sim_node["snr_control_enable"].as<bool>();
+        if (sim_node["sensing_snr_control_enable"]) sim.sensing_snr_control_enable = sim_node["sensing_snr_control_enable"].as<bool>();
         if (sim_node["target_snr_db"]) sim.target_snr_db = sim_node["target_snr_db"].as<double>();
         if (sim_node["control_port"]) sim.control_port = sim_node["control_port"].as<int>();
         if (sim_node["independent_clocks"]) sim.independent_clocks = sim_node["independent_clocks"].as<bool>();
@@ -3233,6 +3236,7 @@ inline bool load_power_control_config(
             section,
             "optimizer_standalone_monostatic",
             power_control.phase3.standalone_monostatic);
+        load_value(section, "optimizer_monostatic_only", power_control.phase3.monostatic_only);
         auto& optimizer = power_control.phase3.optimizer;
         load_value(
             section, "optimizer_average_power", optimizer.average_power);
@@ -3326,6 +3330,9 @@ inline bool load_power_control_config(
             power_control.phase3.plan_id_base);
         load_value(
             section, "dynamic_enabled", power_control.phase4.enabled);
+        load_value(section, "dynamic_announcement_only", power_control.phase4.announcement_only);
+        load_value(section, "dynamic_minimum_announcements", power_control.phase4.minimum_announcements);
+        load_value(section, "dynamic_announcement_guard_frames", power_control.phase4.announcement_guard_frames);
         load_value(
             section,
             "dynamic_announcement_interval_frames",
@@ -4094,20 +4101,30 @@ inline bool load_bs_config_from_yaml(Config& cfg, const std::string& filepath) {
         }
         const bool standalone_monostatic =
             cfg.power_control.phase3.standalone_monostatic;
-        if (standalone_monostatic &&
+        const bool monostatic_only = openisac::power_control::uses_only_monostatic_csi(cfg.power_control.phase3);
+        if (cfg.power_control.enabled &&
+            (cfg.power_control.phase3.monostatic_only || cfg.power_control.phase4.announcement_only) &&
+            (!power_control_dynamic_mode_enabled(cfg.power_control) ||
+             !cfg.power_control.phase3.monostatic_only || !cfg.power_control.phase4.announcement_only ||
+             standalone_monostatic || cfg.uplink.enabled || cfg.network_output.arq_enabled)) {
+            LOG_G_ERROR_M(Config) << "BS announcement-only mode requires optimizer_monostatic_only=true, "
+                "dynamic_enabled=true, dynamic_announcement_only=true, no standalone mode, no uplink and no payload ARQ.";
+            return false;
+        }
+        if (monostatic_only &&
             (!cfg.power_control.phase3.use_monostatic_csi ||
              cfg.uplink.enabled ||
              cfg.sensing.rx_channels.empty() ||
              cfg.power_control.phase3.monostatic_channel >=
                  cfg.sensing.rx_channels.size())) {
             LOG_G_ERROR_M(Config)
-                << "Standalone monostatic Power Control requires "
+                << "Monostatic-only Power Control requires "
                    "optimizer_sensing_csi_source=monostatic, uplink.enabled=false, "
                    "and a valid sensing channel.";
             return false;
         }
         if (power_control_optimizer_enabled(cfg.power_control) &&
-            !cfg.uplink.enabled && !standalone_monostatic) {
+            !cfg.uplink.enabled && !monostatic_only) {
             LOG_G_ERROR_M(Config)
                 << "The BS power-control optimizer requires uplink.enabled=true "
                    "to obtain reciprocal CSI.";
@@ -4115,7 +4132,7 @@ inline bool load_bs_config_from_yaml(Config& cfg, const std::string& filepath) {
         }
         if (power_control_dynamic_mode_enabled(cfg.power_control) &&
             (!power_control_optimizer_enabled(cfg.power_control) ||
-             (!cfg.uplink.enabled && !standalone_monostatic))) {
+             (!cfg.uplink.enabled && !monostatic_only))) {
             LOG_G_ERROR_M(Config)
                 << "Dynamic power control on BS requires "
                    "optimizer_enabled=true plus either uplink CSI or "
@@ -4605,10 +4622,16 @@ inline bool load_ue_config_from_yaml(Config& cfg, const std::string& filepath) {
             return false;
         }
         if (power_control_dynamic_mode_enabled(cfg.power_control) &&
-            !cfg.uplink.enabled) {
+            !cfg.uplink.enabled && !cfg.power_control.phase4.announcement_only) {
             LOG_G_ERROR_M(Config)
                 << "Dynamic power control on UE requires uplink.enabled=true "
-                   "for plan acknowledgement.";
+                   "for plan acknowledgement, or dynamic_announcement_only=true for receive-only operation.";
+            return false;
+        }
+        if (cfg.power_control.enabled && cfg.power_control.phase4.announcement_only &&
+            (!power_control_dynamic_mode_enabled(cfg.power_control) ||
+             cfg.uplink.enabled || cfg.network_output.arq_enabled)) {
+            LOG_G_ERROR_M(Config) << "UE announcement-only mode requires dynamic_enabled=true, no uplink and no payload ARQ.";
             return false;
         }
         normalize_udp_egress_pacer_config(cfg.network_output.udp_egress_pacer);

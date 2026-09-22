@@ -95,6 +95,10 @@ void require_valid_phase4_runtime_config(
         throw std::invalid_argument(
             "Power_Control_Phase4 announcement interval must be positive");
     }
+    if (config.announcement_only && (config.minimum_announcements == 0 ||
+        config.announcement_guard_frames == 0 || config.maximum_announcement_retries != 0)) {
+        throw std::invalid_argument("Announcement-only mode requires positive repeats/guard and unlimited retries");
+    }
 }
 
 std::vector<std::uint8_t> make_phase4_plan_announcement(
@@ -251,6 +255,9 @@ bool Phase4BsPlanController::stage_candidate(
         active_plan_->plan_id == plan.plan_id) return false;
     pending_plan_ = plan;
     pending_acknowledged_ = false;
+    transmitted_announcements_ = 0;
+    last_announcement_tx_frame_.reset();
+    ready_after_frame_.reset();
     last_announcement_frame_.reset();
     announcement_count_ = 0;
     return true;
@@ -276,7 +283,9 @@ Phase4BsPlanController::announcement_if_due(
     std::uint64_t current_air_frame)
 {
     std::lock_guard<std::mutex> lock(mutex_);
-    if (!pending_plan_.has_value() || pending_acknowledged_) {
+    const auto& announced_plan = pending_plan_ ? pending_plan_ : active_plan_;
+    if (config_.announcement_only ? !announced_plan.has_value()
+                                 : (!pending_plan_.has_value() || pending_acknowledged_)) {
         return std::nullopt;
     }
     if (config_.maximum_announcement_retries != 0 &&
@@ -291,12 +300,26 @@ Phase4BsPlanController::announcement_if_due(
     last_announcement_frame_ = current_air_frame;
     ++announcement_count_;
     return make_phase4_plan_announcement(
-        *pending_plan_, allocation_plan_tag(*pending_plan_));
+        *announced_plan, allocation_plan_tag(*announced_plan));
+}
+
+void Phase4BsPlanController::announcement_transmitted(
+    std::uint64_t plan_id, std::uint64_t air_frame)
+{
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (!config_.announcement_only || !pending_plan_ || pending_plan_->plan_id != plan_id ||
+        (last_announcement_tx_frame_ && air_frame <= *last_announcement_tx_frame_)) return;
+    last_announcement_tx_frame_ = air_frame;
+    if (transmitted_announcements_ < config_.minimum_announcements) ++transmitted_announcements_;
+    if (transmitted_announcements_ >= config_.minimum_announcements && !ready_after_frame_ &&
+        air_frame <= std::numeric_limits<std::uint64_t>::max() - config_.announcement_guard_frames)
+        ready_after_frame_ = air_frame + config_.announcement_guard_frames;
 }
 
 bool Phase4BsPlanController::accept_acknowledgement(
     const Phase4Message& acknowledgement)
 {
+    if (config_.announcement_only) return false;
     if (acknowledgement.type !=
         Phase4MessageType::PlanAcknowledgement) return false;
     std::lock_guard<std::mutex> lock(mutex_);
@@ -316,7 +339,10 @@ std::optional<AllocationPlan> Phase4BsPlanController::tx_plan(
     std::uint64_t current_air_frame)
 {
     std::lock_guard<std::mutex> lock(mutex_);
-    if (pending_plan_.has_value() && pending_acknowledged_ &&
+    const bool ready = config_.announcement_only
+        ? (ready_after_frame_ && current_air_frame >= *ready_after_frame_)
+        : pending_acknowledged_;
+    if (pending_plan_.has_value() && ready &&
         current_air_frame >= pending_plan_->activation_frame) {
         active_plan_ = std::move(pending_plan_);
         pending_plan_.reset();
@@ -352,7 +378,7 @@ Phase4UePlanController::Phase4UePlanController(
 }
 
 std::vector<std::uint8_t> Phase4UePlanController::accept_announcement(
-    const Phase4Message& announcement)
+    const Phase4Message& announcement, bool acknowledge)
 {
     if (announcement.type != Phase4MessageType::PlanAnnouncement ||
         !announcement.plan.has_value()) {
@@ -364,6 +390,7 @@ std::vector<std::uint8_t> Phase4UePlanController::accept_announcement(
     std::lock_guard<std::mutex> lock(mutex_);
     pending_plan_ = *announcement.plan;
     pending_tag_ = announcement.plan_tag;
+    if (!acknowledge) return {};
     return make_phase4_plan_acknowledgement(
         announcement.plan_id,
         announcement.activation_frame,

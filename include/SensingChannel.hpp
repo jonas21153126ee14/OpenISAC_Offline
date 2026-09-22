@@ -82,7 +82,8 @@ public:
         const std::shared_ptr<const SymbolVector>& symbols,
         uint64_t frame_start_symbol_index,
         uint64_t frame_seq,
-        std::shared_ptr<const openisac::power_control::AllocationPlan> power_control_plan = nullptr
+        std::shared_ptr<const openisac::power_control::AllocationPlan> power_control_plan = nullptr,
+        float tx_reference_scale = 1.0f
     );
     void process_bistatic_frame(const SensingFrame& frame, uint64_t frame_start_symbol_index);
 
@@ -122,6 +123,7 @@ private:
     struct TxSymbolsFrame {
         std::shared_ptr<const SymbolVector> symbols;
         std::shared_ptr<const openisac::power_control::AllocationPlan> power_control_plan;
+        float tx_reference_scale = 1.0f;
         uint64_t frame_start_symbol_index = 0;
         uint64_t frame_seq = 0;
         uint64_t generation = 1;

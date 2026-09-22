@@ -1181,6 +1181,7 @@ void SensingChannel::_populate_sensing_record_common(
     record.sensing.doppler_fft_size = _cfg.sensing.doppler_fft_size;
     record.sensing.symbol_stride = _compute.active_stride;
     record.sensing.mti_enabled = _compute.active_enable_mti;
+    record.sensing.mti_initialization = "first_sample_constant";
 }
 
 void SensingChannel::_capture_monostatic_pair(
@@ -1200,6 +1201,7 @@ void SensingChannel::_capture_monostatic_pair(
     openisac::offline::CaptureRecord record;
     _populate_sensing_record_common(record);
     record.kind = openisac::offline::CaptureKind::PairedRadioFrame;
+    record.sensing.tx_reference_scale = tx_frame.tx_reference_scale;
     if (tx_frame.power_control_plan) {
         record.power_control_plan = *tx_frame.power_control_plan;
     }
@@ -1324,6 +1326,7 @@ void SensingChannel::_capture_pre_mti_batch(
     openisac::offline::CaptureRecord record;
     _populate_sensing_record_common(record);
     record.kind = openisac::offline::CaptureKind::SensingBatch;
+    record.sensing.tx_backoff_compensated = !_compute.bistatic_active;
     if (!_compute.bistatic_active && _compute.power_control_plan) {
         record.power_control_plan = *_compute.power_control_plan;
     }
@@ -1455,7 +1458,8 @@ bool SensingChannel::enqueue_tx_symbols(
     const std::shared_ptr<const SymbolVector>& symbols,
     uint64_t frame_start_symbol_index,
     uint64_t frame_seq,
-    std::shared_ptr<const openisac::power_control::AllocationPlan> power_control_plan
+    std::shared_ptr<const openisac::power_control::AllocationPlan> power_control_plan,
+    float tx_reference_scale
 ) {
     // Do not let continuous BS TX fill the pairing queue before the sensing RX
     // stream has produced its first aligned frame. If the two streams acquired
@@ -1512,6 +1516,7 @@ bool SensingChannel::enqueue_tx_symbols(
     TxSymbolsFrame tx_frame;
     tx_frame.symbols = symbols;
     tx_frame.power_control_plan = std::move(power_control_plan);
+    tx_frame.tx_reference_scale = tx_reference_scale;
     tx_frame.frame_start_symbol_index = frame_start_symbol_index;
     tx_frame.frame_seq = frame_seq;
     tx_frame.generation = _rx_io.pairing_generation.load(std::memory_order_acquire);
@@ -2693,6 +2698,12 @@ void SensingChannel::_sensing_loop() {
 
             _compute.accumulated_rx_symbols.push_back(std::move(rx_symbol));
             _compute.accumulated_tx_symbols.push_back(tx_symbols[symbol_idx]);
+            // The reference grid precedes the frame-wide digital backoff.
+            // Include the actual TX multiplier in RX/TX division so changing
+            // a plan cannot masquerade as a changing physical channel.
+            for (auto& value : _compute.accumulated_tx_symbols.back()) {
+                value *= tx_frame.tx_reference_scale;
+            }
             _compute.next_symbol_to_sample += _compute.active_stride;
             _compute.pending_batch_gather_us += std::chrono::duration<double, std::micro>(
                 std::chrono::steady_clock::now() - gather_start).count();
@@ -2929,7 +2940,8 @@ void SensingChannel::_process_regular_compact_monostatic_frame(
         for (size_t sub_idx = 0; sub_idx < analysis.common_subcarrier_count; ++sub_idx) {
             const size_t sc_idx = static_cast<size_t>(analysis.common_subcarrier_indices[sub_idx]);
             row_out[sub_idx] = _compute.demod_fft_out[sc_idx];
-            compact_tx_symbol[sub_idx] = tx_symbols[symbol_idx][sc_idx];
+            compact_tx_symbol[sub_idx] =
+                tx_symbols[symbol_idx][sc_idx] * tx_frame.tx_reference_scale;
         }
         _compute.compact_selected_tx_symbols.push_back(std::move(compact_tx_symbol));
         if (_compute.compact_selected_tx_symbols.size() >= _cfg.ofdm.sensing_symbol_num) {

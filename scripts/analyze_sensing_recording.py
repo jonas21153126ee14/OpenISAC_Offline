@@ -1086,7 +1086,9 @@ def analyze(selected: Path, output: Path, args: argparse.Namespace) -> dict[str,
                     pre_mti_array if pre_mti_array is not None else post_mti_array
                 )
                 key = (str(dataset["root"]), role, generation)
-                mti_filter = mti_filters.setdefault(key, OpenISACMTIFilter())
+                mti_filter = mti_filters.setdefault(key, OpenISACMTIFilter(
+                    steady_state=frame.metadata.get("sensing", {}).get(
+                        "mti_initialization") == "first_sample_constant"))
                 radar_post = (
                     None
                     if post_mti_array is None

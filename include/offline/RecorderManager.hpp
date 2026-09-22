@@ -104,11 +104,6 @@ private:
     std::vector<Snapshot> snapshots_;
     CaptureQueue<CaptureRecord> records_;
     CaptureQueue<RecorderEvent> events_;
-    // Serializes all recorder producers with a strictly bounded atomic retry.
-    // Duplex communication adds concurrent downlink and uplink producers to
-    // each node, while the radio hot path must remain non-blocking.
-    std::atomic_flag record_producer_active_ = ATOMIC_FLAG_INIT;
-    std::atomic_flag event_producer_active_ = ATOMIC_FLAG_INIT;
 
     std::atomic<bool> started_{false};
     std::atomic<bool> accepting_{false};

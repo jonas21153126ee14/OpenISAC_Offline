@@ -361,6 +361,12 @@ Metadata 必須包含：
 - monostatic／bistatic mode
 - carrier frequency
 
+修正後 monostatic 錄影另含以下向後相容的 `sensing` 欄位：
+
+- `tx_reference_scale`：paired radio frame 的邏輯 TX grid 相對基準波形之整體 digital amplitude 倍率。原始 grid 未套用此倍率；channel estimate 的 reference 必須套用。舊資料省略時為 1。
+- `tx_backoff_compensated`：sensing batch 已扣除該 digital backoff 時為 `true`；不能再對 pre/post-MTI channel 重複補償。這不代表實體 RF gain 已校準。
+- `mti_initialization`：`first_sample_constant` 表示 runtime MTI 以第一個慢時間樣本為固定 DC reference，跨 batch 保留；`zero` 或省略代表舊零初值。存在 `sensing_channel_post_mti` 時優先使用該實錄資料；只有 pre-MTI 的中途錄影仍缺少錄製前的 filter state，不能宣稱完全重現 runtime。
+
 ## 7. Frame metadata
 
 `metadata.json` 是每個 frame 的權威描述。

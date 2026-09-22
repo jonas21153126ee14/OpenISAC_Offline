@@ -398,21 +398,6 @@ std::string capture_role_name(const CaptureRecord& record) {
     return to_string(record.role);
 }
 
-bool acquire_producer_slot(
-    std::atomic_flag& active,
-    std::size_t maximum_attempts) noexcept
-{
-    for (std::size_t attempt = 0; attempt < maximum_attempts; ++attempt) {
-        if (!active.test_and_set(std::memory_order_acquire)) {
-            return true;
-        }
-        // Compiler-only fence: keep the retry bounded and avoid a scheduler
-        // sleep on sensing compute threads.
-        std::atomic_signal_fence(std::memory_order_seq_cst);
-    }
-    return false;
-}
-
 std::string compiler_string() {
 #if defined(__clang__)
     return std::string("Clang ") + __clang_version__;
@@ -757,29 +742,12 @@ bool RecorderManager::submit(CaptureRecord&& record) noexcept {
     const std::uint64_t air_frame_seq = record.identity.air_frame_seq.value_or(0);
     const bool has_air_frame_seq = record.identity.air_frame_seq.has_value();
     const std::uint64_t generation = record.identity.generation;
-    // BS is a genuine multi-producer recorder: downlink, uplink, and several
-    // sensing channels can finish the same air frame together.  The protected
-    // SPSC push itself is constant-time, but 64 tight retries were shorter than
-    // an ordinary competing push on a virtualized CPU and caused false
-    // "queue full" drops even with hundreds of free slots.  Keep the wait
-    // bounded and scheduler-free, while allowing the current producer enough
-    // time to release the slot.
-    constexpr std::size_t producer_attempts = 4096U;
-    const bool acquired = acquire_producer_slot(
-        record_producer_active_,
-        producer_attempts);
-    bool queued = false;
-    if (acquired) {
-        queued = records_.try_push(std::move(record));
-        record_producer_active_.clear(std::memory_order_release);
-    }
+    const bool queued = records_.try_push(std::move(record));
     if (!queued) {
         frames_dropped_queue_full_.fetch_add(1, std::memory_order_relaxed);
         RecorderEvent event;
         event.event = "recorder_queue_drop";
-        event.detail = !acquired
-            ? "capture record producer contention"
-            : "capture record queue full";
+        event.detail = "capture record queue full";
         event.local_capture_index = local_capture_index;
         if (has_air_frame_seq) event.air_frame_seq = air_frame_seq;
         event.generation = generation;
@@ -804,13 +772,7 @@ bool RecorderManager::submit_wait(CaptureRecord&& record) noexcept {
         std::chrono::seconds(30);
 
     while (accepting() && std::chrono::steady_clock::now() < deadline) {
-        const bool acquired = acquire_producer_slot(
-            record_producer_active_, 4096U);
-        bool queued = false;
-        if (acquired) {
-            queued = records_.try_push(std::move(record));
-            record_producer_active_.clear(std::memory_order_release);
-        }
+        const bool queued = records_.try_push(std::move(record));
         if (queued) {
             frames_accepted_.fetch_add(1, std::memory_order_relaxed);
             note_queue_depth(static_cast<std::uint64_t>(records_.size()));
@@ -835,13 +797,7 @@ bool RecorderManager::submit_wait(CaptureRecord&& record) noexcept {
 bool RecorderManager::emit_event(RecorderEvent&& event) noexcept {
     if (!started_.load(std::memory_order_acquire)) return false;
     if (event.host_time_ns == 0) event.host_time_ns = recorder_host_time_ns();
-    const bool producer_busy =
-        event_producer_active_.test_and_set(std::memory_order_acquire);
-    bool queued = false;
-    if (!producer_busy) {
-        queued = events_.try_push(std::move(event));
-        event_producer_active_.clear(std::memory_order_release);
-    }
+    const bool queued = events_.try_push(std::move(event));
     if (!queued) {
         events_dropped_queue_full_.fetch_add(1, std::memory_order_relaxed);
         return false;
@@ -1809,6 +1765,12 @@ void RecorderManager::write_record(CaptureRecord& record) {
                  << json_quote(record.sensing.range_reference) << ",\n"
                  << "    \"mti_enabled\": "
                  << (record.sensing.mti_enabled ? "true" : "false") << ",\n"
+                 << "    \"tx_reference_scale\": "
+                 << finite_number(record.sensing.tx_reference_scale) << ",\n"
+                 << "    \"tx_backoff_compensated\": "
+                 << (record.sensing.tx_backoff_compensated ? "true" : "false") << ",\n"
+                 << "    \"mti_initialization\": "
+                 << json_quote(record.sensing.mti_initialization) << ",\n"
                  << "    \"selected_symbol_indices\": [";
         for (std::size_t i = 0; i < record.sensing.selected_symbol_indices.size(); ++i) {
             if (i != 0) metadata << ", ";

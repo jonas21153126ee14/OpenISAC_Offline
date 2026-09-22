@@ -707,8 +707,14 @@ int main(int argc, char** argv) {
         }
         if (noise_on && snr_centidb != kSnrControlDisabled) {
             const double target_snr_db = command_value_to_snr_db(snr_centidb);
-            for (size_t k = 0; k < num_channels; ++k) {
-                (void)scale_clean_signal_to_snr(out_sens[k].data(), M, target_snr_db, noise_power);
+            // Chunk-wise echo normalization is a synthetic time-varying gain:
+            // changing the TX waveform can then make static clutter appear to
+            // move. Physical power-control experiments preserve echo gains and
+            // the AWGN floor while retaining independent DL SNR control.
+            if (sim.sensing_snr_control_enable) {
+                for (size_t k = 0; k < num_channels; ++k) {
+                    (void)scale_clean_signal_to_snr(out_sens[k].data(), M, target_snr_db, noise_power);
+                }
             }
             if (enable_comm) {
                 (void)scale_clean_signal_to_snr(out_comm.data(), comm_count, target_snr_db, noise_power);

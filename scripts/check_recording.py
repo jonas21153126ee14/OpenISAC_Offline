@@ -63,6 +63,7 @@ def inspect_recording(selected: Path) -> dict[str, Any]:
     all_roles: set[str] = set()
     dataset_ids: set[str] = set()
     profiles: set[str] = set()
+    saved_configs: dict[str, list[dict[str, Any]]] = {"BS": [], "UE": []}
 
     live_message(f"檢查錄製資料夾：{selected}", level="PROGRESS")
     for root in roots:
@@ -81,6 +82,12 @@ def inspect_recording(selected: Path) -> dict[str, Any]:
             name: (root / "configs" / name).is_file()
             for name in (schema.ARTIFACT_CONFIG_BS_YAML, schema.ARTIFACT_CONFIG_UE_YAML)
         }
+        for side in ("BS", "UE"):
+            snapshot_path = root / "configs" / f"{side}.yaml"
+            if snapshot_path.is_file():
+                snapshot_value = yaml.safe_load(snapshot_path.read_text(encoding="utf-8"))
+                if isinstance(snapshot_value, dict):
+                    saved_configs[side].append(snapshot_value)
         standalone_monostatic = False
         bs_config_path = root / "configs" / schema.ARTIFACT_CONFIG_BS_YAML
         if bs_config_path.is_file():
@@ -173,6 +180,14 @@ def inspect_recording(selected: Path) -> dict[str, Any]:
         len(datasets) == 1
         and bool(datasets[0].get("standalone_monostatic"))
     )
+
+    def explicitly_disabled(side: str, section: str, key: str) -> bool:
+        # Missing/ambiguous snapshots keep the conservative legacy checks.
+        configs = saved_configs[side]
+        return bool(configs) and all(
+            cfg.get(section, {}).get(key) is False for cfg in configs
+        )
+
     if communication_expected and not standalone_only:
         if pre_sync_diagnostic:
             expected_roles = {schema.ROLE_UE_SYNC_SEARCH_RX}
@@ -198,6 +213,8 @@ def inspect_recording(selected: Path) -> dict[str, Any]:
                     schema.ROLE_UE_DOWNLINK_RX,
                     schema.ROLE_UE_UPLINK_TX,
                 }
+        if explicitly_disabled("BS", "uplink", "enabled") and explicitly_disabled("UE", "uplink", "enabled"):
+            expected_roles -= {schema.ROLE_BS_UPLINK_RX, schema.ROLE_UE_UPLINK_TX}
         for role in sorted(expected_roles - all_roles):
             _error(errors, "missing_communication_role", f"缺少通訊 role：{role}")
 
@@ -210,7 +227,7 @@ def inspect_recording(selected: Path) -> dict[str, Any]:
         expect_ue = len(datasets) > 1 or "ue0" in nodes or schema.ROLE_UE_BISTATIC in all_roles
         if expect_bs and not any(schema.is_monostatic_role(role) for role in all_roles):
             _error(errors, "missing_monostatic_role", "缺少 BS monostatic sensing role")
-        if expect_ue and schema.ROLE_UE_BISTATIC not in all_roles:
+        if expect_ue and not explicitly_disabled("UE", "sensing", "bi_enabled") and schema.ROLE_UE_BISTATIC not in all_roles:
             _error(errors, "missing_bistatic_role", "缺少 UE bistatic sensing role")
 
     report = {

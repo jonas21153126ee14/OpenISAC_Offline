@@ -17,6 +17,9 @@ struct Phase4RuntimeConfig {
     bool enabled = false;
     std::uint64_t announcement_interval_frames = 32;
     std::size_t maximum_announcement_retries = 0;  // 0 = unlimited
+    bool announcement_only = false; // downlink only, no UE CSI or ACK
+    std::size_t minimum_announcements = 3;
+    std::uint64_t announcement_guard_frames = 64;
 };
 
 void require_valid_phase4_runtime_config(
@@ -63,6 +66,8 @@ public:
         std::uint64_t current_air_frame);
     bool accept_acknowledgement(
         const Phase4Message& acknowledgement);
+    // Count complete transmitted frames, not merely enqueued announcements.
+    void announcement_transmitted(std::uint64_t plan_id, std::uint64_t air_frame);
     std::optional<AllocationPlan> tx_plan(
         std::uint64_t current_air_frame);
 
@@ -78,6 +83,9 @@ private:
     bool pending_acknowledged_ = false;
     std::optional<std::uint64_t> last_announcement_frame_;
     std::size_t announcement_count_ = 0;
+    std::size_t transmitted_announcements_ = 0;
+    std::optional<std::uint64_t> last_announcement_tx_frame_;
+    std::optional<std::uint64_t> ready_after_frame_;
 };
 
 class Phase4UePlanController {
@@ -85,7 +93,7 @@ public:
     explicit Phase4UePlanController(std::size_t expected_subcarriers);
 
     std::vector<std::uint8_t> accept_announcement(
-        const Phase4Message& announcement);
+        const Phase4Message& announcement, bool acknowledge = true);
     std::optional<AllocationPlan> select_plan(
         std::uint8_t plan_tag,
         bool activate);

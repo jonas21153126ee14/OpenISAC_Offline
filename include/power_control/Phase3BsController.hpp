@@ -26,11 +26,16 @@ struct Phase3BsConfig {
     double channel_gain_floor = 1.0e-12;
     bool use_monostatic_csi = false;
     bool standalone_monostatic = false;
+    bool monostatic_only = false; // BS sensing optimization with a receive-only UE
     std::uint32_t monostatic_channel = 0;
     std::uint64_t joint_csi_max_age_frames = 128;
     std::uint64_t activation_lead_frames = 32;
     std::uint64_t plan_id_base = 3000;
 };
+
+inline bool uses_only_monostatic_csi(const Phase3BsConfig& config) {
+    return config.standalone_monostatic || config.monostatic_only;
+}
 
 void require_valid_phase3_bs_config(
     const Phase3BsConfig& config,
