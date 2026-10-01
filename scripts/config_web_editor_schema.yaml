@@ -1384,6 +1384,18 @@ bs:
   yaml_key: cpu_cores
   order: 91
   fields:
+  - type: scalar
+    key: affinity_mode
+    kind: string
+    comment: 'auto reserves system cores and ignores explicit IDs; manual uses the CPU IDs below'
+    default: auto
+    optional: true
+  - type: scalar
+    key: reserved_physical_cores
+    kind: int
+    comment: 'auto only: number of physical cores reserved for the OS, including SMT siblings'
+    default: 2
+    optional: true
   - type: flow_list
     key: downlink_cpu_cores
     item_kind: int
@@ -2432,6 +2444,18 @@ ue:
   yaml_key: cpu_cores
   order: 91
   fields:
+  - type: scalar
+    key: affinity_mode
+    kind: string
+    comment: 'auto reserves system cores and ignores explicit IDs; manual uses the CPU IDs below'
+    default: auto
+    optional: true
+  - type: scalar
+    key: reserved_physical_cores
+    kind: int
+    comment: 'auto only: number of physical cores reserved for the OS, including SMT siblings'
+    default: 2
+    optional: true
   - type: flow_list
     key: downlink_cpu_cores
     item_kind: int
@@ -2444,13 +2468,13 @@ ue:
   - type: flow_list
     key: demod_worker_cpu_cores
     item_kind: int
-    comment: 'UE CPU demod worker cores; empty = one unbound worker'
+    comment: 'UE CPU demod worker cores in manual mode; empty = one unbound worker'
     default: []
     optional: true
   - type: flow_list
     key: ldpc_worker_cpu_cores
     item_kind: int
-    comment: 'UE CPU LDPC decode worker cores; empty = one unbound worker'
+    comment: 'UE CPU LDPC decode worker cores in manual mode; empty = one unbound worker'
     default: []
     optional: true
   - type: flow_list

@@ -289,6 +289,9 @@ struct CaptureRecord {
     bool contains_full_frame = true;
     bool contains_full_duplex_period = true;
     float digital_scale = 1.0F;
+    // Actual post-normalization digital samples, not RF connector power.
+    std::optional<double> tx_mean_sample_power;
+    std::optional<double> tx_peak_sample_power;
     float llr_scale = 1.0F;
     double llr_noise_variance = 0.0;
     bool tx_send_complete = true;

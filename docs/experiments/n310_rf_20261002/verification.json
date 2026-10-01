@@ -1,0 +1,150 @@
+{
+  "document_date": "2026-10-01",
+  "planned_experiment_date": "2026-10-02",
+  "pdf_pages": 25,
+  "pdf_bookmarks": 27,
+  "pdf_sha256": "1129c8f72ca87435fafb8d2ea4b3724e681a7b9e8ebd6bf93219ed35e1c90478",
+  "pdf_visual_qa": "All 25 pages rendered and visually inspected; revised Q/D2 comparison page additionally inspected at full size.",
+  "prepare_tool_tests": {
+    "passed": 9,
+    "failed": 0,
+    "coverage": [
+      "Q/D share minimum rate 2 and preserve hardware settings",
+      "QPSK at 30.72 MS/s",
+      "Q accepted as formal evaluation baseline; A/B/C rejected",
+      "old rates 4/6 and mismatched plan/optimizer rate constraints rejected",
+      "D loads the recomputed vector and matching plan hash",
+      "refuse overwrite",
+      "reject mismatched frequency, control-symbol sampling and invalid power",
+      "require measured distance for target evaluation",
+      "preserve input YAML files"
+    ]
+  },
+  "cli_argument_parser_checks": [
+    {
+      "command": [
+        "scripts/experiment_20260922.py",
+        "send",
+        "--help"
+      ],
+      "exit_code": 0,
+      "error": null
+    },
+    {
+      "command": [
+        "scripts/experiment_20260922.py",
+        "receive",
+        "--help"
+      ],
+      "exit_code": 0,
+      "error": null
+    },
+    {
+      "command": [
+        "scripts/experiment_20260922.py",
+        "compare",
+        "--help"
+      ],
+      "exit_code": 0,
+      "error": null
+    },
+    {
+      "command": [
+        "scripts/check_recording.py",
+        "--help"
+      ],
+      "exit_code": 0,
+      "error": null
+    },
+    {
+      "command": [
+        "scripts/analyze_sensing_recording.py",
+        "--help"
+      ],
+      "exit_code": 0,
+      "error": null
+    },
+    {
+      "command": [
+        "scripts/analyze_power_control_safety.py",
+        "--help"
+      ],
+      "exit_code": 0,
+      "error": null
+    },
+    {
+      "command": [
+        "docs/experiments/n310_rf_20261002/tools/prepare_run.py",
+        "--help"
+      ],
+      "exit_code": 0,
+      "error": null
+    }
+  ],
+  "python_ast_parse": "PASS - all three companion Python files",
+  "frozen_plan_hashes": "PASS - D_r2.json and native input match manifest; Q generated as uniform pure QPSK",
+  "hardware_execution": "NOT_RUN",
+  "radio_started": false,
+  "antenna_power_calibrated": false,
+  "hardware_Pfa_analysis": "NOT_IMPLEMENTED_BY_THIS_PACKAGE - protocol is documented; existing CFAR is diagnostic only",
+  "legacy_preflight": "Unmodified; its N310 branch is limited to 30.72 MS/s. Companion checks explicitly support 30.72 and 61.44 MS/s.",
+  "source_sha256": {
+    "scripts/check_recording.py": "caac54ad1de5583a84b1ef89784d654c59c535b28261c77d366ae8361a7e8e6c",
+    "include/SensingSampling.hpp": "c3779e23341433bd4bbd8d35c88a641af1fd8ba7c96e9cf8fa910441745d2763",
+    "config/Today_Monostatic_DL/announcement/BS.yaml": "ad941608959cae00d0233a96afa883e222a8399512f8444073289d555bcec00d",
+    "src/BS.cpp": "1caa91249444bd3c7d2131d3f87ace60a5f0ac65418f30b638ebe1e2d7c80c21",
+    "src/power_control/Phase2Optimizer.cpp": "b0c480d83cc37ddfbde6f62fddd4c47bcc4fc720fab91423e7147cd0b889bdb4",
+    "scripts/experiment_20260922.py": "e62f3b78bbf7e149ca26669767c3d87d8a919d9b6bfa11ef481e38001542e57f",
+    "scripts/rf_sensing_experiment.py": "b023b427687b42e66fbedeecff515fee89e3b0db85d71251860fdda2ae041d5f",
+    "scripts/preflight_recording.py": "c8c3228b15b256d3d32c52a33c9efda8576ed608e1146e386d700ab82a5c91b4",
+    "scripts/analyze_power_control_safety.py": "9c3de087125d8cd9667e77b38132a31406c5450875fc76b25e9d736d76566073",
+    "src/power_control/Constellation.cpp": "2638fc8af47cfc5f92e1b8699a947aa0ee8633a28748f763bb1178d1e6da1c2f",
+    "include/power_control/Phase2Optimizer.hpp": "0f8667419afc3da0bc466d92b94c568059f568c673eb88f88487c18fb8fc26f0",
+    "include/Common.hpp": "a01b3ad801fdbbaad7d6e71676a53f006f67924d0bc6c30a5e3a9b702e203412",
+    "src/power_control/SensingExperimentPlan.cpp": "8dbfe6cfe8692f11d84fb90b911f75082349cfbec196eadc4a5a215184bb9db1",
+    "scripts/analyze_sensing_recording.py": "07959dfca4c8992a4d4f4bc44fcced4b655dbb5cc9e43b98782e47e7d1fa96ab",
+    "config/Today_Monostatic_DL/announcement/UE.yaml": "ea3bb4b11dd2945ccfe1f939cd44a34e14a6cffa361ed6f93172cdd9a182e913"
+  },
+  "bundle_file_sha256": {
+    "實驗手冊_zh-TW.md": "9d67877715c28dd14c5a8bf32478c2dc33954a87db619d7636dec373a40194fe",
+    "軟體設定_zh-TW.md": "bfa28ea859ea953369eb965088dafd26502bc505397944a0a5161a98d039b232",
+    "tools/prepare_run.py": "bdba97cfd91bcbf59c79432d675e947f6c22696ceab96ccfa9762e3cd17d163d",
+    "tools/render_manual_pdf.py": "368477fdcbe9247aea8a040d84c94209d13ecd4a03f0d89a31af01789815c425",
+    "tools/test_prepare_run.py": "92aac00e30a5ba6001f32b292aaa264e7a89904708731b47cf13ec24d67baa38",
+    "plans/D_r2.json": "8308980a3c569878c4badb883e108aca41caeb846777c06af08735b1507631fc",
+    "plans/D_r2.input.txt": "7aaf85caacb1fadeaeb797318d002abe90f1119718380afec283b57cd558148a",
+    "plans/catalog_and_provenance.json": "aabafcde36d4133a1773d9c97e9ff8d47bc54bf5a6d4fc65f889f8758056990f",
+    "settings/D/BS.yaml": "a39c6d11de14884bc879c4e46a9e5baa3a235f429b8fb2be8717de6ff11d0456",
+    "settings/D/UE.yaml": "861b9b16d9dd8a58b0bbe74f7254dbb1a15fd0209fe7d73f9645d67f3764da4b",
+    "settings/Q/BS.yaml": "8476cd7a51d685d43846f07d91557f24a19f1451699ce479b709a0ceca1cf1cd",
+    "settings/Q/UE.yaml": "b8ea587dbae86f6f4b4939cf8d3539b8f5b39be67ea75d17e6161b26d92bb5ed",
+    "settings/D/run_sheet.json": "a829fde2c06f1ddbbee4216f765bbe76e21287b38fc3b6c1e82db7293351d586",
+    "settings/Q/run_sheet.json": "6ba23d35a07ef26eed3c1a036f289aa755229adaec0865df8aaf0793dbbfbf39"
+  },
+  "version": "1.2",
+  "comparison_protocol": "pure_QPSK_uniform_vs_frozen_D_rmin2",
+  "baseline_rate_bits": 2,
+  "optimized_minimum_rate_bits": 2,
+  "actual_rate_bits": {
+    "Q": 2,
+    "D": 2
+  },
+  "native_planner_regeneration": {
+    "executed": true,
+    "planner_sha256": "7116a131c4b4b862383e37efc3d05ce42b4f4457f63459bfbaabd72bfc3af3e9",
+    "verified_existing_build_manifest": "build_codex/sensing_experiment/prepared_verified/experiment.json",
+    "source_matches_manifest": true,
+    "minimum_rate": 2,
+    "achieved_rate": 2,
+    "selected_ids": [
+      1
+    ],
+    "power_min": 0.9068110402207934,
+    "power_max": 1.108324604714303,
+    "power_mean": 0.9999999999999984,
+    "csi": "shared synthetic CSI; not measured corridor CSI",
+    "communication_constraints": "non_binding_model",
+    "measured_sensing_gain": null
+  },
+  "exported_yaml_checks": "PASS - Q and D BS/UE initial 8-CPI templates; device IP/gains/alignment still require on-site verification"
+}

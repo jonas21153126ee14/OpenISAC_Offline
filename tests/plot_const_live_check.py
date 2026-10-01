@@ -38,7 +38,7 @@ def main():
     errors, timeline, seen_plans, allocations = [], [], set(), {}
     observed_types, max_points, card_objects = set(), {}, {}
     snapshots, freeze_frames = {}, {}
-    checked_samples = messages = resets = preserved_cards = redraws = 0
+    checked_samples = messages = plan_changes = preserved_cards = redraws = 0
     frozen_during_stream = resumed = normalized_checked = disconnected = False
     clear_ok = same_endpoint_kept = False
     first_stream = None
@@ -51,7 +51,7 @@ def main():
         original_ingest = window.state.ingest
 
         def ingest(parts, now=None):
-            nonlocal messages, checked_samples, resets
+            nonlocal messages, checked_samples, plan_changes
             meta, _, groups = decode_message(parts)
             assert meta is not None, "expected versioned UE stream"
             allocation = meta["allocation"]
@@ -59,7 +59,7 @@ def main():
                 allocations[(meta["session"], allocation["plan_id"])] = {
                     k: (cid, power) for k, cid, power in zip(meta["data_indices"],
                     allocation["constellation_ids"], allocation["power_linear"])}
-            prior = {cid: (h.plan_id, h.plan_tag, h.frame, h.samples.copy())
+            prior = {cid: (h.plan_id, h.plan_tag, h.frame, h.samples.copy(), h.next_slot)
                      for cid, h in window.state.histories.items()}
             reset, changed = original_ingest(parts, now)
             messages += 1
@@ -76,11 +76,14 @@ def main():
                         assert np.isclose(float(sample["power"]), expected_power, rtol=1e-6), "sample power mismatch"
                     checked_samples += len(samples)
                 if cid in changed and cid in prior:
-                    old_plan, old_tag, _, _ = prior[cid]
+                    old_plan, old_tag, _, old_samples, next_slot = prior[cid]
                     if (old_plan, old_tag) != (group["plan_id"], group["plan_tag"]):
-                        np.testing.assert_array_equal(window.state.histories[cid].samples, samples)
-                        resets += 1
-                        timeline.append(dict(event="plan_reset", constellation=cid, plan=group["plan_id"], frame=group["frame"]))
+                        expected = np.empty(min(4096, len(old_samples)+len(samples)), dtype=samples.dtype)
+                        expected[:len(old_samples)] = old_samples
+                        expected[(next_slot+np.arange(len(samples))) % 4096] = samples
+                        np.testing.assert_array_equal(window.state.histories[cid].samples, expected)
+                        plan_changes += 1
+                        timeline.append(dict(event="plan_changed_points_retained", constellation=cid, plan=group["plan_id"], frame=group["frame"]))
                 elif cid in prior and group["frame"] <= prior[cid][2]:
                     np.testing.assert_array_equal(window.state.histories[cid].samples, prior[cid][3])
             return reset, changed
@@ -124,7 +127,7 @@ def main():
                     assert len(history.samples) <= 4096
                     card, label, _, points = window.cards[cid]
                     assert card.title() == history.name
-                    assert f"Plan {history.plan_id}" in label.text() if history.plan_id is not None else "legacy QPSK" in label.text()
+                    assert str(history.plan_id) in label.text() if history.plan_id is not None else "legacy QPSK" in label.text()
                     if cid in card_objects:
                         assert id(card) == card_objects[cid], "plan change recreated a retained card"
                         preserved_cards += 1
@@ -186,13 +189,13 @@ def main():
             app.processEvents()
     report = dict(endpoint=f"{args.host}:{args.port}", platform=os.environ["QT_QPA_PLATFORM"],
         messages=messages, plans=sorted(seen_plans), types=sorted(observed_types), max_points_per_type=max_points,
-        allocation_checked_samples=checked_samples, plan_point_resets=resets, card_retention_checks=preserved_cards,
+        allocation_checked_samples=checked_samples, plan_changes_retained=plan_changes, card_retention_checks=preserved_cards,
         raw_and_normalized_correct=normalized_checked, idle_frozen=frozen_during_stream, resumed=resumed,
         disconnected_retained=disconnected, same_endpoint_kept=same_endpoint_kept, clear_button=clear_ok,
         render_updates=redraws, poll_p95_ms=float(np.percentile(poll_ms,95)) if poll_ms else None,
         errors=errors, timeline=timeline)
     report["pass_"] = (not errors and len(seen_plans)>=2 and len(observed_types)>=3 and
-        checked_samples>0 and resets>0 and normalized_checked and frozen_during_stream and resumed and
+        checked_samples>0 and plan_changes>0 and normalized_checked and frozen_during_stream and resumed and
         disconnected and same_endpoint_kept and clear_ok)
     (args.output/"result.json").write_text(json.dumps(report, indent=2))
     print(json.dumps({k:v for k,v in report.items() if k!="timeline"}),flush=True)

@@ -42,6 +42,8 @@ def config_for(repo, role, duplex, sensing, serial, current=False, frequency_hz=
     config["rf_sampling"]["rx_agc_enable"] = False
     config["logging"]["default_level"] = "info"
     for key, value in config.get("cpu_cores", {}).items():
+        if key in ("affinity_mode", "reserved_physical_cores"):
+            continue
         config["cpu_cores"][key] = [-1 for _ in value] if isinstance(value, list) else -1
     for key in config.get("network_output", {}):
         if key.endswith("_ip"):

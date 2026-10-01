@@ -46,6 +46,8 @@ def make_configs(*, legacy=False, announce_only=False):
         cfg["offline_recorder"] = {"enable": False}
         cfg["power_control"] = dict(enabled=False) if legacy else copy.deepcopy(fixed)
         for key, value in cfg["cpu_cores"].items():
+            if key in ("affinity_mode", "reserved_physical_cores"):
+                continue
             cfg["cpu_cores"][key] = [-1] * len(value) if isinstance(value, list) else -1
         cfg["logging"] = dict(default_level="warn", timestamps=True, force_error=True,
             modules={"sync": "info", "channelsim": "info"})

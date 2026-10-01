@@ -142,6 +142,8 @@ network_output:
   control_port: 9999
 
 cpu_cores:
+  affinity_mode: auto  # auto reserves system cores; manual uses the explicit CPU IDs below
+  reserved_physical_cores: 2  # auto: reserve entire physical cores, including SMT siblings
   downlink_cpu_cores: [1, 2, 3]
   uplink_cpu_cores: []
   main_cpu_core: 6

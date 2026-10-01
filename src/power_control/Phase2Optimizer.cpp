@@ -156,10 +156,20 @@ void validate_config(
         throw std::invalid_argument("dual refinement settings are invalid");
     }
     const auto& catalog = constellation_catalog();
-    const auto maximum_rate = std::max_element(
-        catalog.begin(), catalog.end(), [](const auto& left, const auto& right) {
-            return left.bits_per_symbol < right.bits_per_symbol;
-        })->bits_per_symbol;
+    unsigned maximum_rate = 0;
+    std::vector<ConstellationId> seen;
+    for (const auto id : config.allowed_constellations) {
+        if (!is_known_constellation_id(id) ||
+            std::find(seen.begin(), seen.end(), id) != seen.end()) {
+            throw std::invalid_argument("allowed_constellations contains unknown or duplicate IDs");
+        }
+        seen.push_back(id);
+    }
+    for (const auto& item : catalog) {
+        if (seen.empty() || std::find(seen.begin(), seen.end(), item.id) != seen.end()) {
+            maximum_rate = std::max(maximum_rate, unsigned(item.bits_per_symbol));
+        }
+    }
     if (config.minimum_average_rate >
         static_cast<double>(maximum_rate) + kFeasibilityTolerance) {
         throw std::invalid_argument(
@@ -197,6 +207,13 @@ std::vector<double> make_minimum_power_matrix(
             result[subcarrier * constellation_count + constellation] =
                 thresholds[constellation] * config.communication_noise /
                 effective_gain;
+            if (!config.allowed_constellations.empty() &&
+                std::find(config.allowed_constellations.begin(),
+                          config.allowed_constellations.end(), catalog[constellation].id) ==
+                    config.allowed_constellations.end()) {
+                result[subcarrier * constellation_count + constellation] =
+                    std::numeric_limits<double>::infinity();
+            }
         }
     }
     return result;
@@ -396,6 +413,58 @@ CandidateSolution project_selection(
     }
     result.objective = candidate_objective(
         config, mode, selection, result.power, sensing_power_gains);
+    result.feasible = true;
+    return result;
+}
+
+// Exact multiple-choice rate DP for the uniform-power ablation. Saturate rate
+// at the requested integer bit budget; retain predecessors for all carriers.
+CandidateSolution uniform_solution(
+    const Phase2OptimizerConfig& config, SensingFilterMode mode,
+    const std::vector<double>& minimum_power,
+    const std::vector<double>& sensing_power_gains)
+{
+    const auto& catalog = constellation_catalog();
+    const std::size_t count = sensing_power_gains.size();
+    const std::size_t target = static_cast<std::size_t>(
+        std::ceil(config.minimum_average_rate * count - 1.0e-9));
+    const std::size_t width = target + 1;
+    const double inf = std::numeric_limits<double>::infinity();
+    std::vector<double> costs(width, inf), next(width, inf);
+    std::vector<int> previous(count * width, -1), choice(count * width, -1);
+    const auto mf = mf_coefficients(config, count);
+    costs[0] = 0.0;
+    for (std::size_t n = 0; n < count; ++n) {
+        std::fill(next.begin(), next.end(), inf);
+        for (std::size_t rate = 0; rate <= target; ++rate) {
+            if (!std::isfinite(costs[rate])) continue;
+            for (std::size_t j = 0; j < catalog.size(); ++j) {
+                if (minimum_power[n * catalog.size() + j] > config.average_power + 1.0e-12) continue;
+                const std::size_t dest = std::min(target, rate + catalog[j].bits_per_symbol);
+                const double term = mode == SensingFilterMode::MatchedFilter
+                    ? mf[j] * config.average_power * config.average_power / sensing_power_gains[n]
+                    : catalog[j].inverse_second_moment / (config.average_power * sensing_power_gains[n]);
+                const double cost = costs[rate] + term;
+                if (cost < next[dest]) {
+                    next[dest] = cost;
+                    previous[n * width + dest] = static_cast<int>(rate);
+                    choice[n * width + dest] = static_cast<int>(j);
+                }
+            }
+        }
+        costs.swap(next);
+    }
+    CandidateSolution result;
+    if (!std::isfinite(costs[target])) return result;
+    result.selection.resize(count);
+    std::size_t rate = target;
+    for (std::size_t n = count; n-- > 0;) {
+        result.selection[n] = static_cast<std::size_t>(choice[n * width + rate]);
+        rate = static_cast<std::size_t>(previous[n * width + rate]);
+    }
+    result.power.assign(count, config.average_power);
+    result.rate = selection_rate(result.selection);
+    result.objective = costs[target];
     result.feasible = true;
     return result;
 }
@@ -879,21 +948,32 @@ Phase2OptimizationResult optimize_frequency_selective_joint_allocation(
     }
     const auto minimum_power = make_minimum_power_matrix(
         communication_power_gains, config);
-    CandidateSolution best = run_projected_subgradient(
-        config,
-        mode,
-        minimum_power,
-        sensing_power_gains,
-        communication_power_gains.size());
+    CandidateSolution best;
     Phase2OptimizerDiagnostics diagnostics;
-    const auto refined = refine_dual_solution(
-        config,
-        mode,
-        minimum_power,
-        sensing_power_gains,
-        communication_power_gains.size(),
-        diagnostics);
-    if (refined.feasible) best = refined;
+    if (config.uniform_power) {
+        best = uniform_solution(config, mode, minimum_power, sensing_power_gains);
+    } else {
+        best = run_projected_subgradient(
+            config, mode, minimum_power, sensing_power_gains,
+            communication_power_gains.size());
+        const auto refined = refine_dual_solution(
+            config, mode, minimum_power, sensing_power_gains,
+            communication_power_gains.size(), diagnostics);
+        if (config.allowed_constellations.empty() ? refined.feasible : improves(refined, best)) {
+            best = refined;
+        }
+        // Restricted experiments must never lose a feasible uniform reference
+        // solely because the dual search failed to recover it.
+        if (!config.allowed_constellations.empty()) {
+            const auto uniform = uniform_solution(config, mode, minimum_power, sensing_power_gains);
+            if (uniform.feasible) {
+                const auto projected = project_selection(config, mode, minimum_power,
+                    uniform.selection, sensing_power_gains);
+                if (improves(projected, best)) best = projected;
+                if (improves(uniform, best)) best = uniform;
+            }
+        }
+    }
     if (!best.feasible) {
         throw std::runtime_error(
             "no feasible Phase 2 frequency-selective solution was found");

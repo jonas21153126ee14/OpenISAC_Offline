@@ -1029,7 +1029,7 @@ private:
         async_logger::LoggerThreadModeGuard log_mode_guard(async_logger::LoggerThreadMode::Realtime);
         // Below TX priority so IFFT work cannot starve USRP send (mirrors BS).
         radio::set_thread_priority(0.6f, true);
-        if (!bind_current_thread_from_uplink_hint(_link_cfg, 1)) {
+        if (!bind_current_thread_from_uplink_hint(_link_cfg, 1) && !openisac::cpu::automatic()) {
             LOG_G_WARN_M(UlTx) << "[UL-TX] modulation thread unbound "
                                << "(set uplink_cpu_cores[1] for a dedicated mod core)";
         }
@@ -1053,7 +1053,7 @@ private:
         async_logger::LoggerThreadModeGuard log_mode_guard(async_logger::LoggerThreadMode::Realtime);
         // Highest RT priority among UL threads — keep the radio continuously fed.
         radio::set_thread_priority(1.0f, true);
-        if (!bind_current_thread_from_uplink_hint(_link_cfg, 2)) {
+        if (!bind_current_thread_from_uplink_hint(_link_cfg, 2) && !openisac::cpu::automatic()) {
             LOG_G_WARN_M(UlTx) << "[UL-TX] TX send thread unbound "
                                << "(set uplink_cpu_cores[2] to a dedicated isolated core)";
         }

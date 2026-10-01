@@ -3093,7 +3093,7 @@ private:
             compact_mask_analysis.local_delay_doppler_supported
                 ? compact_mask_analysis.implicit_symbol_stride
                 : cfg_.sensing.symbol_stride;
-        _shared_sensing_cfg.enable_mti = true;
+        _shared_sensing_cfg.enable_mti = cfg_.sensing.mti_enabled;
         _shared_sensing_cfg.skip_sensing_fft = true;
         _shared_sensing_cfg.generation = 1;
         _shared_sensing_cfg.apply_symbol_index = 0;
@@ -6559,6 +6559,7 @@ private:
     }
 
     size_t _cpu_demod_worker_count() const {
+        if (openisac::cpu::automatic()) return openisac::cpu::runtime().plan.worker_count;
         if (!cfg_.cpu_cores.demod_worker_cpu_cores.empty()) {
             return cfg_.cpu_cores.demod_worker_cpu_cores.size();
         }
@@ -6652,7 +6653,7 @@ private:
         for (size_t i = 0; i < _cpu_demod_slots.size(); ++i) {
             _cpu_demod_slots[i]->thread = std::thread(&UEEngine::_cpu_demod_worker_proc, this, i);
         }
-        if (cfg_.cpu_cores.demod_worker_cpu_cores.empty()) {
+        if (!openisac::cpu::automatic() && cfg_.cpu_cores.demod_worker_cpu_cores.empty()) {
             LOG_G_WARN_M(Demod) << "[UE CPU demod] cpu_cores.demod_worker_cpu_cores is empty; "
                          << "running 1 unbound demod worker. Configure dedicated cores "
                          << "for stable real-time performance.";
@@ -7221,6 +7222,7 @@ private:
     }
 
     size_t _cpu_ldpc_worker_count() const {
+        if (openisac::cpu::automatic()) return openisac::cpu::runtime().plan.worker_count;
         if (!cfg_.cpu_cores.ldpc_worker_cpu_cores.empty()) {
             return cfg_.cpu_cores.ldpc_worker_cpu_cores.size();
         }
@@ -7359,7 +7361,7 @@ private:
         for (size_t i = 0; i < _cpu_ldpc_slots.size(); ++i) {
             _cpu_ldpc_slots[i]->thread = std::thread(&UEEngine::_cpu_ldpc_worker_proc, this, i);
         }
-        if (cfg_.cpu_cores.ldpc_worker_cpu_cores.empty()) {
+        if (!openisac::cpu::automatic() && cfg_.cpu_cores.ldpc_worker_cpu_cores.empty()) {
             LOG_G_INFO_M(DemodLdpc) << "[UE CPU LDPC] cpu_cores.ldpc_worker_cpu_cores is empty; "
                          << "running 1 unbound LDPC decode worker.";
         }
@@ -7584,25 +7586,26 @@ void signal_handler(int) {
 }
 
 int UHD_SAFE_MAIN(int argc, char*[]) {
-    async_logger::AsyncLoggerGuard async_logger_guard;
-    std::signal(SIGINT, &signal_handler);
     const std::string default_config_file = "UE.yaml";
     Config cfg = make_default_ue_config();
 
     if (argc > 1) {
-        LOG_G_ERROR_M(Config) << "CLI parameters are no longer supported. Please configure UE via "
-                      << default_config_file << ".";
+        std::cerr << "CLI parameters are no longer supported. Please configure UE via "
+                  << default_config_file << ".\n";
         return 1;
     }
 
     if (!path_exists(default_config_file)) {
-        LOG_G_ERROR_M(Config) << "Config file '" << default_config_file
+        std::cerr << "Config file '" << default_config_file
                       << "' not found. Copy a sample file from the repository config directory, "
                       << "such as 'UE_N310_Monostatic_2USRP_SISO_Recording.yaml' or 'UE_Sim_Record.yaml', to '" << default_config_file
-                      << "' and edit it before starting UE.";
+                      << "' and edit it before starting UE.\n";
         return 1;
     }
 
+    if (!initialize_cpu_affinity_from_yaml(default_config_file)) return 1;
+    async_logger::AsyncLoggerGuard async_logger_guard;
+    std::signal(SIGINT, &signal_handler);
     if (!load_ue_config_from_yaml(cfg, default_config_file)) {
         return 1;
     }
@@ -7613,14 +7616,19 @@ int UHD_SAFE_MAIN(int argc, char*[]) {
     log_ue_sync_mode(cfg);
     log_ue_agc_mode(cfg);
     radio::set_thread_priority(1, true);
-    // Use last available core for main thread
-    bind_current_thread_to_main_core(cfg);
+    std::cerr << "[CPU affinity] UE demod_workers="
+              << (openisac::cpu::automatic() ? openisac::cpu::runtime().plan.worker_count
+                  : std::max<size_t>(1, cfg.cpu_cores.demod_worker_cpu_cores.size()))
+              << " ldpc_workers="
+              << (openisac::cpu::automatic() ? openisac::cpu::runtime().plan.worker_count
+                  : std::max<size_t>(1, cfg.cpu_cores.ldpc_worker_cpu_cores.size())) << '\n';
     
     // Load FFTW wisdom
     FFTWManager::import_wisdom();
 
     UEEngine receiver(cfg);
     receiver.start();
+    bind_current_thread_to_main_core(cfg);
     
     while (!stop_signal.load()) {
         std::this_thread::sleep_for(std::chrono::milliseconds(100));

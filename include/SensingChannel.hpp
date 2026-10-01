@@ -344,6 +344,7 @@ private:
         size_t cols,
         uint64_t frame_start_symbol_index);
     void _apply_shared_sensing_if_due(uint64_t symbol_index);
+    uint64_t _sampling_start(uint64_t boundary) const;
     void _request_shared_batch_reset();
     void _apply_batch_reset_if_due(uint64_t frame_start_symbol_index);
     std::string _system_response_calibration_file_path() const;

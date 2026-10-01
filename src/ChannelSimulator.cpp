@@ -376,14 +376,18 @@ int main(int argc, char** argv) {
     const bool noise_on = sim.noise_power_dbfs > -200.0;
     const double noise_power = noise_on ? std::pow(10.0, sim.noise_power_dbfs / 10.0) : 0.0;
     const double noise_sigma = noise_on ? std::sqrt(noise_power / 2.0) : 0.0;
+    const double comm_noise_dbfs = sim.comm_noise_power_dbfs.value_or(sim.noise_power_dbfs);
+    const bool comm_noise_on = comm_noise_dbfs > -200.0;
+    const double comm_noise_power = comm_noise_on ? std::pow(10.0, comm_noise_dbfs / 10.0) : 0.0;
+    const double comm_noise_sigma = std::sqrt(comm_noise_power / 2.0);
     // A single shared noise stream feeds every output. Generation is serial: the
     // noise kernel is vectorized and so cheap per chunk that an OpenMP fork per chunk
     // measured as a net loss even at 32 channels, so per-channel streams would buy
     // nothing but complexity here.
-    NoiseGen noise_gen(0xC0FFEE);
+    NoiseGen noise_gen(sim.noise_seed);
     std::atomic<int32_t> target_snr_centidb{
         sim.snr_control_enable ? snr_db_to_command_value(sim.target_snr_db) : kSnrControlDisabled};
-    if (sim.snr_control_enable && !noise_on) {
+    if (sim.snr_control_enable && !noise_on && !comm_noise_on) {
         LOG_G_WARN_M(ChannelSim) << "[ChannelSim] target SNR control requested, but noise_power_dbfs <= -200 disables AWGN.";
     }
 
@@ -705,19 +709,19 @@ int main(int argc, char** argv) {
             }
             last_logged_snr_centidb = snr_centidb;
         }
-        if (noise_on && snr_centidb != kSnrControlDisabled) {
+        if (snr_centidb != kSnrControlDisabled) {
             const double target_snr_db = command_value_to_snr_db(snr_centidb);
             // Chunk-wise echo normalization is a synthetic time-varying gain:
             // changing the TX waveform can then make static clutter appear to
             // move. Physical power-control experiments preserve echo gains and
             // the AWGN floor while retaining independent DL SNR control.
-            if (sim.sensing_snr_control_enable) {
+            if (noise_on && sim.sensing_snr_control_enable) {
                 for (size_t k = 0; k < num_channels; ++k) {
                     (void)scale_clean_signal_to_snr(out_sens[k].data(), M, target_snr_db, noise_power);
                 }
             }
-            if (enable_comm) {
-                (void)scale_clean_signal_to_snr(out_comm.data(), comm_count, target_snr_db, noise_power);
+            if (comm_noise_on && enable_comm) {
+                (void)scale_clean_signal_to_snr(out_comm.data(), comm_count, target_snr_db, comm_noise_power);
             }
         }
 
@@ -727,10 +731,9 @@ int main(int argc, char** argv) {
             for (size_t k = 0; k < num_channels; ++k) {
                 noise_gen.add(out_sens[k].data(), M, sigma);
             }
-            if (enable_comm) {
-                noise_gen.add(out_comm.data(), comm_count, sigma);
-            }
         }
+        if (comm_noise_on && enable_comm)
+            noise_gen.add(out_comm.data(), comm_count, static_cast<float>(comm_noise_sigma));
 
         if (sim.pacing_enabled && fs > 0.0) {
             const auto now = std::chrono::steady_clock::now();

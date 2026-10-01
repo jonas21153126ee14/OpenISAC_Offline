@@ -149,6 +149,8 @@ network_output:
 
 # ===== CPU Cores =====
 cpu_cores:
+  affinity_mode: auto  # auto reserves system cores; manual uses the explicit CPU IDs below
+  reserved_physical_cores: 2  # auto: reserve entire physical cores, including SMT siblings
   downlink_cpu_cores: [1, 2, 3]  # Replace unavailable cores with -1
   uplink_cpu_cores: []  # BS uplink CPU cores: [RX sample ingest, OFDM/LLR processing, LDPC decode + UDP output]
   main_cpu_core: 6  # Main-thread CPU core (-1 disables explicit binding)

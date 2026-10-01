@@ -136,6 +136,22 @@ class DisplayFrame:
     md: np.ndarray | None
     md_extent: list[float] | None
     viewer_params: ViewerRuntimeParams
+    received_at: float = field(default_factory=time.monotonic)
+
+
+def fit_window_to_screen(window, preferred_width, preferred_height, available=None):
+    """Leave room for desktop panels and window decorations, including HiDPI."""
+    if available is None:
+        screen = window.screen() or QtWidgets.QApplication.primaryScreen()
+        if screen is None:
+            window.resize(preferred_width, preferred_height)
+            return
+        available = screen.availableGeometry()
+    width = min(preferred_width, max(1, available.width() - 48))
+    height = min(preferred_height, max(1, available.height() - 64))
+    window.resize(width, height)
+    window.move(available.x() + (available.width() - width)//2,
+                available.y() + (available.height() - height)//2)
 
 
 def load_launch_defaults(
@@ -232,15 +248,12 @@ class BackendViewerRuntime:
 
     def stop(self) -> None:
         self._running = False
-        with self._control_socket_lock:
-            try:
-                self._control_socket.close()
-            except Exception:
-                pass
         if self._control_thread.is_alive():
             self._control_thread.join(timeout=1.0)
         if self._receiver_thread.is_alive():
             self._receiver_thread.join(timeout=1.0)
+        with self._control_socket_lock:
+            self._control_socket.close(linger=0)
 
     def reconnect(self, host: str) -> None:
         host = (host or "").strip() or "127.0.0.1"
@@ -380,6 +393,8 @@ class BackendViewerRuntime:
     def _send_control_packet(self, packet: bytes, description: str) -> bool:
         try:
             with self._control_socket_lock:
+                if not self._running:
+                    return False
                 self._control_socket.send(packet, flags=zmq.NOBLOCK)
             return True
         except Exception as exc:
@@ -912,6 +927,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self._last_params_text = ""
         self._rd_colormap = pg.colormap.get("turbo")
         self._md_colormap = pg.colormap.get("turbo")
+        self._rd_levels = (-80.0, 0.0)
+        self._md_levels = (-80.0, 0.0)
         self._frame_counter = 0
         self._last_fps_ts = time.time()
         self._control_panel_width = 520
@@ -951,7 +968,6 @@ class MainWindow(QtWidgets.QMainWindow):
 
         self.targets_window = QtWidgets.QWidget()
         self.targets_window.setWindowTitle("OpenISAC Top Targets")
-        self.targets_window.resize(820, 860)
         targets_layout = QtWidgets.QVBoxLayout(self.targets_window)
         self.target_sector_plot = pg.PlotWidget(title="Target Sector View")
         self.target_sector_plot.setLabel("left", "Forward Range (bin)")
@@ -960,7 +976,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.target_sector_plot.setAspectLocked(True)
         self.target_sector_plot.setMouseEnabled(x=False, y=False)
         self.target_sector_plot.setMenuEnabled(False)
-        self.target_sector_plot.setMinimumHeight(360)
+        self.target_sector_plot.setMinimumHeight(200)
         self.target_sector_sensor_item = pg.ScatterPlotItem(
             [0.0], [0.0], symbol="t", size=14,
             pen=pg.mkPen("#ffffff", width=1.5),
@@ -997,15 +1013,16 @@ class MainWindow(QtWidgets.QMainWindow):
         targets_layout.addWidget(self.targets_text)
 
         self.setWindowTitle(runtime.launch_cfg.title)
-        self.resize(1500, 920)
 
         central = QtWidgets.QWidget()
         self.setCentralWidget(central)
         root_layout = QtWidgets.QHBoxLayout(central)
+        self.panel_splitter = QtWidgets.QSplitter(QtCore.Qt.Orientation.Horizontal)
+        root_layout.addWidget(self.panel_splitter)
 
         plot_panel = QtWidgets.QWidget()
         plot_layout = QtWidgets.QVBoxLayout(plot_panel)
-        root_layout.addWidget(plot_panel, stretch=4)
+        self.panel_splitter.addWidget(plot_panel)
 
         self.rd_plot = pg.PlotWidget(title="Range-Doppler Spectrum")
         self.rd_plot.setLabel("left", "Range Bin")
@@ -1056,7 +1073,14 @@ class MainWindow(QtWidgets.QMainWindow):
         control_layout = QtWidgets.QVBoxLayout(control_panel)
         control_panel.setFixedWidth(self._control_panel_width)
         control_layout.setAlignment(QtCore.Qt.AlignmentFlag.AlignTop)
-        root_layout.addWidget(control_panel, stretch=2)
+        self.control_scroll = QtWidgets.QScrollArea()
+        self.control_scroll.setWidgetResizable(True)
+        self.control_scroll.setWidget(control_panel)
+        self.control_scroll.setMinimumWidth(180)
+        self.panel_splitter.addWidget(self.control_scroll)
+        self.panel_splitter.setStretchFactor(0, 1)
+        self.panel_splitter.setStretchFactor(1, 0)
+        self.panel_splitter.setSizes([720, self._control_panel_width + 20])
 
         connection_row = QtWidgets.QHBoxLayout()
         connection_row.addWidget(QtWidgets.QLabel("Backend IP:"))
@@ -1121,6 +1145,30 @@ class MainWindow(QtWidgets.QMainWindow):
         self.targets_text.setPlainText("Top Targets: waiting detector hits")
 
         control_layout.addSpacing(16)
+        self.color_level_inputs = {}
+        for key, title in (("rd", "RD dB"), ("md", "MD dB")):
+            row = QtWidgets.QHBoxLayout()
+            row.addWidget(QtWidgets.QLabel(title + " (fixed):"))
+            inputs = []
+            for label, value in (("Min", -80.0), ("Max", 0.0)):
+                row.addWidget(QtWidgets.QLabel(label))
+                spin = QtWidgets.QDoubleSpinBox()
+                spin.setRange(-300.0, 300.0)
+                spin.setValue(value)
+                spin.setSuffix(" dB")
+                inputs.append(spin)
+                row.addWidget(spin)
+            self.color_level_inputs[key] = inputs
+            control_layout.addLayout(row)
+        colors = QtWidgets.QHBoxLayout()
+        apply_colors = QtWidgets.QPushButton("Apply fixed colors")
+        apply_colors.clicked.connect(self._apply_color_levels)
+        self.fit_colors_button = QtWidgets.QPushButton("Fit colors once")
+        self.fit_colors_button.setToolTip("Fit the current frame once. Later frames keep the same color scale.")
+        self.fit_colors_button.clicked.connect(self._fit_color_levels)
+        colors.addWidget(apply_colors)
+        colors.addWidget(self.fit_colors_button)
+        control_layout.addLayout(colors)
 
         channel_row = QtWidgets.QHBoxLayout()
         channel_row.addWidget(QtWidgets.QLabel("Display CH:"))
@@ -1366,11 +1414,40 @@ class MainWindow(QtWidgets.QMainWindow):
             scale_text=self._format_target_sector_scale_text("range bin"),
         )
         self._auto_load_latest_phase_calibration()
+        fit_window_to_screen(self.targets_window, 720, 720)
         self.targets_window.show()
+        fit_window_to_screen(self, 1280, 820)
 
         self.timer = QtCore.QTimer(self)
         self.timer.timeout.connect(self._refresh)
         self.timer.start(50)
+
+    def _apply_color_levels(self):
+        for key, inputs in self.color_level_inputs.items():
+            low, high = (widget.value() for widget in inputs)
+            if low >= high:
+                for widget in inputs:
+                    widget.setToolTip("Min must be smaller than Max; previous scale retained")
+                continue
+            for widget in inputs:
+                widget.setToolTip("")
+            levels = (low, high)
+            setattr(self, f"_{key}_levels", levels)
+            getattr(self, f"{key}_img").setLevels(levels)
+            getattr(self, f"{key}_colorbar").setLevels(values=levels)
+
+    def _fit_color_levels(self):
+        channel = self.runtime.get_channel(self._selected_channel)
+        frame = channel.latest_frame if channel else None
+        if frame is None:
+            return
+        for key, data in (("rd", frame.rd), ("md", frame.md)):
+            if data is None or not data.size:
+                continue
+            levels = spectrum_db_levels(data)
+            for widget, value in zip(self.color_level_inputs[key], levels):
+                widget.setValue(value)
+        self._apply_color_levels()
 
     def refresh_display_button_text(self) -> None:
         count = self.runtime.channel_count()
@@ -2433,7 +2510,13 @@ class MainWindow(QtWidgets.QMainWindow):
             self._update_toggle_style(self.btn_mti, bool(params.flags & FLAG_ENABLE_MTI))
 
         if frame is None:
-            self._set_status_label_text(self.lbl_status, "Status: Waiting for frames...")
+            if params.version == 0:
+                message = f"Waiting for BS parameters (control port {self.runtime.launch_cfg.control_port})"
+            elif not params.is_dense_range_doppler():
+                message = "No RD: BS is sending channel IQ; check backend_processing_enabled"
+            else:
+                message = f"Waiting for RD (port {self.runtime.launch_cfg.port}); check mono_sensing_output_enabled"
+            self._set_status_label_text(self.lbl_status, "Status: " + message)
             self._set_status_label_text(self.lbl_buffer, "MD Buffer: waiting")
             self._set_status_label_text(self.lbl_cfar, "Detector: waiting")
             self._set_status_label_text(
@@ -2450,14 +2533,13 @@ class MainWindow(QtWidgets.QMainWindow):
         if self._force_ui_refresh or render_key != self._last_render_key:
             rd_data = frame.rd
             self.rd_img.setImage(rd_data, autoLevels=False)
-            rd_levels = spectrum_db_levels(rd_data)
-            self.rd_img.setLevels(rd_levels)
-            self.rd_colorbar.setLevels(values=rd_levels)
+            self.rd_img.setLevels(self._rd_levels)
             rows, cols = rd_data.shape
-            doppler_min = -0.5 * float(rows)
+            doppler_min = -float(rows // 2)
             self.rd_doppler_min = doppler_min
             self.rd_doppler_span = float(rows)
-            self.rd_img.setRect(QtCore.QRectF(doppler_min, 0.0, float(rows), float(cols)))
+            # Integer bin coordinates denote pixel centres, also used by CFAR.
+            self.rd_img.setRect(QtCore.QRectF(doppler_min - 0.5, -0.5, float(rows), float(cols)))
 
             if frame.cfar_points.size > 0:
                 x_pts = doppler_min + frame.cfar_points[:, 0].astype(np.float32)
@@ -2474,22 +2556,17 @@ class MainWindow(QtWidgets.QMainWindow):
                 self.rd_click_marker.setData([], [])
 
             if frame.md is not None and getattr(frame.md, "size", 0) > 0:
+                self.md_plot.setTitle("Micro-Doppler Spectrum")
                 self.md_img.setImage(frame.md, autoLevels=False)
-                md_levels = spectrum_db_levels(
-                    frame.md,
-                    dynamic_range_db=60.0,
-                    headroom_db=15.0,
-                    upper_percentile=99.5,
-                )
-                self.md_img.setLevels(md_levels)
-                self.md_colorbar.setLevels(values=md_levels)
+                self.md_img.setLevels(self._md_levels)
                 if frame.md_extent is not None and len(frame.md_extent) == 4:
                     x0, x1, y0, y1 = [float(v) for v in frame.md_extent]
                     self.md_img.setRect(
                         QtCore.QRectF(x0, y0, max(1e-6, x1 - x0), max(1e-6, y1 - y0))
                     )
             else:
-                self.md_img.setImage(np.zeros((1, 1), dtype=np.float32), autoLevels=False)
+                self.md_img.clear()
+                self.md_plot.setTitle("Micro-Doppler - no backend data")
 
             self.update_top_targets_text(frame)
             self._last_render_key = render_key
@@ -2500,9 +2577,11 @@ class MainWindow(QtWidgets.QMainWindow):
         cluster_count = len(frame.target_clusters)
         md_status = "on" if frame.md is not None and getattr(frame.md, "size", 0) > 0 else "off"
         self._refresh_toggle_text()
+        age = max(0.0, time.monotonic() - frame.received_at)
+        freshness = "STALE / retained" if age > 2.0 else "LIVE"
         self._set_status_label_text(
             self.lbl_status,
-            f"Status: CH{frame.ch_id + 1} frame={frame.frame_id} "
+            f"Status: {freshness} {age:.1f}s | CH{frame.ch_id + 1} frame={frame.frame_id} "
             f"CFAR={frame.cfar_hits}/{frame.cfar_shown_hits} "
             f"targets={cluster_count} md={md_status}"
         )

@@ -56,6 +56,7 @@
 #include <cstdint>
 #include <yaml-cpp/yaml.h>
 #include "AsyncLogger.hpp"
+#include "CpuAffinity.hpp"
 #include "ZmqTransport.hpp"
 #include "offline/RecorderConfig.hpp"
 #include "power_control/Phase1Modem.hpp"
@@ -229,6 +230,8 @@ struct SimConfig {
     bool enable_uplink = false;                // route the UE->BS uplink stream (UE TX -> BS uplink RX)
     bool pacing_enabled = true;                // pace the simulator to wall-clock sample time
     double noise_power_dbfs = -100.0;          // AWGN power per RX channel (dBFS); very low = effectively off
+    std::optional<double> comm_noise_power_dbfs; // Optional DL-only noise floor; omitted preserves shared floor.
+    uint64_t noise_seed = 0xC0FFEE;             // Legacy stream by default; independent trial seed.
     bool snr_control_enable = false;           // Enable target-SNR scaling of clean signal before AWGN
     bool sensing_snr_control_enable = true;    // Legacy normalized echoes; false preserves physical TX power changes
     double target_snr_db = 40.0;               // Target SNR when snr_control_enable is true
@@ -1183,6 +1186,7 @@ struct SensingConfig {
     std::string output_mode = kSensingOutputModeDense;
     SensingOnWireFormat on_wire_format = SensingOnWireFormat::ComplexFloat32;
     bool backend_processing_enabled = false;
+    bool mti_enabled = true; // Initial runtime state; control commands may still change it.
     std::vector<DataResourceBlock> mask_blocks;
     std::string rx_device_args = "";
     std::string rx_clock_source = "";
@@ -1191,6 +1195,7 @@ struct SensingConfig {
     uint32_t rx_channel_count = 1; // Number of sensing RX channels
     std::vector<SensingRxChannelConfig> rx_channels; // Per-channel sensing RX config
     size_t symbol_stride = 20;     // Default sensing STRD applied at startup
+    size_t symbol_offset = 0;      // Optional dense sampling phase; 0 preserves legacy behavior.
     size_t paired_frame_queue_size = 16;   // Keep headroom above the default TX frame queue
     bool bi_enabled = true;
     std::string delay_correction_mode = kSensingDelayCorrectionModeLosTracking; // los_tracking or ertm_absolute
@@ -1263,6 +1268,8 @@ struct NetworkOutputConfig {
 };
 
 struct CpuCoresConfig {
+    std::string affinity_mode = "auto"; // auto reserves physical cores; manual uses lists below
+    int reserved_physical_cores = 2;    // auto only; includes all allowed SMT siblings
     std::vector<int> downlink_cpu_cores; // BS: TX/mod/LDPC-encode/UDP-recv; UE: RX/process/bit-processing
     std::vector<int> demod_worker_cpu_cores; // UE CPU demod worker cores; empty = one unbound worker
     std::vector<int> ldpc_worker_cpu_cores;  // UE CPU LDPC decode worker cores; empty = one unbound worker
@@ -1330,6 +1337,7 @@ struct LdpcDecodeConfig {
 
 struct PowerControlConfig {
     bool enabled = false;
+    double experiment_tx_rms = 0.0; // Opt-in equal actual TX power; zero keeps legacy backoff.
     std::uint8_t plan_tag = 0;
     openisac::power_control::AllocationPlan static_plan;
     openisac::power_control::Phase3BsConfig phase3;
@@ -1773,7 +1781,8 @@ inline bool dense_sensing_stride_hits_symbol(
     if (cfg.ofdm.num_symbols == 0 || stride == 0 || symbol_idx >= cfg.ofdm.num_symbols) {
         return false;
     }
-    return (symbol_idx % std::gcd(stride, cfg.ofdm.num_symbols)) == 0;
+    const size_t period = std::gcd(stride, cfg.ofdm.num_symbols);
+    return (symbol_idx % period) == (cfg.sensing.symbol_offset % period);
 }
 
 inline std::string dense_sensing_stride_cfo_training_error(
@@ -2568,6 +2577,10 @@ inline void finalize_data_resource_grid_config(Config& cfg, const char* role_nam
 
 inline void finalize_sensing_mask_config(Config& cfg, const char* role_name) {
     cfg.sensing.output_mode = normalize_sensing_output_mode_string(cfg.sensing.output_mode);
+    if (cfg.sensing.symbol_offset >= cfg.sensing.symbol_stride ||
+        (cfg.sensing.symbol_offset != 0 && sensing_output_mode_is_compact_mask(cfg))) {
+        throw std::runtime_error("sensing.symbol_offset must be smaller than symbol_stride and is supported only for dense sensing");
+    }
     if (!sensing_output_mode_is_compact_mask(cfg)) {
         validate_dense_sensing_stride(
             cfg,
@@ -2642,6 +2655,9 @@ inline void emit_simulation_config(YAML::Emitter& out, const Config& cfg) {
     out << YAML::Key << "enable_uplink" << YAML::Value << sim.enable_uplink;
     out << YAML::Key << "pacing_enabled" << YAML::Value << sim.pacing_enabled;
     out << YAML::Key << "noise_power_dbfs" << YAML::Value << sim.noise_power_dbfs;
+    if (sim.comm_noise_power_dbfs)
+        out << YAML::Key << "comm_noise_power_dbfs" << YAML::Value << *sim.comm_noise_power_dbfs;
+    out << YAML::Key << "noise_seed" << YAML::Value << sim.noise_seed;
     out << YAML::Key << "snr_control_enable" << YAML::Value << sim.snr_control_enable;
     out << YAML::Key << "sensing_snr_control_enable" << YAML::Value << sim.sensing_snr_control_enable;
     out << YAML::Key << "target_snr_db" << YAML::Value << sim.target_snr_db;
@@ -2712,6 +2728,12 @@ inline void load_simulation_config(const YAML::Node& config, Config& cfg) {
         if (sim_node["enable_uplink"]) sim.enable_uplink = sim_node["enable_uplink"].as<bool>();
         if (sim_node["pacing_enabled"]) sim.pacing_enabled = sim_node["pacing_enabled"].as<bool>();
         if (sim_node["noise_power_dbfs"]) sim.noise_power_dbfs = sim_node["noise_power_dbfs"].as<double>();
+        if (sim_node["comm_noise_power_dbfs"]) {
+            sim.comm_noise_power_dbfs = sim_node["comm_noise_power_dbfs"].as<double>();
+            if (!std::isfinite(*sim.comm_noise_power_dbfs))
+                throw std::invalid_argument("simulation.comm_noise_power_dbfs must be finite");
+        }
+        if (sim_node["noise_seed"]) sim.noise_seed = sim_node["noise_seed"].as<uint64_t>();
         if (sim_node["snr_control_enable"]) sim.snr_control_enable = sim_node["snr_control_enable"].as<bool>();
         if (sim_node["sensing_snr_control_enable"]) sim.sensing_snr_control_enable = sim_node["sensing_snr_control_enable"].as<bool>();
         if (sim_node["target_snr_db"]) sim.target_snr_db = sim_node["target_snr_db"].as<double>();
@@ -3058,7 +3080,34 @@ inline std::optional<size_t> main_thread_core(const Config& cfg) {
     return configured_core_to_optional(cfg.cpu_cores.main_cpu_core);
 }
 
-inline bool bind_current_thread_to_core(const std::optional<size_t>& core) {
+inline openisac::cpu::Options cpu_affinity_options_from_yaml(const YAML::Node& config) {
+    const auto cpu = config["cpu_cores"];
+    const auto mode = cpu && cpu["affinity_mode"] ? cpu["affinity_mode"].as<std::string>() : "auto";
+    const int reserved = cpu && cpu["reserved_physical_cores"]
+        ? cpu["reserved_physical_cores"].as<int>() : 2;
+    return openisac::cpu::resolve_options(mode, reserved, std::getenv("OPENISAC_CPU_AFFINITY"));
+}
+
+// Called before AsyncLoggerGuard, UHD, FFTW/OpenMP, or any application workers.
+// Read only the CPU section here; the normal loader retains all validation and
+// diagnostics after the logger has started within the application mask.
+inline bool initialize_cpu_affinity_from_yaml(const std::string& filepath) {
+    try {
+        openisac::cpu::initialize(cpu_affinity_options_from_yaml(YAML::LoadFile(filepath)));
+        return true;
+    } catch (const std::exception& error) {
+        std::cerr << "[CPU affinity] startup failed: " << error.what() << '\n';
+        return false;
+    }
+}
+
+inline bool bind_current_thread_to_core(const std::optional<size_t>& core,
+                                        const char* role = "worker") {
+    if (openisac::cpu::runtime().initialized) {
+        return openisac::cpu::bind(core, role);
+    }
+    // Other executables/tests using Common.hpp do not initialize the BS/UE
+    // runtime policy and keep their existing explicit-affinity behavior.
     if (!core.has_value()) {
         return false;
     }
@@ -3068,43 +3117,43 @@ inline bool bind_current_thread_to_core(const std::optional<size_t>& core) {
 }
 
 inline bool bind_current_thread_from_downlink_hint(const Config& cfg, size_t hint) {
-    return bind_current_thread_to_core(downlink_core_from_hint(cfg, hint));
+    return bind_current_thread_to_core(downlink_core_from_hint(cfg, hint), "bs_downlink");
 }
 
 inline bool bind_current_thread_from_ue_downlink_role(const Config& cfg, size_t role) {
-    return bind_current_thread_to_core(ue_downlink_core_from_role(cfg, role));
+    return bind_current_thread_to_core(ue_downlink_core_from_role(cfg, role), "ue_downlink");
 }
 
 inline bool bind_current_thread_from_ue_demod_worker(const Config& cfg, size_t worker_idx) {
     if (!cfg.cpu_cores.demod_worker_cpu_cores.empty()) {
-        return bind_current_thread_to_core(core_from_list_index(cfg.cpu_cores.demod_worker_cpu_cores, worker_idx));
+        return bind_current_thread_to_core(core_from_list_index(cfg.cpu_cores.demod_worker_cpu_cores, worker_idx), "ue_demod");
     }
     // No dedicated worker cores configured: leave the worker unbound. Pinning it
     // to the process_proc core would place two RT threads (spinning collector +
     // saturated DSP worker) on one core, which is strictly worse than letting
     // the scheduler separate them.
-    return false;
+    return bind_current_thread_to_core(std::nullopt, "ue_demod");
 }
 
 inline bool bind_current_thread_from_ue_ldpc_worker(const Config& cfg, size_t worker_idx) {
     if (!cfg.cpu_cores.ldpc_worker_cpu_cores.empty()) {
-        return bind_current_thread_to_core(core_from_list_index(cfg.cpu_cores.ldpc_worker_cpu_cores, worker_idx));
+        return bind_current_thread_to_core(core_from_list_index(cfg.cpu_cores.ldpc_worker_cpu_cores, worker_idx), "ue_ldpc");
     }
     // Same rationale as the demod workers: unbound beats sharing the
     // bit_processing collector core.
-    return false;
+    return bind_current_thread_to_core(std::nullopt, "ue_ldpc");
 }
 
 inline bool bind_current_thread_from_sensing_hint(const Config& cfg, size_t hint) {
-    return bind_current_thread_to_core(sensing_core_from_hint(cfg, hint));
+    return bind_current_thread_to_core(sensing_core_from_hint(cfg, hint), "sensing");
 }
 
 inline bool bind_current_thread_from_uplink_hint(const Config& cfg, size_t hint) {
-    return bind_current_thread_to_core(uplink_core_from_hint(cfg, hint));
+    return bind_current_thread_to_core(uplink_core_from_hint(cfg, hint), "uplink");
 }
 
 inline bool bind_current_thread_to_main_core(const Config& cfg) {
-    return bind_current_thread_to_core(main_thread_core(cfg));
+    return bind_current_thread_to_core(main_thread_core(cfg), "main");
 }
 
 inline void prefault_thread_stack(size_t bytes = 512 * 1024) {
@@ -3204,6 +3253,10 @@ inline bool load_power_control_config(
     }
     try {
         load_value(section, "enabled", power_control.enabled);
+        load_value(section, "experiment_tx_rms", power_control.experiment_tx_rms);
+        if (!std::isfinite(power_control.experiment_tx_rms) || power_control.experiment_tx_rms < 0.0 || power_control.experiment_tx_rms > 1.0) {
+            throw std::invalid_argument("experiment_tx_rms must be finite and in [0,1]");
+        }
         load_value(
             section, "optimizer_enabled", power_control.phase3.enabled);
         if (section["optimizer_sensing_mode"]) {
@@ -3238,6 +3291,26 @@ inline bool load_power_control_config(
             power_control.phase3.standalone_monostatic);
         load_value(section, "optimizer_monostatic_only", power_control.phase3.monostatic_only);
         auto& optimizer = power_control.phase3.optimizer;
+        if (section["optimizer_allowed_constellations"]) {
+            const auto names = section["optimizer_allowed_constellations"].as<std::vector<std::string>>();
+            if (names.empty()) throw std::invalid_argument("optimizer_allowed_constellations must not be empty");
+            optimizer.allowed_constellations.clear();
+            for (const auto& name : names) {
+                const auto id = openisac::power_control::constellation_id_from_name(name);
+                if (!id || std::find(optimizer.allowed_constellations.begin(),
+                    optimizer.allowed_constellations.end(), *id) != optimizer.allowed_constellations.end()) {
+                    throw std::invalid_argument("optimizer_allowed_constellations has unknown or duplicate names");
+                }
+                optimizer.allowed_constellations.push_back(*id);
+            }
+        }
+        if (section["optimizer_power_policy"]) {
+            const auto policy = section["optimizer_power_policy"].as<std::string>();
+            if (policy != "uniform" && policy != "optimized") {
+                throw std::invalid_argument("optimizer_power_policy must be uniform or optimized");
+            }
+            optimizer.uniform_power = policy == "uniform";
+        }
         load_value(
             section, "optimizer_average_power", optimizer.average_power);
         load_value(
@@ -3372,6 +3445,13 @@ inline bool load_power_control_config(
 
         using openisac::power_control::AllocationPlan;
         AllocationPlan plan;
+        if (section["sensing_mode"]) {
+            const auto mode = section["sensing_mode"].as<std::string>();
+            if (mode != "MF" && mode != "RF") throw std::invalid_argument("sensing_mode must be MF or RF");
+            plan.sensing_mode = mode == "RF"
+                ? openisac::power_control::SensingFilterMode::ReciprocalFilter
+                : openisac::power_control::SensingFilterMode::MatchedFilter;
+        }
         load_value(section, "plan_id", plan.plan_id);
         load_value(section, "activation_frame", plan.activation_frame);
         load_value(
@@ -3906,6 +3986,9 @@ inline bool load_bs_config_from_yaml(Config& cfg, const std::string& filepath) {
         const YAML::Node measurement = config_detail::section_node(config, "measurement");
         const YAML::Node network = config_detail::section_node(config, "network_output");
         const YAML::Node cpu = config_detail::section_node(config, "cpu_cores");
+        const auto cpu_options = cpu_affinity_options_from_yaml(config);
+        cfg.cpu_cores.affinity_mode = cpu_options.mode == openisac::cpu::Mode::Auto ? "auto" : "manual";
+        cfg.cpu_cores.reserved_physical_cores = cpu_options.reserved_physical_cores;
         const YAML::Node runtime = config_detail::section_node(config, "runtime");
         const YAML::Node resource_preview = config_detail::section_node(config, "resource_preview");
         const YAML::Node ldpc = config_detail::section_node(config, "ldpc");
@@ -3960,10 +4043,12 @@ inline bool load_bs_config_from_yaml(Config& cfg, const std::string& filepath) {
         config_detail::load_value(
             sensing, "backend_processing_enabled", cfg.sensing.backend_processing_enabled);
         config_detail::load_value(sensing, "rx_device_args", cfg.sensing.rx_device_args);
+        config_detail::load_value(sensing, "mti_enabled", cfg.sensing.mti_enabled);
         config_detail::load_value(sensing, "rx_clock_source", cfg.sensing.rx_clock_source);
         config_detail::load_value(sensing, "rx_time_source", cfg.sensing.rx_time_source);
         config_detail::load_value(sensing, "rx_wire_format", cfg.sensing.rx_wire_format);
         config_detail::load_value(sensing, "symbol_stride", cfg.sensing.symbol_stride);
+        config_detail::load_value(sensing, "symbol_offset", cfg.sensing.symbol_offset);
         config_detail::load_value(sensing, "paired_frame_queue_size", cfg.sensing.paired_frame_queue_size);
         const bool has_sensing_count_key = static_cast<bool>(sensing["rx_channel_count"]);
         if (has_sensing_count_key) {
@@ -4377,6 +4462,9 @@ inline bool load_ue_config_from_yaml(Config& cfg, const std::string& filepath) {
         const YAML::Node measurement = config_detail::section_node(config, "measurement");
         const YAML::Node network = config_detail::section_node(config, "network_output");
         const YAML::Node cpu = config_detail::section_node(config, "cpu_cores");
+        const auto cpu_options = cpu_affinity_options_from_yaml(config);
+        cfg.cpu_cores.affinity_mode = cpu_options.mode == openisac::cpu::Mode::Auto ? "auto" : "manual";
+        cfg.cpu_cores.reserved_physical_cores = cpu_options.reserved_physical_cores;
         const YAML::Node runtime = config_detail::section_node(config, "runtime");
         const YAML::Node resource_preview = config_detail::section_node(config, "resource_preview");
         const YAML::Node ldpc = config_detail::section_node(config, "ldpc");
@@ -4450,9 +4538,11 @@ inline bool load_ue_config_from_yaml(Config& cfg, const std::string& filepath) {
         config_detail::load_value(
             sensing, "backend_processing_enabled", cfg.sensing.backend_processing_enabled);
         config_detail::load_value(sensing, "view_range_bins", cfg.sensing.view_range_bins);
+        config_detail::load_value(sensing, "mti_enabled", cfg.sensing.mti_enabled);
         config_detail::load_value(
             sensing, "view_doppler_bins", cfg.sensing.view_doppler_bins);
         config_detail::load_value(sensing, "symbol_stride", cfg.sensing.symbol_stride);
+        config_detail::load_value(sensing, "symbol_offset", cfg.sensing.symbol_offset);
 
         config_detail::load_value(rf, "sample_rate", cfg.rf_sampling.sample_rate);
         config_detail::load_value(rf, "bandwidth", cfg.rf_sampling.bandwidth);

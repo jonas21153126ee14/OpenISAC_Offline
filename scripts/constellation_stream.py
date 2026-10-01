@@ -117,7 +117,32 @@ class ConstellationHistory:
     time_ns: int
     received_at: float
     source_age: float
-    samples: np.ndarray = field(default_factory=lambda: np.empty(0, dtype=SAMPLE_DTYPE))
+    _samples: np.ndarray = field(default_factory=lambda: np.empty(MAX_POINTS, dtype=SAMPLE_DTYPE), repr=False)
+    _plan_ids: np.ndarray = field(default_factory=lambda: np.empty(MAX_POINTS, dtype=object), repr=False)
+    count: int = 0
+    next_slot: int = 0
+
+    @property
+    def samples(self):
+        # Physical slot order is intentional: unchanged points stay in place.
+        return self._samples[:self.count]
+
+    @property
+    def plan_ids(self):
+        return self._plan_ids[:self.count]
+
+    def append(self, samples, plan_id):
+        samples = samples[-MAX_POINTS:]
+        count = len(samples)
+        first = min(count, MAX_POINTS - self.next_slot)
+        token = "legacy QPSK" if plan_id is None else str(plan_id)
+        self._samples[self.next_slot:self.next_slot + first] = samples[:first]
+        self._plan_ids[self.next_slot:self.next_slot + first] = token
+        if first < count:
+            self._samples[:count - first] = samples[first:]
+            self._plan_ids[:count - first] = token
+        self.count = min(MAX_POINTS, self.count + count)
+        self.next_slot = (self.next_slot + count) % MAX_POINTS
 
     def values(self, normalized=False):
         iq = self.samples["i"].astype(np.float64) + 1j * self.samples["q"]
@@ -166,11 +191,12 @@ class ConstellationState:
             if seq <= self.cutoff or (old and seq <= old.frame):
                 continue
             age = max(0, meta["time_ns"] - group["time_ns"]) / 1e9
-            if old is None or (old.plan_id, old.plan_tag) != (group["plan_id"], group["plan_tag"]):
+            if old is None:
                 old = ConstellationHistory(meta["catalog"][str(cid)], group["plan_id"],
                     group["plan_tag"], seq, group["time_ns"], now, age)
                 self.histories[cid] = old
-            old.samples = np.concatenate((old.samples, samples))[-MAX_POINTS:].copy()
+            old.append(samples, group["plan_id"])
+            old.plan_id, old.plan_tag = group["plan_id"], group["plan_tag"]
             old.frame, old.time_ns, old.received_at, old.source_age = seq, group["time_ns"], now, age
             changed.add(cid)
         return reset, changed

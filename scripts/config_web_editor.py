@@ -2123,7 +2123,8 @@ class ProcessController:
         # Process may use all CPUs: critical threads stay on reserved cores via
         # YAML affinity; non-critical threads can share system cores.
         if isolate_cpu:
-            run_cmd += ["-p", f"AllowedCPUs={process_spec}"]
+            run_cmd += ["-p", f"AllowedCPUs={process_spec}",
+                        "--setenv=OPENISAC_CPU_AFFINITY=manual"]
         run_cmd += ["/bin/bash", "-lc", command]
 
         with self._lock:

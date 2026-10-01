@@ -1,0 +1,35 @@
+schema_version: 1
+receiver: RF
+communication_reference_snr_db: 30
+sample_rate_hz: 30720000
+fft_size: 1024
+cp_length: 128
+coherent_symbols: 100
+symbol_stride: 20
+symbol_offset: 3
+require_payload_sensing_symbols: true
+average_power: 1.0
+peak_power: 4.0
+minimum_rates: [4, 6]
+reference_snr_db: [-40, -35, -30, -27.5, -25, -22.5, -20, -17.5, -15, -12.5, -10, -7.5, -5, 0, 5, 10, 20, 30]
+seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+cpis_per_seed: 100
+recording_max_frames: 100
+false_alarm_probability_per_cell: 0.001
+calibration_seed_offset: 10000
+validation_seed_offset: 20000
+exploration_seed_offset: 40000
+extended_catalog_size: 16
+range_gate_bins: 2
+range_cells: [1, 127]
+groups:
+  A: {constellation_ids: [1, 2, 3, 4, 5, 6, 7], power_policy: uniform}
+  B: {constellation_ids: [1, 2, 3, 4, 5, 6, 7], power_policy: optimized}
+  C: {constellation_ids: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16], power_policy: uniform}
+  D: {constellation_ids: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16], power_policy: optimized}
+scenes:
+  empty: []
+  single: [{delay_samples: 8, relative_power_db: 0, velocity_mps: 0}]
+  strong_weak:
+    - {delay_samples: 8, relative_power_db: 0, velocity_mps: 0}
+    - {delay_samples: 20, relative_power_db: -20, velocity_mps: 0}

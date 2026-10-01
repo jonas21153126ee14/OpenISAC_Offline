@@ -1,4 +1,5 @@
 #include "SensingChannel.hpp"
+#include "SensingSampling.hpp"
 
 
 #include <algorithm>
@@ -199,6 +200,7 @@ void save_system_response_calibration_async(
             [file_path = std::move(file_path),
              header,
              response = std::move(response)]() mutable {
+                bind_current_thread_to_core(std::nullopt, "calibration_writer");
                 async_logger::LoggerThreadModeGuard log_mode_guard(
                     async_logger::LoggerThreadMode::NonRealtime);
                 std::ofstream out(file_path, std::ios::binary | std::ios::trunc);
@@ -1562,14 +1564,14 @@ void SensingChannel::process_bistatic_frame(const SensingFrame& frame, uint64_t 
 
     const uint64_t frame_start = frame_start_symbol_index;
     const uint64_t frame_end = frame_start + static_cast<uint64_t>(symbols_in_frame);
-    if (_compute.next_symbol_to_sample < frame_start) {
-        _compute.next_symbol_to_sample = frame_start;
+    if (_compute.next_symbol_to_sample <= frame_start) {
+        _compute.next_symbol_to_sample = _sampling_start(frame_start);
     }
 
     while (_compute.next_symbol_to_sample < frame_end) {
         _apply_shared_sensing_if_due(_compute.next_symbol_to_sample);
-        if (_compute.next_symbol_to_sample < frame_start) {
-            _compute.next_symbol_to_sample = frame_start;
+        if (_compute.next_symbol_to_sample <= frame_start) {
+            _compute.next_symbol_to_sample = _sampling_start(frame_start);
         }
         if (_compute.next_symbol_to_sample >= frame_end) break;
 
@@ -2070,7 +2072,7 @@ void SensingChannel::_apply_batch_reset_if_due(uint64_t frame_start_symbol_index
     _compute.batch_has_first_symbol = false;
     _compute.current_batch_first_symbol = frame_start_symbol_index;
     _compute.current_batch_generation = 0;
-    _compute.next_symbol_to_sample = frame_start_symbol_index;
+    _compute.next_symbol_to_sample = _sampling_start(frame_start_symbol_index);
     if (backend_sensing_processing_supported(_cfg)) {
         _compute.micro_doppler_state.clear();
     }
@@ -2294,7 +2296,7 @@ std::optional<size_t> SensingChannel::_resolve_core(size_t hint) const {
 void SensingChannel::_rx_loop(const radio::TimeSpec& start_time) {
     async_logger::LoggerThreadModeGuard log_mode_guard(async_logger::LoggerThreadMode::Realtime);
     radio::set_thread_priority(1.0f, true);
-    bind_current_thread_to_core(configured_core_to_optional(_rx_io.channel_cfg.rx_cpu_core));
+    bind_current_thread_to_core(configured_core_to_optional(_rx_io.channel_cfg.rx_cpu_core), "sensing_rx");
     prefault_thread_stack();
 
     auto issue_start = [&](const radio::TimeSpec& stream_start_time) {
@@ -2587,7 +2589,7 @@ void SensingChannel::_reset_monostatic_accumulators() {
     _compute.accumulated_rx_symbols.clear();
     _compute.accumulated_tx_symbols.clear();
     _compute.compact_selected_tx_symbols.clear();
-    _compute.next_symbol_to_sample = 0;
+    _compute.next_symbol_to_sample = _sampling_start(0);
     _compute.current_batch_first_symbol = 0;
     _compute.current_batch_generation = 0;
     _compute.batch_has_first_symbol = false;
@@ -2597,7 +2599,7 @@ void SensingChannel::_reset_monostatic_accumulators() {
 void SensingChannel::_sensing_loop() {
     async_logger::LoggerThreadModeGuard log_mode_guard(async_logger::LoggerThreadMode::Realtime);
     radio::set_thread_priority(0.6f, true);
-    bind_current_thread_to_core(configured_core_to_optional(_rx_io.channel_cfg.processing_cpu_core));
+    bind_current_thread_to_core(configured_core_to_optional(_rx_io.channel_cfg.processing_cpu_core), "sensing_compute");
     prefault_thread_stack();
 
     while (_running_ref.load(std::memory_order_relaxed)) {
@@ -2630,7 +2632,7 @@ void SensingChannel::_sensing_loop() {
                 _compute.accumulated_tx_symbols.size(),
                 _compute.compact_selected_tx_symbols.size());
             _reset_monostatic_accumulators();
-            _compute.next_symbol_to_sample = tx_frame.frame_start_symbol_index;
+            _compute.next_symbol_to_sample = _sampling_start(tx_frame.frame_start_symbol_index);
             if (_offline_recorder != nullptr && _offline_recorder->enabled()) {
                 openisac::offline::RecorderEvent event;
                 event.event = plan_changed ? "sensing_power_control_plan_boundary"
@@ -2669,14 +2671,14 @@ void SensingChannel::_sensing_loop() {
         const auto& tx_symbols = *tx_frame.symbols;
         const uint64_t frame_start = tx_frame.frame_start_symbol_index;
         const uint64_t frame_end = frame_start + static_cast<uint64_t>(tx_symbols.size());
-        if (_compute.next_symbol_to_sample < frame_start) {
-            _compute.next_symbol_to_sample = frame_start;
+        if (_compute.next_symbol_to_sample <= frame_start) {
+            _compute.next_symbol_to_sample = _sampling_start(frame_start);
         }
 
         while (_compute.next_symbol_to_sample < frame_end) {
             _apply_shared_sensing_if_due(_compute.next_symbol_to_sample);
-            if (_compute.next_symbol_to_sample < frame_start) {
-                _compute.next_symbol_to_sample = frame_start;
+            if (_compute.next_symbol_to_sample <= frame_start) {
+                _compute.next_symbol_to_sample = _sampling_start(frame_start);
             }
             if (_compute.next_symbol_to_sample >= frame_end) break;
 
@@ -3618,6 +3620,11 @@ std::vector<uint8_t> SensingChannel::_build_backend_metadata(
     return serialize_sensing_metadata(metadata, frame_start_symbol_index);
 }
 
+uint64_t SensingChannel::_sampling_start(uint64_t boundary) const {
+    return openisac::sensing_sampling_start(boundary, _compute.active_stride,
+        _cfg.sensing.symbol_offset);
+}
+
 void SensingChannel::_apply_shared_sensing_if_due(uint64_t symbol_index) {
     SharedSensingRuntime snapshot;
     bool should_apply = false;
@@ -3649,7 +3656,7 @@ void SensingChannel::_apply_shared_sensing_if_due(uint64_t symbol_index) {
 
     if (_compute.next_symbol_to_sample < snapshot.apply_symbol_index ||
         _compute.active_stride != previous_stride) {
-        _compute.next_symbol_to_sample = snapshot.apply_symbol_index;
+        _compute.next_symbol_to_sample = _sampling_start(snapshot.apply_symbol_index);
     }
 
     LOG_RT_INFO_M(Sensing) << "[Sensing CH " << _rx_io.logical_id

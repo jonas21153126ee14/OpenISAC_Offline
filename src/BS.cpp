@@ -20,6 +20,7 @@
 #include <arpa/inet.h>
 #include <unistd.h>
 #include <Common.hpp>
+#include "power_control/TxPowerNormalization.hpp"
 #include "LDPCCodec.hpp"
 #include "UplinkRxEngine.hpp"
 #include "OFDMCore.hpp"
@@ -360,7 +361,7 @@ public:
             compact_mask_analysis.local_delay_doppler_supported
                 ? compact_mask_analysis.implicit_symbol_stride
                 : cfg.sensing.symbol_stride;
-        _shared_sensing_cfg.enable_mti = true;
+        _shared_sensing_cfg.enable_mti = _cfg.sensing.mti_enabled;
         _shared_sensing_cfg.skip_sensing_fft = true;
         _shared_sensing_cfg.generation = 1;
         _shared_sensing_cfg.apply_symbol_index = 0;
@@ -2423,13 +2424,17 @@ private:
         bool mixed_payload = false) const
     {
         if (!_offline_recorder.enabled() ||
-            !_offline_recorder.config().captures_tx() ||
-            !_offline_recorder.config().wants_bits()) {
+            !_offline_recorder.config().captures_tx()) {
             return nullptr;
         }
         auto truth = std::make_unique<EncodedPacketGroundTruth>();
         truth->packet_sequence = packet_sequence;
         truth->flags = flags;
+        // FirstPayload triggering needs packet identity even when bit dumps are
+        // disabled. Keep this small record without allocating payload/bit arrays.
+        if (!_offline_recorder.config().wants_bits()) {
+            return truth;
+        }
         if (payload_len != 0 && payload_data != nullptr) {
             truth->payload.assign(payload_data, payload_data + payload_len);
         }
@@ -2497,6 +2502,15 @@ private:
         }
         auto capture = std::make_unique<openisac::offline::CaptureRecord>();
         capture->role = openisac::offline::CaptureRole::BsDownlinkTx;
+        if (_cfg.power_control.experiment_tx_rms > 0.0 && !samples.empty()) {
+            double energy=0.0, peak=0.0;
+            for (const auto sample : samples) {
+                const double power=std::norm(std::complex<double>(sample));
+                energy+=power; peak=std::max(peak,power);
+            }
+            capture->tx_mean_sample_power=energy/samples.size();
+            capture->tx_peak_sample_power=peak;
+        }
         capture->ofdm.fft_size = _cfg.ofdm.fft_size;
         capture->ofdm.cp_length = _cfg.ofdm.cp_length;
         capture->ofdm.num_symbols = _cfg.ofdm.num_symbols;
@@ -3768,7 +3782,7 @@ private:
             double symbol_gen_time = 0.0;
             double ifft_time = 0.0;
             double cp_write_time = 0.0;
-            const float frame_scale = static_cast<float>(
+            float frame_scale = static_cast<float>(
                 static_cast<double>(base_scale) /
                 power_control_digital_backoff(
                     frame_power_control_plan));
@@ -3852,6 +3866,8 @@ private:
                 cp_write_time += std::chrono::duration<double, std::micro>(prof_step_end - prof_step_start).count();
             }
 
+            frame_scale *= static_cast<float>(openisac::power_control::normalize_tx_rms(
+                current_frame, _cfg.power_control.experiment_tx_rms));
             prof_symbol_gen_total += symbol_gen_time;
             prof_ifft_total += ifft_time;
             prof_cp_write_total += cp_write_time;
@@ -3895,6 +3911,7 @@ private:
                             frame_power_control_plan);
                         queued_frame.offline_capture->identity.local_capture_index =
                             *local_capture_index;
+                        queued_frame.offline_capture->digital_scale = frame_scale;
                     }
                 }
                 if (frame_power_control_plan.has_value()) {
@@ -4187,7 +4204,8 @@ private:
                     // In sim mode a short send after the hub stops is a clean shutdown,
                     // not a radio underflow — skip the underflow restart to avoid
                     // spurious log noise and frame-seq skips during teardown.
-                    const bool backend_shutting_down = !_tx_dev->running();
+                    const bool backend_shutting_down =
+                        !_running.load(std::memory_order_relaxed) || !_tx_dev->running();
                     if (!backend_shutting_down) {
                         _tx_underflow_restart_requested.store(true, std::memory_order_relaxed);
                         LOG_RT_WARN_M(Mod) << "TX Underflow: "
@@ -4195,7 +4213,8 @@ private:
                     }
                     if (_offline_recorder.enabled()) {
                         openisac::offline::RecorderEvent event;
-                        event.event = "tx_partial_send";
+                        event.event = backend_shutting_down
+                            ? "tx_cancelled_at_shutdown" : "tx_partial_send";
                         event.detail =
                             "sent_samples=" + std::to_string(sent) +
                             ", expected_samples=" +
@@ -4289,6 +4308,24 @@ std::atomic<bool> stop_signal(false);
 void signal_handler(int) { stop_signal.store(true); }
 
 int UHD_SAFE_MAIN(int argc, char *[]) {
+    const std::string default_config_file = "BS.yaml";
+    Config cfg = make_default_bs_config();
+
+    if (argc > 1) {
+        std::cerr << "CLI parameters are no longer supported. Please configure BS via "
+                  << default_config_file << ".\n";
+        return 1;
+    }
+
+    if (!path_exists(default_config_file)) {
+        std::cerr << "Config file '" << default_config_file
+                      << "' not found. Copy a sample file from the repository config directory, "
+                      << "such as 'BS_N310_Monostatic_2USRP_SISO_Recording.yaml', to '" << default_config_file
+                      << "' and edit it before starting BS.\n";
+        return 1;
+    }
+
+    if (!initialize_cpu_affinity_from_yaml(default_config_file)) return 1;
     async_logger::AsyncLoggerGuard async_logger_guard;
     std::signal(SIGINT, &signal_handler);
     radio::set_thread_priority();
@@ -4298,26 +4335,7 @@ int UHD_SAFE_MAIN(int argc, char *[]) {
     } else {
         LOG_G_WARN_M(Config) << "mlockall() failed: " << std::strerror(errno);
     }
-#else
-    LOG_G_INFO_M(Config) << "Skipping mlockall(): unsupported on this platform.";
 #endif
-    const std::string default_config_file = "BS.yaml";
-    Config cfg = make_default_bs_config();
-
-    if (argc > 1) {
-        LOG_G_ERROR_M(Config) << "CLI parameters are no longer supported. Please configure BS via "
-                      << default_config_file << ".";
-        return 1;
-    }
-
-    if (!path_exists(default_config_file)) {
-        LOG_G_ERROR_M(Config) << "Config file '" << default_config_file
-                      << "' not found. Copy a sample file from the repository config directory, "
-                      << "such as 'BS_N310_Monostatic_2USRP_SISO_Recording.yaml', to '" << default_config_file
-                      << "' and edit it before starting BS.";
-        return 1;
-    }
-
     if (!load_bs_config_from_yaml(cfg, default_config_file)) {
         return 1;
     }
@@ -4326,15 +4344,15 @@ int UHD_SAFE_MAIN(int argc, char *[]) {
     LOG_G_INFO_M(Sensing) << "Loaded config from: " << default_config_file;
     normalize_bs_sensing_channels(cfg);
 
-    // Set main thread affinity to the last configured core.
-    bind_current_thread_to_main_core(cfg);
-
     // Load FFTW wisdom
     FFTWManager::import_wisdom();
 
     // Create and start engine
     BSEngine isac_engine(cfg);
     isac_engine.start();
+    // Create UHD/background threads with the application mask, then pin main
+    // only in manual mode. Nested workers restore their own masks explicitly.
+    bind_current_thread_to_main_core(cfg);
 
     // Main loop
     while (!stop_signal.load()) {

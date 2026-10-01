@@ -1,5 +1,7 @@
 # 2026-09-22：Monostatic sensing＋第二台 N310 通訊實驗
 
+**本輪範圍已更新：只測 BS monostatic sensing 與 UE 下行通訊，Uplink 全部關閉。可直接複製的設定見 [Today_Monostatic_DL](../config/Today_Monostatic_DL/README_zh-TW.md)，包含固定 QPSK 與單向公告動態兩組；以下原先 A／C 的雙向通訊與聯合動態流程留待之後，不適用本輪。**
+
 本文件對應本機 `OpenISAC_Offline_Power_Control` 目前原始碼，包含尚未 commit 的公告式 Power Control 修改。所有終端命令為 **Ubuntu Bash**；Windows 僅用來同步檔案。三種模式都測，先固定 QPSK，再公告式，最後聯合動態。當日 VMware 實測結果另見 [驗證報告](Experiment_20260922_VMware_results_zh-TW.md)。
 
 **更新：錄影 producer 競爭、感測 TX backoff 補償、MTI 啟動暫態及 BER 涵蓋率計算已修正。** 公告式 30.72 MS/s 重測為 600/600、零遺失、283 batches／零 MTI 假警；三模式均已重測，但另有個別通訊錯包，不能稱全矩陣通過。詳見 [修正與重測報告](Experiment_20260922_fix_zh-TW.md)。下列是可執行、可判定失敗的實驗流程，不是實體 N310 已成功的保證。

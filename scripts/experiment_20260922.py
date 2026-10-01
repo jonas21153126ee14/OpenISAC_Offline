@@ -91,6 +91,8 @@ def prepare(args):
                 cfg['sensing']['rx_channels'] = cfg['sensing']['rx_channels'][:1]
                 cfg['sensing']['rx_channels'][0].update(alignment=0, rx_cpu_core=-1, processing_cpu_core=-1)
             for key, value in cfg['cpu_cores'].items():
+                if key in ("affinity_mode", "reserved_physical_cores"):
+                    continue
                 cfg['cpu_cores'][key] = [-1]*len(value) if isinstance(value, list) else -1
             if args.mode != 'baseline' and role == 'BS':
                 cfg['power_control'].update(csi_min_observations=2, optimizer_update_interval_frames=32,
@@ -204,27 +206,29 @@ def sim_run(args):
         for name in ('ChannelSimulator', 'UE', 'BS'):
             start(name, [str(args.build.resolve()/name)])
             pump(.8)
-        deadline = time.monotonic()+45
-        while 'receiver state NORMAL' not in (out/'UE.log').read_text(errors='replace'):
-            if time.monotonic()>deadline:
-                raise RuntimeError('UE NORMAL timeout')
-            pump(.25)
+        if not getattr(args, 'allow_unsynchronized_ue', False):
+            deadline = time.monotonic()+45
+            while 'receiver state NORMAL' not in (out/'UE.log').read_text(errors='replace'):
+                if time.monotonic()>deadline:
+                    raise RuntimeError('UE NORMAL timeout')
+                pump(.25)
         # Dynamic control/idle waveform may already have staged a plan. Keep
         # sending ordinary payload throughout recording and plan transitions.
         duration = args.count*args.interval
+        drain_seconds = max(1.0, float(getattr(args, 'drain_seconds', 8.0)))
         directions = ['dl', 'ul'] if bs['uplink']['enabled'] else ['dl']
         script = str(Path(__file__).resolve())
         for direction in directions:
             port = 50001 if direction=='dl' else 50003
             start(direction+'_receive', [sys.executable, script, 'receive', '--port', str(port),
-                '--seconds', str(duration+8), '--output', str(out/f'{direction}_received.json')])
+                '--seconds', str(duration+drain_seconds), '--output', str(out/f'{direction}_received.json')])
         pump(.5)
         for direction in directions:
             port = 50000 if direction=='dl' else 50002
             start(direction+'_send', [sys.executable, script, 'send', '--port', str(port),
                 '--run', out.name+'_'+direction, '--count', str(args.count), '--interval', str(args.interval),
                 '--output', str(out/f'{direction}_sent.json')])
-        pump(duration+9)
+        pump(duration+drain_seconds+1)
         for direction in directions:
             if procs[direction+'_send'].wait(timeout=10) or procs[direction+'_receive'].wait(timeout=10):
                 raise RuntimeError('traffic helper failed')
@@ -272,10 +276,12 @@ def sim_run(args):
          and (bs_events.get('power_control_plan_acknowledged', 0)>0 if bs['uplink']['enabled']
               else bs_events.get('power_control_plan_acknowledged', 0)==0))
         if dynamic else bs_events.get('power_control_plan_activated_bs', 0)==0)
+    result['allow_unsynchronized_ue'] = bool(getattr(args, 'allow_unsynchronized_ue', False))
+    result['ue_synchronized'] = ue_events.get('ue_receiver_normal',0)>0
     result['recording_loss_free'] = len(result['recorder_stats'])==2 and all(
-        stats.get('frames_committed', 0)>0 and all(stats.get(key)==0 for key in
+        (stats.get('frames_committed', 0)>0 or (role=='ue' and result['allow_unsynchronized_ue'])) and all(stats.get(key)==0 for key in
             ('frames_dropped_queue_full','writer_failures','events_dropped_queue_full','frames_not_submitted'))
-        for stats in result['recorder_stats'].values())
+        for role,stats in result['recorder_stats'].items())
     write_json(out/'run_result.json', result)
     print(json.dumps(result), flush=True)
     return 0 if result['traffic_pass'] and result['control_pass'] and result['recording_loss_free'] and not result.get('error') and all(code==0 for code in result['exit_codes'].values()) else 2

@@ -722,7 +722,9 @@ def run_application(
         )
 
     workdir = str((cwd or Path.cwd()).resolve())
-    run_env_args: list[str] = []
+    # Isolation reserves the explicitly configured YAML cores; do not let the
+    # direct-launch automatic policy replace that placement.
+    run_env_args: list[str] = ["--setenv=OPENISAC_CPU_AFFINITY=manual"]
     for key in ("HOME", "XDG_CONFIG_HOME", "UHD_CONFIG_FILE", "LD_LIBRARY_PATH"):
         val = os.environ.get(key)
         if val:

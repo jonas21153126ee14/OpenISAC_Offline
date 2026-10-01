@@ -182,7 +182,7 @@ def launch_ue_with_isolation(
     build_dir = build_dir.resolve()
     run_dir = run_dir.resolve()
 
-    env_args: list[str] = []
+    env_args: list[str] = ["--setenv=OPENISAC_CPU_AFFINITY=manual"]
     home = os.environ.get("HOME")
     xdg_config_home = os.environ.get("XDG_CONFIG_HOME")
     uhd_config_file = os.environ.get("UHD_CONFIG_FILE")

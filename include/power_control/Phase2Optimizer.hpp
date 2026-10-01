@@ -27,6 +27,9 @@ struct Phase2OptimizerConfig {
     double dual_search_mf_rate_max = 100.0;
     double dual_search_rf_rate_max = 1.5;
     std::uint64_t plan_id = 2002;
+    // Empty preserves the complete, existing catalog. IDs retain wire numbering.
+    std::vector<ConstellationId> allowed_constellations;
+    bool uniform_power = false;
 };
 
 struct Phase2OptimizerDiagnostics {

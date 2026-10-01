@@ -1550,6 +1550,8 @@ void RecorderManager::write_record(CaptureRecord& record) {
              << "  \"link_direction\": " << json_quote(link_direction(record.role)) << ",\n"
              << "  \"record_kind\": " << json_quote(to_string(record.kind)) << ",\n"
              << "  \"local_capture_index\": " << record.identity.local_capture_index << ",\n"
+             << "  \"tx_mean_sample_power\": " << (record.tx_mean_sample_power ? finite_number(*record.tx_mean_sample_power) : "null") << ",\n"
+             << "  \"tx_peak_sample_power\": " << (record.tx_peak_sample_power ? finite_number(*record.tx_peak_sample_power) : "null") << ",\n"
              << "  \"identity\": {\n"
              << "    \"air_frame_seq\": "
              << optional_integer_json(record.identity.air_frame_seq) << ",\n"
