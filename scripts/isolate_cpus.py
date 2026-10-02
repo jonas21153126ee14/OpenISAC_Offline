@@ -459,8 +459,8 @@ def resolve_role_yaml_paths(
         f"No YAML found in {(cwd or Path.cwd())} for role={role}.\n"
         f"Expected one of: {', '.join(wanted)} (or CUDABS.yaml / CUDAUE.yaml).\n"
         "Copy a preset into the working directory, e.g.:\n"
-        "  cp ../config/BS_N310_Monostatic_2USRP_SISO_Recording.yaml BS.yaml\n"
-        "  cp ../config/UE_N310_Monostatic_2USRP_SISO_Recording.yaml UE.yaml\n"
+        "  cp ../config/BS_N310_Monostatic_2USRP_SISO_Dynamic_Power_Control.yaml BS.yaml\n"
+        "  cp ../config/UE_N310_Monostatic_2USRP_SISO_Dynamic_Power_Control.yaml UE.yaml\n"
         "Or pass --yaml /path/to/file.yaml ..."
     )
 

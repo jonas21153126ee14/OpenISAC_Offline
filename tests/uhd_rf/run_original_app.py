@@ -24,10 +24,12 @@ def git(repo, *args):
 
 
 def config_for(repo, role, duplex, sensing, serial, current=False, frequency_hz=2_400_000_000):
-    template = (f"{role}_N310_Monostatic_2USRP_SISO_Recording.yaml" if current
+    template = (f"{role}_N310_Monostatic_2USRP_SISO_Dynamic_Power_Control.yaml" if current
                 else f"{role}_X310_Duplex.yaml")
     config = yaml.safe_load((repo / "config" / template).read_text())
     config["radio"]["radio_backend"] = "uhd"
+    if current:
+        config["power_control"] = dict(enabled=False, optimizer_enabled=False, dynamic_enabled=False)
     config["rf_sampling"]["sample_rate"] = 30_720_000
     config["rf_sampling"]["bandwidth"] = 30_720_000
     config["usrp_device"]["device_args"] = "type=openisac_rf_test,serial=" + serial

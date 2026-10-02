@@ -31,8 +31,8 @@ PROFILES = {
 def configure(root: Path, out: Path, profile: str, seed: int, mode: str,
               duplex: bool, snr: float, port: int, record: bool = False) -> dict:
     rng = random.Random(seed)
-    bs = yaml.safe_load((root / 'config/BS_N310_Monostatic_2USRP_SISO_Recording.yaml').read_text())
-    ue = yaml.safe_load((root / 'config/UE_N310_Monostatic_2USRP_SISO_Recording.yaml').read_text())
+    bs = yaml.safe_load((root / 'config/BS_N310_Monostatic_2USRP_SISO_Dynamic_Power_Control.yaml').read_text())
+    ue = yaml.safe_load((root / 'config/UE_N310_Monostatic_2USRP_SISO_Dynamic_Power_Control.yaml').read_text())
     session = f'clock_{os.getpid()}_{seed}_{time.time_ns()}'
     model = dict(session=session, independent_clocks=True, enable_comm_rx=True,
         enable_sensing_rx=False, enable_uplink=duplex, pacing_enabled=True,

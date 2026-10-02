@@ -74,7 +74,7 @@ class StatisticsTests(unittest.TestCase):
 
 class ExperimentTests(unittest.TestCase):
     def setUp(self):
-        self.spec=yaml.safe_load(exp.DEFAULT_SPEC.read_text(encoding="utf-8"))
+        self.spec=exp.rf_spec()
 
     def test_matrix_and_seed_split(self):
         exp.validate_spec(self.spec)
@@ -94,7 +94,7 @@ class ExperimentTests(unittest.TestCase):
         self.assertEqual(energy,[1]*3)
 
     def test_transition_scope_and_independent_exploration(self):
-        spec=yaml.safe_load((ROOT/"config/Sensing_Performance_RF/transition.yaml").read_text(encoding="utf-8"))
+        spec=exp.rf_spec("transition")
         exp.validate_spec(spec)
         self.assertEqual(len(spec["groups"]["D"]["constellation_ids"]),16)
         spec["exploration_seed_offset"]=spec["validation_seed_offset"]
@@ -140,7 +140,7 @@ class ExperimentTests(unittest.TestCase):
             with self.assertRaises(ValueError): exp.calibrate_tx(argparse.Namespace(recording=Path(td),output=Path(td)/"out.json"))
 
     def test_independent_dl_floor_does_not_rescale_sensing(self):
-        spec=yaml.safe_load((ROOT/"config/Sensing_Performance_RF/transition.yaml").read_text(encoding="utf-8"))
+        spec=exp.rf_spec("transition")
         catalog=[dict(id=i,name=f"constellation_{i}") for i in range(1,17)]
         plan=dict(ids=[2]*1024,power=[1]*1024)
         with tempfile.TemporaryDirectory() as td:
@@ -153,7 +153,7 @@ class ExperimentTests(unittest.TestCase):
                 output=td/str(snr)
                 exp.materialize(argparse.Namespace(prepared=prep,output=output,calibration=calibration,
                     group="A",rate=4,snr=snr,seed=40000,scene="strong_weak",dynamic=False))
-                configs.append(yaml.safe_load((output/"BS.yaml").read_text()))
+                configs.append(yaml.safe_load((output/"BS.yaml").read_text(encoding="utf-8")))
             a,b=[c["simulation"] for c in configs]
             self.assertEqual(configs[0]["sensing"]["symbol_offset"],3)
             self.assertEqual(configs[0]["sensing"]["symbol_stride"],20)

@@ -1,8 +1,8 @@
 cmake_minimum_required(VERSION 3.18)
 project(OpenISAC CXX)
 
-# Keep the original flat build layout while reserving one directory for logs.
-file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/run")
+# Keep the original flat build layout while reserving one directory for datasets and logs.
+file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/data")
 
 if(POLICY CMP0167)
     cmake_policy(SET CMP0167 OLD)
@@ -531,6 +531,11 @@ if(OPENISAC_BUILD_OFFLINE_TESTS)
         ${FFTW3f_LIBRARIES} ${OPENISAC_YAMLCPP_TARGET} ${YAMLCPP_LIBRARIES}
         ${OPENISAC_ZMQ_LINK} Threads::Threads OpenMP::OpenMP_CXX)
     add_test(NAME MTIFilterUnit COMMAND MTIFilterUnit)
+    add_executable(SensingCfarUnit src/SensingCfarTest.cpp src/AsyncLogger.cpp)
+    target_compile_options(SensingCfarUnit PRIVATE ${COMMON_COMPILE_OPTIONS} -ffast-math)
+    target_include_directories(SensingCfarUnit PRIVATE $<TARGET_PROPERTY:MTIFilterUnit,INCLUDE_DIRECTORIES>)
+    target_link_libraries(SensingCfarUnit PRIVATE $<TARGET_PROPERTY:MTIFilterUnit,LINK_LIBRARIES>)
+    add_test(NAME SensingCfarUnit COMMAND SensingCfarUnit)
     target_include_directories(ClockAcquisitionUnit PRIVATE ${OPENISAC_INCLUDE_DIR}
         ${FFTW3f_INCLUDE_DIRS} ${YAMLCPP_INCLUDE_DIRS} ${OPENISAC_ZMQ_INCLUDE_DIRS})
     target_link_libraries(ClockAcquisitionUnit PRIVATE OpenISACPowerControl

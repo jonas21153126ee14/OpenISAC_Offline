@@ -99,6 +99,7 @@ def analyze(
     maximum_papr_db: float = 20.0,
     maximum_plan_average_power: float = 6.0,
     maximum_plan_peak_power: float = 10.0,
+    require_uplink: bool = True,
 ) -> dict[str, Any]:
     frame_rows: list[dict[str, Any]] = []
     plan_rows: dict[int, dict[str, Any]] = {}
@@ -169,11 +170,13 @@ def analyze(
                 f"exceeds {maximum_plan_peak_power:.6f}"
             )
 
-    missing = sorted(set(TX_ROLES) - set(role_samples))
+    required_roles = TX_ROLES if require_uplink else (schema.ROLE_BS_DOWNLINK_TX,)
+    missing = sorted(set(required_roles) - set(role_samples))
     errors.extend(f"missing TX waveform role {role}" for role in missing)
     return {
         "analysis": "OpenISAC Power Control digital-output safety audit",
         "recording": str(recording.resolve()),
+        "required_tx_roles": list(required_roles),
         "limits": {
             "maximum_rms": maximum_rms,
             "maximum_peak": maximum_peak,
@@ -217,6 +220,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--maximum-papr-db", type=float, default=20.0)
     parser.add_argument("--maximum-plan-average-power", type=float, default=6.0)
     parser.add_argument("--maximum-plan-peak-power", type=float, default=10.0)
+    parser.add_argument("--downlink-only", action="store_true",
+                        help="Require BS downlink TX IQ only; still audit any recorded uplink TX IQ.")
     parser.add_argument("--allow-unsafe", action="store_true")
     args = parser.parse_args(argv)
     report = analyze(
@@ -226,6 +231,7 @@ def main(argv: list[str] | None = None) -> int:
         maximum_papr_db=args.maximum_papr_db,
         maximum_plan_average_power=args.maximum_plan_average_power,
         maximum_plan_peak_power=args.maximum_plan_peak_power,
+        require_uplink=not args.downlink_only,
     )
     args.output.mkdir(parents=True, exist_ok=True)
     (args.output / "power_control_safety.json").write_text(

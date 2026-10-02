@@ -70,6 +70,26 @@ int main() {
         try { optimize_frequency_selective_joint_allocation(comm,gains,SensingFilterMode::ReciprocalFilter,cfg); }
         catch(const std::runtime_error&) { rejected=true; }
         require(rejected,"BER-infeasible uniform allocation accepted");
+        cfg.allowed_constellations.clear(); cfg.minimum_average_rate=2; cfg.uniform_power=false;
+        cfg.communication_noise=std::pow(10.0,-15.0/10.0); cfg.ber_threshold=1e-4;
+        auto rectangular=optimize_reciprocal_receiver_allocation(comm,std::vector<double>(4,1),cfg);
+        for (std::size_t i=0;i<4;++i) {
+            require(rectangular.plan.constellation_ids[i]==ConstellationId::Qpsk,"unconstrained RF should choose QPSK");
+            require(std::abs(rectangular.plan.power_linear[i]-1)<1e-7,"rectangular RF lost uniform optimum");
+        }
+        const std::vector<double> weights{.04,.64,.64,.04};
+        auto windowed=optimize_reciprocal_receiver_allocation(comm,weights,cfg);
+        const double floor=minimum_power_for_ber(ConstellationId::Qpsk,1,cfg.ber_threshold,cfg.communication_noise);
+        require(floor>0.4 && floor<0.5,"BER calibration units changed");
+        for (std::size_t i=0;i<4;++i)
+            require(std::abs(windowed.plan.power_linear[i]-(i==0 || i==3 ? floor : 2-floor))<1e-6,
+                "windowed RF differs from independent bounded water-filling solution");
+        require(windowed.objective<1.36,"windowed RF lost feasible Q baseline");
+        cfg.uniform_power=true; cfg.allowed_constellations={ConstellationId::Qpsk}; cfg.communication_noise=.1;
+        rejected=false;
+        try { optimize_reciprocal_receiver_allocation(comm,weights,cfg); }
+        catch(const std::runtime_error&) { rejected=true; }
+        require(rejected,"10 dB QPSK incorrectly passes BER 1e-4");
         std::cout << "PASS: uniform exhaustive oracle, restrictions, optimized control, invalid inputs\n";
     } catch(const std::exception& e) { std::cerr<<e.what()<<'\n'; return 1; }
 }

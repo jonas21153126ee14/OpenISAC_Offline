@@ -17,7 +17,7 @@ import shutil
 
 import yaml
 
-BUNDLE = Path(__file__).resolve().parents[1]
+BUNDLE = Path(__file__).resolve().parent / "experiments" / "rf_sensing"
 
 
 def sha(path):
@@ -141,9 +141,9 @@ def main():
         p.error("distance must be positive and finite")
     if a.stage in ["scout", "evaluation"] and a.distance_m is None:
         p.error("target-present scout/evaluation requires measured --distance-m")
-    manifest = json.loads((BUNDLE/"plans/catalog_and_provenance.json").read_text(encoding="utf-8"))
+    manifest = json.loads((BUNDLE/"catalog_and_provenance.json").read_text(encoding="utf-8"))
     names = {row["id"]: row["name"] for row in manifest["catalog"]}
-    plan_path = BUNDLE/f"plans/{a.group}_r{a.rate}.json"
+    plan_path = BUNDLE/f"{a.group}_r{a.rate}.json"
     if a.group == "Q":
         plan = dict(ids=[1]*1024, power=[1.]*1024, minimum_rate=2, achieved_rate=2)
     else:

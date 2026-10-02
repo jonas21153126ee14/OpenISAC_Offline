@@ -7,7 +7,7 @@ Terminal：`~/workarea/OpenISAC_Offline`
 ```bash
 cp config/BS_Sim_Record.yaml build/BS.yaml
 cp config/UE_Sim_Record.yaml build/UE.yaml
-mkdir -p build/data/sim_record_run001 build/run/sim_record_run001
+mkdir -p build/data/sim_record_run001
 ```
 
 開始新 Run 時，兩份 `build/*.yaml` 要一起修改：

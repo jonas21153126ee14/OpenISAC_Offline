@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import math
+import os
 import shutil
 import sys
 from dataclasses import dataclass
@@ -288,6 +289,32 @@ def _radio_backend(config: dict[str, Any]) -> str:
     return str(backend)
 
 
+def _fixed_allocation(config: dict[str, Any]) -> tuple[int, list[str], list[float]]:
+    """Resolve the same default/vector/range precedence as Common.hpp."""
+    pc = config["power_control"]
+    n = int(config["ofdm_frame"]["fft_size"])
+    names = list(pc.get("constellations", [pc.get("default_constellation", "QPSK")] * n))
+    powers = list(pc.get("power_linear", [pc.get("default_power_linear", 1.0)] * n))
+    if n <= 0 or len(names) != n or len(powers) != n:
+        raise ValueError("固定配置 constellations／power_linear 長度必須等於 fft_size")
+    for row in pc.get("allocations", []):
+        if "subcarriers" in row:
+            indices = row["subcarriers"]
+        else:
+            first, last = int(row["first_subcarrier"]), int(row["last_subcarrier"])
+            if first < 0 or last < first or last >= n:
+                raise ValueError("固定配置 allocation 範圍不合法")
+            indices = range(first, last + 1)
+        for index in indices:
+            if not isinstance(index, int) or not 0 <= index < n:
+                raise ValueError("固定配置 allocation subcarrier 超出範圍")
+            names[index], powers[index] = row["constellation"], row["power_linear"]
+    powers = [float(value) for value in powers]
+    if any(not math.isfinite(value) or value <= 0 for value in powers):
+        raise ValueError("固定配置 power_linear 必須是有限正數")
+    return int(pc.get("plan_id", 0)), names, powers
+
+
 def _recording_pair_issues(
     bs: dict[str, Any], ue: dict[str, Any], launch_dir: Path
 ) -> tuple[list[str], list[str]]:
@@ -300,6 +327,22 @@ def _recording_pair_issues(
     if bs_backend != ue_backend:
         errors.append(f"radio_backend 不一致：BS={bs_backend!r}, UE={ue_backend!r}")
         return errors, warnings
+
+    bs_pc, ue_pc = bs.get("power_control", {}), ue.get("power_control", {})
+    if bool(bs_pc.get("enabled", False)) != bool(ue_pc.get("enabled", False)):
+        errors.append("BS/UE power_control.enabled 必須一致")
+    elif bs_pc.get("enabled", False):
+        if bool(bs_pc.get("dynamic_enabled", False)) != bool(ue_pc.get("dynamic_enabled", False)):
+            errors.append("BS/UE power_control.dynamic_enabled 必須一致")
+        elif all(not pc.get("dynamic_enabled", False) and not pc.get("optimizer_enabled", False)
+                 for pc in (bs_pc, ue_pc)):
+            try:
+                bs_plan, ue_plan = _fixed_allocation(bs), _fixed_allocation(ue)
+                for key, left, right in zip(("plan_id", "constellations", "power_linear"), bs_plan, ue_plan):
+                    if left != right:
+                        errors.append(f"BS/UE 固定配置 power_control.{key} 必須一致")
+            except (KeyError, TypeError, ValueError) as error:
+                errors.append(f"固定配置無法驗證：{error}")
 
     for section, keys in (
         ("rf_sampling", ("sample_rate",)),
@@ -523,6 +566,15 @@ def _existing_parent(path: Path) -> Path:
     return current
 
 
+def _output_directory_issues(path: Path) -> list[str]:
+    parent = _existing_parent(path)
+    if not parent.is_dir():
+        return [f"錄製 output_dir 的既有路徑不是資料夾：{parent}"]
+    if not os.access(parent, os.W_OK | os.X_OK):
+        return [f"錄製 output_dir 的上層資料夾不可寫入／存取：{parent}"]
+    return []
+
+
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="錄製前設定與磁碟容量檢查")
     parser.add_argument("bs_config", nargs="?", type=Path, default=Path("BS.yaml"))
@@ -561,6 +613,8 @@ def main(argv: list[str] | None = None) -> int:
             ue_output, ue_dataset = _resolve_output(ue, launch_dir)
             errors, warnings = _recording_pair_issues(bs, ue, launch_dir)
         backend = _radio_backend(bs)
+        for output in {bs_output, ue_output} - {None}:
+            errors.extend(_output_directory_issues(output))
         if ue_dataset is not None and bs_dataset == ue_dataset:
             errors.append("BS 與 UE 的 dataset_id 不可相同")
         datasets = [bs_dataset] + ([] if ue_dataset is None else [ue_dataset])

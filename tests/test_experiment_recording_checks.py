@@ -69,18 +69,58 @@ class RecordingChecks(unittest.TestCase):
         self.assertTrue(any(x['code']=='missing_communication_role' for x in result['errors']))
 
     def test_cfo_training_overlap_rejected_before_launch(self):
-        bs = yaml.safe_load((ROOT/'config/BS_N310_Monostatic_2USRP_SISO_Recording.yaml').read_text())
-        ue = yaml.safe_load((ROOT/'config/UE_N310_Monostatic_2USRP_SISO_Recording.yaml').read_text())
+        bs = yaml.safe_load((ROOT/'config/BS_N310_Monostatic_2USRP_SISO_Dynamic_Power_Control.yaml').read_text(encoding='utf-8'))
+        ue = yaml.safe_load((ROOT/'config/UE_N310_Monostatic_2USRP_SISO_Dynamic_Power_Control.yaml').read_text(encoding='utf-8'))
         bs['sensing']['symbol_stride'] = 2
         errors,_ = preflight._recording_pair_issues(bs, ue, ROOT)
         self.assertTrue(any('CFO training symbol' in x for x in errors))
 
     def test_mismatched_waveform_rejected(self):
-        bs = yaml.safe_load((ROOT/'config/BS_N310_Monostatic_2USRP_SISO_Recording.yaml').read_text())
-        ue = yaml.safe_load((ROOT/'config/UE_N310_Monostatic_2USRP_SISO_Recording.yaml').read_text())
+        bs = yaml.safe_load((ROOT/'config/BS_N310_Monostatic_2USRP_SISO_Dynamic_Power_Control.yaml').read_text(encoding='utf-8'))
+        ue = yaml.safe_load((ROOT/'config/UE_N310_Monostatic_2USRP_SISO_Dynamic_Power_Control.yaml').read_text(encoding='utf-8'))
         ue['ofdm_frame']['cp_length'] = 64
         errors,_ = preflight._recording_pair_issues(bs, ue, ROOT)
         self.assertTrue(any('ofdm_frame.cp_length' in x for x in errors))
+
+    def fixed_pair(self):
+        pair = [yaml.safe_load((ROOT/f'config/{role}_N310_Monostatic_2USRP_SISO_Dynamic_Power_Control.yaml').read_text(encoding='utf-8'))
+                for role in ('BS', 'UE')]
+        for cfg in pair:
+            cfg['offline_recorder']['yaml_snapshots'] = []
+            cfg['power_control'] = dict(enabled=True, optimizer_enabled=False, dynamic_enabled=False,
+                plan_id=42, constellations=['QPSK']*1024, power_linear=[1.]*1024)
+        return pair
+
+    def test_same_plan_id_does_not_hide_different_vectors(self):
+        for key, value in [('constellations', '16QAM'), ('power_linear', 1.25)]:
+            bs, ue = self.fixed_pair()
+            ue['power_control'][key][0] = value
+            errors, _ = preflight._recording_pair_issues(bs, ue, ROOT)
+            self.assertTrue(any('power_control.'+key in error for error in errors))
+
+    def test_equivalent_allocation_forms_are_accepted(self):
+        bs, ue = self.fixed_pair()
+        ue['power_control'].pop('constellations')
+        ue['power_control'].pop('power_linear')
+        ue['power_control']['allocations'] = [dict(first_subcarrier=0, last_subcarrier=1023,
+                                                   constellation='QPSK', power_linear=1.)]
+        errors, _ = preflight._recording_pair_issues(bs, ue, ROOT)
+        self.assertEqual(errors, [])
+
+    def test_different_modem_modes_are_rejected(self):
+        for key in ('enabled', 'dynamic_enabled'):
+            bs, ue = self.fixed_pair()
+            ue['power_control'][key] = not ue['power_control'][key]
+            errors, _ = preflight._recording_pair_issues(bs, ue, ROOT)
+            self.assertTrue(any('power_control.'+key in error for error in errors))
+
+    def test_output_file_or_file_ancestor_is_rejected(self):
+        with tempfile.TemporaryDirectory() as name:
+            path = Path(name)/'blocked'
+            path.write_text('file, not directory')
+            self.assertTrue(preflight._output_directory_issues(path))
+            self.assertTrue(preflight._output_directory_issues(path/'nested'))
+            self.assertEqual(preflight._output_directory_issues(Path(name)/'new_directory'), [])
 
     def test_exact_packets_pass_but_duplicate_does_not_hide_missing(self):
         with tempfile.TemporaryDirectory() as name:

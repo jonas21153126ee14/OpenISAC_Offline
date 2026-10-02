@@ -74,9 +74,9 @@ cmake --build build --parallel
 先依場景選擇完整範本，再複製成執行目錄中的 `BS.yaml`／`UE.yaml`：
 
 - 模擬：`config/BS_Sim_Record.yaml`、`config/UE_Sim_Record.yaml`。
-- 兩台 N310 純錄製：`config/BS_N310_Monostatic_2USRP_SISO_Recording.yaml`、`config/UE_N310_Monostatic_2USRP_SISO_Recording.yaml`。
-- 兩台 N310 固定七星座：`config/BS_N310_Monostatic_2USRP_SISO_Fixed_Constellation_Power_Control.yaml`、`config/UE_N310_Monostatic_2USRP_SISO_Fixed_Constellation_Power_Control.yaml`。
 - 兩台 N310 動態 Power Control：`config/BS_N310_Monostatic_2USRP_SISO_Dynamic_Power_Control.yaml`、`config/UE_N310_Monostatic_2USRP_SISO_Dynamic_Power_Control.yaml`。
+- 單台 N310：`config/BS_N310_Monostatic_1USRP.yaml`。
+- QPSK／D2 凍結比較與 no-UL 設定由 [RF 感測比較](docs/RF_Sensing_Experiment_zh-TW.md) 的準備工具產生。
 - 所有欄位請查閱[完整 YAML 設定指南](docs/Config_Setting.md)。
 - 異常訊息請查閱[實體實作指南的排錯章節](docs/Implenment_Guide.md#16-故障矩陣)。
 
@@ -297,7 +297,7 @@ post-MTI Replay 成功時 `runtime_offline_correlation >= 0.999` 且 NMSE 接近
 8. 模擬 ground truth 的 Pd、false detections、range/velocity RMSE 合理；
 9. 實體 Run 的硬體、clock、RF calibration 與場景標註已另外保存。
 
-請保留完整資料父資料夾與對應的 `build/run/<run_id>/` 日誌：
+請保留完整資料父資料夾與對應的 `build/data/<run_id>/` 日誌：
 
 ```text
 sim_record_run001/

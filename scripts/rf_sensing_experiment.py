@@ -23,10 +23,14 @@ import sys
 import numpy as np
 import yaml
 
+if __package__:
+    from .experiment_config import hardware_config, rf_spec
+else:
+    from experiment_config import hardware_config, rf_spec
+
 from rf_sensing_statistics import calibrate_detector, validate_detector, evaluate_profiles, mean_ci, paired_comparisons, live_validity
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_SPEC = ROOT / "config/Sensing_Performance_RF/experiment.yaml"
 C = 299792458.0
 
 
@@ -70,7 +74,8 @@ def validate_spec(s):
 
 
 def prepare(args):
-    s=yaml.safe_load(args.spec.read_text(encoding="utf-8")); validate_spec(s)
+    s=yaml.safe_load(args.spec.read_text(encoding="utf-8")) if args.spec else rf_spec(getattr(args,"preset","standard"))
+    validate_spec(s)
     out=args.output.resolve(); out.mkdir(parents=True,exist_ok=False)
     exe=args.planner.resolve()
     catalog=json.loads(subprocess.check_output([str(exe),"--catalog"],text=True))
@@ -95,7 +100,7 @@ def prepare(args):
             write_json(out/f"{key}.json",p)
     sources=["src/power_control/Phase2Optimizer.cpp","src/power_control/Constellation.cpp",
              "src/power_control/SensingExperimentPlan.cpp","scripts/rf_sensing_experiment.py",
-             "scripts/rf_sensing_statistics.py","scripts/experiment_20260922.py",
+             "scripts/rf_sensing_statistics.py","scripts/experiment_20260922.py","scripts/experiment_config.py",
              "include/OFDMCore.hpp","include/Common.hpp","src/BS.cpp","src/UE.cpp",
              "src/ChannelSimulator.cpp","src/SensingChannel.cpp",
              "include/SensingSampling.hpp","include/SensingChannel.hpp",
@@ -251,7 +256,7 @@ def materialize(args):
     names={x["id"]:x["name"] for x in manifest["catalog"]}
     noise_power=calibration["tx_power"]*10**(-40/10)*10**(-args.snr/10)
     for role in ("BS","UE"):
-        cfg=yaml.safe_load((ROOT/f"config/Today_Monostatic_DL/announcement/{role}.yaml").read_text(encoding="utf-8"))
+        cfg=hardware_config(role, "announcement")
         cfg["radio"]={"radio_backend":"sim"}; cfg["uplink"]["enabled"]=False
         cfg["downlink"]["arq_enabled"]=False
         # At TX RMS .05 and -40 dB channel gain, |H|^2 is about 2.5e-7.
@@ -556,7 +561,8 @@ def summarize_live(args):
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__); sub=parser.add_subparsers(dest="command",required=True)
-    p=sub.add_parser("prepare"); p.add_argument("--planner",type=Path,required=True); p.add_argument("--spec",type=Path,default=DEFAULT_SPEC)
+    p=sub.add_parser("prepare"); p.add_argument("--planner",type=Path,required=True); p.add_argument("--spec",type=Path)
+    p.add_argument("--preset",choices=["standard","transition"],default="standard")
     p.add_argument("--output",type=Path,required=True); p.set_defaults(func=prepare)
     p=sub.add_parser("model"); p.add_argument("--prepared",type=Path,required=True); p.add_argument("--output",type=Path,required=True)
     p.add_argument("--workers",type=int,default=max(1,min(4,(os.cpu_count() or 4)-2))); p.set_defaults(func=model)

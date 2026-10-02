@@ -92,4 +92,12 @@ Phase2OptimizationResult optimize_frequency_selective_joint_allocation(
     SensingFilterMode mode,
     const Phase2OptimizerConfig& config = {});
 
+// Receiver-matched RF cost: sum(noise_weights[n] * nu[n] / power[n]).
+// For the windowed reciprocal receiver, noise_weights = abs(window)^2.
+// These are receiver weights, not target-channel power gains.
+Phase2OptimizationResult optimize_reciprocal_receiver_allocation(
+    const std::vector<double>& communication_power_gains,
+    const std::vector<double>& noise_weights,
+    const Phase2OptimizerConfig& config = {});
+
 }  // namespace openisac::power_control

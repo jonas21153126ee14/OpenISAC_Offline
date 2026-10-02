@@ -135,20 +135,20 @@ N310 後面板沒有兩個可分別輸出 10 MHz 與 PPS 的獨立 Master 輸出
 ```bash
 cd /home/jasmine/workarea/OpenISAC_Offline_Power_Control
 export OPENISAC_ROOT="$PWD"
-mkdir -p build/run/hardware_precheck
+mkdir -p build/data/hardware_precheck
 ```
 
 ### 4.1 記錄作業系統、核心與 CPU
 
 ```bash
-uname -a | tee build/run/hardware_precheck/uname.txt
-cat /etc/os-release | tee build/run/hardware_precheck/os-release.txt
-nproc --all | tee build/run/hardware_precheck/nproc.txt
+uname -a | tee build/data/hardware_precheck/uname.txt
+cat /etc/os-release | tee build/data/hardware_precheck/os-release.txt
+nproc --all | tee build/data/hardware_precheck/nproc.txt
 lscpu -e=CPU,CORE,SOCKET,NODE,ONLINE,MAXMHZ \
-  | tee build/run/hardware_precheck/lscpu.txt
-free -h | tee build/run/hardware_precheck/free.txt
-swapon --show | tee build/run/hardware_precheck/swap.txt
-df -hT | tee build/run/hardware_precheck/df.txt
+  | tee build/data/hardware_precheck/lscpu.txt
+free -h | tee build/data/hardware_precheck/free.txt
+swapon --show | tee build/data/hardware_precheck/swap.txt
+df -hT | tee build/data/hardware_precheck/df.txt
 ```
 
 合格條件：YAML 內沒有超出 `0..nproc-1` 的 CPU ID；正式 Run 期間 RAM 有餘量且沒有持續 swap in/out。
@@ -239,9 +239,9 @@ ping -I "$N310_IF" -M do -s 8972 -c 5 "$N310_IP"
 
 ```bash
 ip -s link show dev "$N310_IF" \
-  | tee build/run/hardware_precheck/ip-link-before.txt
+  | tee build/data/hardware_precheck/ip-link-before.txt
 ethtool -S "$N310_IF" \
-  | tee build/run/hardware_precheck/ethtool-stats-before.txt
+  | tee build/data/hardware_precheck/ethtool-stats-before.txt
 ```
 
 正式 Run 後再保存一次並比較。`rx_missed_errors`、CRC、drop、FIFO、timeout 或 sequence 相關 counter 不應持續增加。
@@ -263,7 +263,7 @@ ethtool -S "$N310_IF" \
 
 ```bash
 uhd_find_devices --args "type=n3xx,addr=$N310_IP" \
-  | tee build/run/hardware_precheck/uhd-find.txt
+  | tee build/data/hardware_precheck/uhd-find.txt
 ```
 
 合格條件：只找到預期 N310，serial 與設備標籤一致。找不到時先處理 NIC/IP，不要用 broadcast 掃描代替明確 `addr`。
@@ -275,7 +275,7 @@ uhd_find_devices --args "type=n3xx,addr=$N310_IP" \
 ```bash
 uhd_usrp_probe \
   --args "type=n3xx,addr=$N310_IP,master_clock_rate=122.88e6,clock_source=internal,time_source=internal" \
-  |& tee build/run/hardware_precheck/uhd-probe-internal.txt
+  |& tee build/data/hardware_precheck/uhd-probe-internal.txt
 ```
 
 應確認：
@@ -364,7 +364,7 @@ Probe：
 ```bash
 uhd_usrp_probe \
   --args "type=n3xx,addr=$N310_IP,master_clock_rate=122.88e6,clock_source=external,time_source=external" \
-  |& tee build/run/hardware_precheck/uhd-probe-external.txt
+  |& tee build/data/hardware_precheck/uhd-probe-external.txt
 ```
 
 若安裝 UHD example，可進一步列出 sensors／檢測 PPS：
@@ -449,16 +449,18 @@ lsblk -o NAME,TYPE,SIZE,ROTA,MOUNTPOINTS
 
 ### 9.2 先建立 runtime YAML
 
+下列雙機範本預設為 Joint 動態模式。若只做 QPSK 同步診斷，兩端先將 `power_control.enabled`、`optimizer_enabled`、`dynamic_enabled` 設為 `false`；no-UL 比較使用 [RF 準備工具](RF_Sensing_Experiment_zh-TW.md)，不要直接啟動 Joint 範本。
+
 BS PC：
 
 ```bash
-cp config/BS_N310_Monostatic_2USRP_SISO_Recording.yaml build/BS.yaml
+cp config/BS_N310_Monostatic_2USRP_SISO_Dynamic_Power_Control.yaml build/BS.yaml
 ```
 
 UE PC：
 
 ```bash
-cp config/UE_N310_Monostatic_2USRP_SISO_Recording.yaml build/UE.yaml
+cp config/UE_N310_Monostatic_2USRP_SISO_Dynamic_Power_Control.yaml build/UE.yaml
 ```
 
 先修改實際 IP、clock/time、RF port、gain、Recorder path 與 CPU core；isolation 必須解析**即將執行的 build YAML**，不能解析舊模板。
@@ -519,7 +521,7 @@ systemctl show init.scope -p AllowedCPUs
 cd "$OPENISAC_ROOT/build"
 set -o pipefail
 sudo python3 ../scripts/isolate_cpus.py run ./BS \
-  2>&1 | tee "run/${RUN_ID}/bs.log"
+  2>&1 | tee "data/${RUN_ID}/bs.log"
 ```
 
 UE PC：
@@ -528,7 +530,7 @@ UE PC：
 cd "$OPENISAC_ROOT/build"
 set -o pipefail
 sudo python3 ../scripts/isolate_cpus.py run ./UE \
-  2>&1 | tee "run/${RUN_ID}/ue.log"
+  2>&1 | tee "data/${RUN_ID}/ue.log"
 ```
 
 因 wrapper 目前以 root/systemd transient unit 執行，生成資料可能屬於 root。停止並完成 flush 後，再針對**本次明確 Run 目錄**修正擁有者；不要對整個 workspace 遞迴 chown。
@@ -540,7 +542,7 @@ BS/UE 執行中：
 ```bash
 ps -eLo pid,tid,psr,cls,rtprio,pri,ni,comm,args \
   | grep -E '(^| )(BS|UE)( |$)' \
-  | tee "run/${RUN_ID}/thread-affinity.txt"
+  | tee "data/${RUN_ID}/thread-affinity.txt"
 ```
 
 必要時取得 PID 後：
@@ -733,7 +735,7 @@ benchmark_rate \
   --channels "0" \
   --rx_rate 30.72e6 \
   --duration 60 \
-  |& tee build/run/hardware_precheck/benchmark-rx-ch0.txt
+  |& tee build/data/hardware_precheck/benchmark-rx-ch0.txt
 ```
 
 合格條件：60 秒內沒有持續 overflow、drop、sequence error 或 timeout；實際 sample count 接近要求值。
@@ -749,7 +751,7 @@ benchmark_rate \
   --tx_rate 30.72e6 \
   --rx_rate 30.72e6 \
   --duration 60 \
-  |& tee build/run/hardware_precheck/benchmark-txrx-ch0.txt
+  |& tee build/data/hardware_precheck/benchmark-txrx-ch0.txt
 ```
 
 `benchmark_rate` 通過只證明 transport/host throughput，不證明 OpenISAC OFDM、同步、Recorder 或 RF chain 正確。
@@ -758,9 +760,9 @@ benchmark_rate \
 
 ```bash
 ip -s link show dev "$N310_IF" \
-  | tee build/run/hardware_precheck/ip-link-after-benchmark.txt
+  | tee build/data/hardware_precheck/ip-link-after-benchmark.txt
 ethtool -S "$N310_IF" \
-  | tee build/run/hardware_precheck/ethtool-stats-after-benchmark.txt
+  | tee build/data/hardware_precheck/ethtool-stats-after-benchmark.txt
 ```
 
 若 UHD 報 `O/D/S/U/L`：
@@ -781,8 +783,8 @@ ethtool -S "$N310_IF" \
 ```bash
 cd "$OPENISAC_ROOT"
 export RUN_ID=YYYYMMDD_n310_mono_internal_r01
-cp config/BS_N310_Monostatic_2USRP_SISO_Recording.yaml build/BS.yaml
-mkdir -p "build/data/$RUN_ID" "build/run/$RUN_ID"
+cp config/BS_N310_Monostatic_1USRP.yaml build/BS.yaml
+mkdir -p "build/data/$RUN_ID"
 ```
 
 逐項檢查 `build/BS.yaml`：
@@ -815,13 +817,15 @@ python3 -B scripts/preflight_recording.py \
 
 ### 12.2 兩台 N310
 
+此處複製 Joint 動態範本；下行基準測試須先關閉兩端 Power Control 的 enabled／optimizer／dynamic，再依測試目的設定 uplink。Q／D2 使用 [RF 感測比較](RF_Sensing_Experiment_zh-TW.md) 的凍結配置。
+
 兩台 PC 都保存 BS、UE YAML snapshot：
 
 ```bash
 export RUN_ID=YYYYMMDD_n310_2pc_internal_smoke_r01
-cp config/BS_N310_Monostatic_2USRP_SISO_Recording.yaml build/BS.yaml
-cp config/UE_N310_Monostatic_2USRP_SISO_Recording.yaml build/UE.yaml
-mkdir -p "build/data/$RUN_ID" "build/run/$RUN_ID"
+cp config/BS_N310_Monostatic_2USRP_SISO_Dynamic_Power_Control.yaml build/BS.yaml
+cp config/UE_N310_Monostatic_2USRP_SISO_Dynamic_Power_Control.yaml build/UE.yaml
+mkdir -p "build/data/$RUN_ID"
 ```
 
 確認兩端完全一致：
@@ -870,13 +874,13 @@ df -h "build/data/$RUN_ID"
 cd "$OPENISAC_ROOT/build"
 set -o pipefail
 sudo python3 ../scripts/isolate_cpus.py run ./BS \
-  2>&1 | tee "run/$RUN_ID/bs.log"
+  2>&1 | tee "data/$RUN_ID/bs.log"
 ```
 
 另一個 terminal 監看：
 
 ```bash
-tail -F "$OPENISAC_ROOT/build/run/$RUN_ID/bs.log"
+tail -F "$OPENISAC_ROOT/build/data/$RUN_ID/bs.log"
 ```
 
 必須看到實際 MCR、sample rate、frequency、gain、clock/time、channel 0、`RX2` 與 Recorder path。不得出現持續 `UNDERFLOW`、`OVERFLOW`、`SEQ`、`LATE`、`RX timeout`、`pairing miss` 或 `[ERROR]`。
@@ -947,7 +951,7 @@ BS PC：
 cd "$OPENISAC_ROOT/build"
 set -o pipefail
 sudo python3 ../scripts/isolate_cpus.py run ./BS \
-  2>&1 | tee "run/$RUN_ID/bs.log"
+  2>&1 | tee "data/$RUN_ID/bs.log"
 ```
 
 UE PC：
@@ -956,7 +960,7 @@ UE PC：
 cd "$OPENISAC_ROOT/build"
 set -o pipefail
 sudo python3 ../scripts/isolate_cpus.py run ./UE \
-  2>&1 | tee "run/$RUN_ID/ue.log"
+  2>&1 | tee "data/$RUN_ID/ue.log"
 ```
 
 BS PC 送 downlink：
@@ -966,7 +970,7 @@ cd "$OPENISAC_ROOT"
 python3 -B scripts/udp_sender.py \
   --host 127.0.0.1 --port 50000 \
   --duration 30 --interval 0.001 --payload-bytes 256 \
-  |& tee "build/run/$RUN_ID/downlink_sender.log"
+  |& tee "build/data/$RUN_ID/downlink_sender.log"
 ```
 
 UE PC 啟用 uplink後才送：
@@ -976,7 +980,7 @@ cd "$OPENISAC_ROOT"
 python3 -B scripts/udp_sender.py \
   --host 127.0.0.1 --port 50002 \
   --duration 30 --interval 0.001 --payload-bytes 256 \
-  |& tee "build/run/$RUN_ID/uplink_sender.log"
+  |& tee "build/data/$RUN_ID/uplink_sender.log"
 ```
 
 `first_payload` 可能被 Power-Control announcement／ACK 等已解碼控制封包觸發，不保證只由外部 UDP 觸發。以 `events.jsonl` 的 `recording_armed_downlink`／`recording_armed_uplink` 判斷實際 arm 時間；`recording_started` 只代表 writer session 已建立。
@@ -1051,7 +1055,7 @@ df -h "build/data/$RUN_ID"
 
 ```bash
 grep -Ei 'error|underflow|overflow|sequence|late|timeout|drop|unlock|reset|queue full' \
-  "build/run/$RUN_ID/bs.log" || true
+  "build/data/$RUN_ID/bs.log" || true
 ```
 
 UE PC 同樣檢查 `ue.log`。單一初始化 warning 可保存後判讀；持續重複 error 不能當成合格 Run。

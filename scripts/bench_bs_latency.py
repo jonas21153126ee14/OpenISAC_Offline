@@ -118,13 +118,17 @@ def _find_base_config() -> dict:
     candidates = [
         Path("scripts/bench_bs_latency_template.yaml"),
         Path("build/BS.yaml"),
-        Path("config/BS_N310_Monostatic_2USRP_SISO_Recording.yaml"),
+        Path("config/BS_N310_Monostatic_2USRP_SISO_Dynamic_Power_Control.yaml"),
         Path("config/BS_Sim_Record.yaml"),
     ]
     for p in candidates:
         if p.exists():
             print(f"Using base config: {p}")
-            return load_yaml(p)
+            cfg = load_yaml(p)
+            if p.name == "BS_N310_Monostatic_2USRP_SISO_Dynamic_Power_Control.yaml":
+                # Preserve the ordinary QPSK benchmark fallback after template cleanup.
+                cfg["power_control"] = dict(enabled=False, optimizer_enabled=False, dynamic_enabled=False)
+            return cfg
     raise FileNotFoundError(
         "No BS YAML found. Pass --mod-config explicitly."
     )

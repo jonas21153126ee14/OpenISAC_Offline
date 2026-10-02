@@ -113,14 +113,13 @@ delay、phase coherence 與法規安全測試。
 
 ```text
 build/
-├── run/<run>/                    啟動、同步、underflow、queue 診斷
-└── data/<run>/                   Experiment parent
+└── data/<run>/                   Experiment parent，包含啟動與同步日誌
     ├── <run>_bs/                 BS Dataset
     ├── <run>_ue/                 UE Dataset
     └── analysis/
-    ├── recording_check.json      完整性與零丟失
-    ├── communication/            matched、BER/SER/EVM、星座圖
-    └── sensing/                  RD、CFAR、truth metrics、1x 影片
+        ├── recording_check.json  完整性與零丟失
+        ├── communication/        matched、BER/SER/EVM、星座圖
+        └── sensing/              RD、CFAR、truth metrics、1x 影片
 ```
 
 Recorder 保證可追溯資料；分析器負責指標與異常門檻；Replay 負責在相同輸入上重跑 DSP。三者不能

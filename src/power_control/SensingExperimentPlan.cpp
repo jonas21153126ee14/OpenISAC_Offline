@@ -5,6 +5,7 @@
 #include <iostream>
 #include <stdexcept>
 #include <string>
+#include <cmath>
 
 using namespace openisac::power_control;
 int main(int argc, char** argv) {
@@ -29,7 +30,10 @@ int main(int argc, char** argv) {
             std::cout << "]\n";
             return 0;
         }
-        // stdin: N Rmin uniform|optimized allowed_count IDs... comm_gains... sensing_gains...
+        const bool receiver_weights = argc == 2 && std::string(argv[1]) == "--receiver-noise-weights";
+        if (argc != 1 && !receiver_weights) throw std::invalid_argument("unknown planner option");
+        // Legacy stdin: N Rmin policy allowed_count IDs... comm_gains... sensing_gains...
+        // Receiver mode replaces sensing gains with window noise weights and appends noise BER.
         std::size_t n = 0, allowed = 0;
         std::string policy;
         Phase2OptimizerConfig cfg;
@@ -54,15 +58,29 @@ int main(int argc, char** argv) {
         std::vector<double> comm(n), sensing(n);
         for (auto& gain : comm) if (!(std::cin >> gain)) throw std::invalid_argument("missing communication CSI");
         for (auto& gain : sensing) if (!(std::cin >> gain)) throw std::invalid_argument("missing sensing CSI");
+        if (receiver_weights && (!(std::cin >> cfg.communication_noise >> cfg.ber_threshold) ||
+            !std::isfinite(cfg.communication_noise) || cfg.communication_noise <= 0 ||
+            !std::isfinite(cfg.ber_threshold) || cfg.ber_threshold <= 0 || cfg.ber_threshold >= 0.5))
+            throw std::invalid_argument("receiver mode requires positive communication noise and valid BER");
         std::string extra;
         if (std::cin >> extra) throw std::invalid_argument("unexpected plan input");
-        const auto result = optimize_frequency_selective_joint_allocation(comm, sensing,
-            SensingFilterMode::ReciprocalFilter, cfg);
-        std::cout << "{\"receiver\":\"RF\",\"communication_constraints\":\"non_binding_model\","
+        const auto result = receiver_weights ? optimize_reciprocal_receiver_allocation(comm, sensing, cfg) :
+            optimize_frequency_selective_joint_allocation(comm, sensing, SensingFilterMode::ReciprocalFilter, cfg);
+        std::cout << "{\"receiver\":\"RF\",\"communication_constraints\":\""
+            << (receiver_weights ? "calibrated_awgn_ber_model" : "non_binding_model") << "\","
             "\"average_power\":1,\"peak_power\":4,\"coherent_symbols\":100,\"minimum_rate\":"
             << cfg.minimum_average_rate << ",\"achieved_rate\":" << result.achieved_average_rate
             << ",\"predicted_weighted_objective\":" << result.objective
-            << ",\"predicted_analytic_metric\":" << result.sensing_metric << ",\"ids\":[";
+            << ",\"predicted_analytic_metric\":" << result.sensing_metric
+            << ",\"communication_noise\":" << cfg.communication_noise
+            << ",\"ber_threshold\":" << cfg.ber_threshold
+            << ",\"objective_definition\":\"" << (receiver_weights ? "sum(window_squared*nu/power)" : "legacy_target_channel_weighted")
+            << "\",\"ber_minimum_power\":[";
+        for (std::size_t i = 0; i < n; ++i) {
+            if (i) std::cout << ',';
+            std::cout << result.ber_minimum_power[i];
+        }
+        std::cout << "],\"ids\":[";
         for (std::size_t i = 0; i < n; ++i) {
             if (i) std::cout << ',';
             std::cout << unsigned(result.plan.constellation_ids[i]);

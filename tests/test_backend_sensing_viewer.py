@@ -142,6 +142,30 @@ class BackendViewerTests(unittest.TestCase):
         self.assertEqual(self.runtime.pending_bundle_count(), 0)
         self.assertIsNone(self.runtime.last_error())
 
+    def test_cfar_commands_arrive_in_order_before_and_after_reconnect(self):
+        expected = [self.protocol.build_control_command(command, value)
+                    for command, value in ((b"CFMR", 0), (b"CFMP", -8000), (b"CFEN", 1))]
+        for reconnect in (False, True):
+            if reconnect:
+                self.runtime.reconnect("127.0.0.1")
+            # The GUI must enqueue commands without waiting for a socket poll.
+            start = time.monotonic()
+            for command, value in ((b"CFMR", 0), (b"CFMP", -8000), (b"CFEN", 1)):
+                self.assertTrue(self.runtime.send_control_command(command, value))
+            self.assertLess(time.monotonic() - start, 0.5)
+            received = []
+            deadline = time.monotonic() + 3
+            while time.monotonic() < deadline and len(received) < len(expected):
+                if self.router.poll(20):
+                    parts = self.router.recv_multipart()
+                    if parts[-1] in expected:
+                        received.append(parts[-1])
+                    self.router.send_multipart([parts[0], self.params_packet()])
+                self.app.processEvents()
+            self.assertEqual(received, expected)
+        self.runtime.stop()
+        self.assertFalse(self.runtime.send_control_command(b"CFEN", 0))
+
     def test_channel_iq_is_not_mislabeled_as_rd(self):
         p = self.protocol.ViewerRuntimeParams(version=7)
         self.runtime._set_viewer_params(p)

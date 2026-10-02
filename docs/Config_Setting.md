@@ -1,6 +1,6 @@
 # OpenISAC YAML 完整設定指南
 
-本文件以目前的 `include/Common.hpp`、`include/offline/RecorderConfig.hpp` 與九份正式 YAML 範本為準，
+本文件以目前的 `include/Common.hpp`、`include/offline/RecorderConfig.hpp` 與五份正式 YAML 範本為準，
 列出 BS、UE、ChannelSimulator、Offline Recorder 與 Power Control 會讀取的設定。
 
 ## 1. 設定檔與使用規則
@@ -10,16 +10,11 @@
 | `config/BS_Sim_Record.yaml` | BS 模擬、Offline 錄製與 Power Control 基線 |
 | `config/UE_Sim_Record.yaml` | UE 模擬、Offline 錄製與 Power Control 基線 |
 | `config/BS_N310_Monostatic_1USRP.yaml` | 單台 N310、無 UE：Monostatic CSI 驅動 BS 本機動態 Power Control |
-| `config/BS_N310_Monostatic_2USRP_SISO_Recording.yaml` | 雙 PC／雙 N310 的 BS 同步診斷基準；Power Control 關閉、secondary sync/CFO training 開啟 |
-| `config/UE_N310_Monostatic_2USRP_SISO_Recording.yaml` | 雙 PC／雙 N310 的 UE 同步診斷基準；同步 log 與 pre-sync raw IQ 開啟 |
-| `config/BS_N310_Monostatic_2USRP_SISO_Fixed_Constellation_Power_Control.yaml` | 兩台 N310 的 BS 固定 16 星座 Power Control |
-| `config/UE_N310_Monostatic_2USRP_SISO_Fixed_Constellation_Power_Control.yaml` | 兩台 N310 的 UE 固定 16 星座 Power Control |
 | `config/BS_N310_Monostatic_2USRP_SISO_Dynamic_Power_Control.yaml` | 兩台 N310 的 BS 動態 Power Control |
 | `config/UE_N310_Monostatic_2USRP_SISO_Dynamic_Power_Control.yaml` | 兩台 N310 的 UE 動態 Power Control |
 
 BS 固定讀取執行目錄中的 `BS.yaml`，UE 固定讀取 `UE.yaml`；ChannelSimulator 預設讀取 `BS.yaml`，
-也可由第一個命令列參數指定。`docs/Power_Control/config/` 只包含可複製的 Power Control 區段，
-不是完整可啟動設定。
+也可由第一個命令列參數指定。固定配置與單向公告從保留的完整範本衍生，見 [Power Control 操作](Power_Control/Manual_Power_Control_Simulation_zh-TW.md)。
 
 YAML 最上層必須全部是 section map，例如 `radio:`、`ofdm_frame:`。目前解析器只讀取本文件列出的鍵；
 拼錯的 section 或鍵可能被忽略並回到程式預設值，因此修改後必須執行：
@@ -489,7 +484,7 @@ BS 動態模式要求 optimizer 與 uplink；UE 動態模式要求 uplink，且 
 
 - BS／UE／ChannelSimulator：`radio_backend`、simulation `session`、sample rate、FFT、CP、frame symbols。
 - BS／UE：downlink center frequency、sync、pilot、TDD window、Power Control plan contract。
-- 動態 Power Control：BS/UE uplink 都必須啟用；BS optimizer 開啟、UE optimizer 關閉。
+- Joint 動態 Power Control：BS/UE uplink 都必須啟用；BS optimizer 開啟、UE optimizer 關閉。單向公告模式則關閉 uplink／ACK；單機 standalone 不需要 UE。
 - 兩台 N310：clock/time source 必須符合實際 10 MHz／PPS 接線。
 - 每個 Run：使用新的 Dataset ID／輸出目錄，並保存實際啟動的 `BS.yaml`、`UE.yaml`。
 - CPU affinity、USRP IP、channel、antenna 與 gain 必須依當次主機和接線重新確認。

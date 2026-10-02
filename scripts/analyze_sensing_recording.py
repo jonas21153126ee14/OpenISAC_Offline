@@ -162,7 +162,7 @@ def _load(selected: Path, mode: str = "auto") -> list[dict[str, Any]]:
         if mode == "monostatic":
             hint = (
                 f"{hint}。單站分析需要 bs_monostatic_rx_ch<N> role；"
-                "請使用 BS_N310_Monostatic_2USRP_SISO_Recording.yaml 並確認 sensing ch0/RX2 已啟動"
+                "請使用 BS_N310_Monostatic_2USRP_SISO_Dynamic_Power_Control.yaml 並確認 sensing ch0/RX2 已啟動"
             )
         raise RuntimeError(
             "選取範圍內沒有 sensing role 的 committed frame。"

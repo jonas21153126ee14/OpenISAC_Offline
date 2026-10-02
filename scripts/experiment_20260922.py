@@ -2,7 +2,7 @@
 """Prepare the three N310 experiments, verify exact UDP payloads, and rehearse in sim.
 
 Hardware preparation NEVER starts a radio. sim-run requires radio_backend=sim.
-All output directories/files must be new. See docs/Experiment_20260922_zh-TW.md.
+All output directories/files must be new. See docs/Power_Control/Manual_Power_Control_Simulation_zh-TW.md.
 """
 import argparse
 from collections import Counter
@@ -21,6 +21,11 @@ import zlib
 
 import yaml
 
+if __package__:
+    from .experiment_config import hardware_config
+else:
+    from experiment_config import hardware_config
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -35,12 +40,9 @@ def write_json(path, value):
 def prepare(args):
     out = args.output.resolve()
     out.mkdir(parents=True, exist_ok=False)
-    suffix = {'baseline': 'Recording', 'announcement': 'Announcement_Only',
-              'joint': 'Dynamic_Power_Control'}[args.mode]
     configs = {}
     for role in ('BS', 'UE'):
-        template = ROOT / f'config/{role}_N310_Monostatic_2USRP_SISO_{suffix}.yaml'
-        mode_cfg = yaml.safe_load(template.read_text(encoding='utf-8'))
+        mode_cfg = hardware_config(role, args.mode)
         base = getattr(args, role.lower() + '_base', None)
         cfg = yaml.safe_load(base.read_text(encoding='utf-8')) if base else mode_cfg
         cfg['power_control'] = copy.deepcopy(mode_cfg['power_control'])
@@ -72,7 +74,7 @@ def prepare(args):
         cfg['logging'] = dict(default_level='warn', timestamps=True, force_error=True,
                               modules={'sync':'info', 'sensing':'info', 'demod':'info', 'ul_rx':'info'})
         if args.backend == 'sim':
-            simulation = yaml.safe_load((ROOT/'config/BS_Sim_Record.yaml').read_text())['simulation']
+            simulation = yaml.safe_load((ROOT/'config/BS_Sim_Record.yaml').read_text(encoding='utf-8'))['simulation']
             simulation.update(session='exp_' + out.name, enable_comm_rx=True,
                 enable_sensing_rx=True, enable_uplink=cfg['uplink']['enabled'],
                 pacing_enabled=True, noise_power_dbfs=-70, snr_control_enable=True,

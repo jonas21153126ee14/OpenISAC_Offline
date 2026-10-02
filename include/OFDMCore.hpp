@@ -4552,8 +4552,7 @@ inline void run_os_cfar_2d_full(
     const int gr = std::max(0, params.guard_range);
     const int outer_h = td + gd;
     const int outer_w = tr + gr;
-    if (rows <= static_cast<size_t>(2 * outer_h) ||
-        cols <= static_cast<size_t>(2 * outer_w)) {
+    if (rows <= static_cast<size_t>(2 * outer_h)) {
         return;
     }
 
@@ -4587,8 +4586,6 @@ inline void run_os_cfar_2d_full(
     }
 
     const double clamped_rank = std::clamp(static_cast<double>(params.os_rank_percent), 0.0, 100.0);
-    const size_t rank_index = static_cast<size_t>(std::llround(
-        (clamped_rank / 100.0) * static_cast<double>(training_cells - 1)));
     const int center_row = static_cast<int>(rows / 2);
 
     struct CandidatePoint {
@@ -4597,14 +4594,16 @@ inline void run_os_cfar_2d_full(
         int col = 0;
     };
     std::vector<CandidatePoint> candidates;
-    candidates.reserve((rows - static_cast<size_t>(2 * outer_h)) *
-                       (cols - static_cast<size_t>(2 * outer_w)));
+    candidates.reserve((rows - static_cast<size_t>(2 * outer_h)) * cols);
     for (int row = outer_h; row < static_cast<int>(rows) - outer_h; ++row) {
         if (params.dc_exclusion_bins > 0 &&
             std::abs(row - center_row) <= params.dc_exclusion_bins) {
             continue;
         }
-        for (int col = outer_w; col < static_cast<int>(cols) - outer_w; ++col) {
+        // Range is not periodic: retain near/far edge CUTs and clip their
+        // training windows below. Requiring a full window hides short-range
+        // targets (the first 30 bins with the default training/guard sizes).
+        for (int col = 0; col < static_cast<int>(cols); ++col) {
             if (params.min_range_bin > 0 && col < params.min_range_bin) {
                 continue;
             }
@@ -4635,7 +4634,7 @@ inline void run_os_cfar_2d_full(
     candidates.resize(candidate_limit);
 
     const int active_rows = static_cast<int>(rows) - 2 * outer_h;
-    const int active_cols = static_cast<int>(cols) - 2 * outer_w;
+    const int active_cols = static_cast<int>(cols);
     std::vector<uint8_t> suppressed(static_cast<size_t>(active_rows) * static_cast<size_t>(active_cols), 0);
     const int suppress_d = std::max(0, params.os_suppress_doppler);
     const int suppress_r = std::max(0, params.os_suppress_range);
@@ -4658,7 +4657,7 @@ inline void run_os_cfar_2d_full(
 
     for (const auto& candidate : candidates) {
         const int local_row = candidate.row - outer_h;
-        const int local_col = candidate.col - outer_w;
+        const int local_col = candidate.col;
         if (suppressed[static_cast<size_t>(local_row) * static_cast<size_t>(active_cols) +
                        static_cast<size_t>(local_col)] != 0) {
             continue;
@@ -4671,9 +4670,13 @@ inline void run_os_cfar_2d_full(
 
         training_values.clear();
         for (const auto& offset : training_offsets) {
+            const int training_col = candidate.col + offset.col;
+            if (training_col < 0 || training_col >= static_cast<int>(cols)) {
+                continue;
+            }
             const double value = power[
                 static_cast<size_t>(candidate.row + offset.row) * cols +
-                static_cast<size_t>(candidate.col + offset.col)];
+                static_cast<size_t>(training_col)];
             if (std::isfinite(value)) {
                 training_values.push_back(value);
             }
@@ -4684,7 +4687,11 @@ inline void run_os_cfar_2d_full(
             continue;
         }
 
-        const size_t local_rank_index = std::min(rank_index, training_values.size() - 1);
+        // Edge windows contain fewer independent cells. Select the requested
+        // percentile of the cells actually available, not the full-window rank.
+        // A fixed alpha still needs empirical Pfa calibration for these windows.
+        const size_t local_rank_index = static_cast<size_t>(std::llround(
+            (clamped_rank / 100.0) * static_cast<double>(training_values.size() - 1)));
         std::nth_element(
             training_values.begin(),
             training_values.begin() + static_cast<std::ptrdiff_t>(local_rank_index),

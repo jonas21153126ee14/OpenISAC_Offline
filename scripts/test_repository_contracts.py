@@ -24,11 +24,34 @@ class RepositoryContractsTest(unittest.TestCase):
             "Config_Setting.md",
             "Implenment_Guide.md",
             "Simulation_Guide.md",
+            "README.md",
+            "CPU_Affinity_zh-TW.md",
+            "Internal_Clock_Synchronization_zh-TW.md",
+            "RF_Sensing_Experiment_zh-TW.md",
+            "plot_const_power_control_zh-TW.md",
+            "plot_backend_sensing_zh-TW.md",
             "Offline",
             "Power_Control",
         }
         actual = {entry.name for entry in (self.repo / "docs").iterdir()}
         self.assertEqual(actual, expected)
+
+    def test_config_contains_only_supported_templates(self) -> None:
+        expected = {
+            "BS_Sim_Record.yaml", "UE_Sim_Record.yaml",
+            "BS_N310_Monostatic_1USRP.yaml",
+            "BS_N310_Monostatic_2USRP_SISO_Dynamic_Power_Control.yaml",
+            "UE_N310_Monostatic_2USRP_SISO_Dynamic_Power_Control.yaml",
+        }
+        self.assertEqual({p.name for p in (self.repo / "config").iterdir()}, expected)
+
+    def test_documented_config_paths_exist(self) -> None:
+        pattern = re.compile(r"config/[A-Za-z0-9_./-]+\.yaml")
+        documents = [self.repo / "Start_Guide_zh-TW.md", *(self.repo / "docs").rglob("*.md")]
+        missing = [(str(doc.relative_to(self.repo)), path) for doc in documents
+                   for path in pattern.findall(doc.read_text(encoding="utf-8"))
+                   if not (self.repo / path).is_file()]
+        self.assertEqual(missing, [])
 
     def test_local_markdown_links_exist(self) -> None:
         documents = [

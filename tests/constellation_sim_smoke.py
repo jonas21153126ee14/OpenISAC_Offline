@@ -21,13 +21,21 @@ import zmq
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from scripts.constellation_stream import ConstellationState
+from scripts.experiment_config import hardware_config
 
 
 def make_configs(*, legacy=False, announce_only=False):
     """Isolated software-radio configuration shared by the bounded test runners."""
-    bs = yaml.safe_load((ROOT / "config/BS_Sim_Record.yaml").read_text())
-    ue = yaml.safe_load((ROOT / "config/UE_Sim_Record.yaml").read_text())
-    fixed = yaml.safe_load((ROOT / "config/BS_N310_Monostatic_2USRP_SISO_Fixed_Constellation_Power_Control.yaml").read_text())["power_control"]
+    bs = yaml.safe_load((ROOT / "config/BS_Sim_Record.yaml").read_text(encoding="utf-8"))
+    ue = yaml.safe_load((ROOT / "config/UE_Sim_Record.yaml").read_text(encoding="utf-8"))
+    names = ["QPSK", "16QAM", "64QAM", "256QAM", "8APSK", "16APSK", "32APSK",
+             "A-64APSK", "B-64APSK", "C-64APSK", "D-16APSK", "E-16APSK", "F-16APSK",
+             "B-64APSK-offset", "C-64APSK-offset", "D-16APSK-offset"]
+    fixed = dict(enabled=True, optimizer_enabled=False, dynamic_enabled=False, plan_id=2100,
+                 activation_frame=0, default_constellation="QPSK", default_power_linear=1.,
+                 minimum_average_rate=0., ber_threshold=1.e-4, coherent_symbols=16,
+                 allocations=[dict(first_subcarrier=i*64, last_subcarrier=(i+1)*64-1,
+                                   constellation=name, power_linear=1.) for i,name in enumerate(names)])
     # Exercise unequal powers as well as all 16 labels.
     for i, allocation in enumerate(fixed["allocations"]):
         allocation["power_linear"] = 1.0 + (i % 4) * 0.25
@@ -56,7 +64,7 @@ def make_configs(*, legacy=False, announce_only=False):
                 cfg["network_output"][key] = value + 10000
         cfg.setdefault("runtime", {})["vofa_debug_port"] = 22347 if cfg is ue else 22345
     if announce_only:
-        sensing = yaml.safe_load((ROOT / "config/BS_Sim_Record.yaml").read_text())["sensing"]
+        sensing = yaml.safe_load((ROOT / "config/BS_Sim_Record.yaml").read_text(encoding="utf-8"))["sensing"]
         sensing.update(rx_channel_count=1, rx_channels=sensing["rx_channels"][:1],
                        backend_processing_enabled=False, symbol_stride=20)
         bs["sensing"] = sensing
@@ -64,7 +72,7 @@ def make_configs(*, legacy=False, announce_only=False):
             cfg["simulation"].update(enable_sensing_rx=True,
                 targets=[dict(range_m=300, velocity_mps=0, gain_db=-6, angle_deg=0),
                          dict(range_m=1500, velocity_mps=0, gain_db=-12, angle_deg=0)])
-            cfg["power_control"] = yaml.safe_load((ROOT / f"config/{role}_N310_Monostatic_2USRP_SISO_Announcement_Only.yaml").read_text())["power_control"]
+            cfg["power_control"] = hardware_config(role, "announcement")["power_control"]
             cfg["logging"]["modules"].update(sensing="info", demod="info")
         bs["power_control"].update(csi_min_observations=2, optimizer_update_interval_frames=2,
             optimizer_minimum_average_rate=4, dynamic_announcement_guard_frames=20,

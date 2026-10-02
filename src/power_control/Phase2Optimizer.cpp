@@ -1025,4 +1025,19 @@ Phase2OptimizationResult optimize_frequency_selective_allocation(
         config);
 }
 
+Phase2OptimizationResult optimize_reciprocal_receiver_allocation(
+    const std::vector<double>& communication_power_gains,
+    const std::vector<double>& noise_weights,
+    const Phase2OptimizerConfig& config) {
+    std::vector<double> inverse_weights;
+    inverse_weights.reserve(noise_weights.size());
+    for (double weight : noise_weights) {
+        if (!std::isfinite(weight) || weight <= 0.0)
+            throw std::invalid_argument("RF receiver noise weights must be finite and positive");
+        inverse_weights.push_back(1.0 / weight);
+    }
+    return optimize_frequency_selective_joint_allocation(communication_power_gains,
+        inverse_weights, SensingFilterMode::ReciprocalFilter, config);
+}
+
 }  // namespace openisac::power_control

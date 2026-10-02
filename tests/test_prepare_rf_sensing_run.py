@@ -10,8 +10,8 @@ import unittest
 
 import yaml
 
-SCRIPT = Path(__file__).with_name("prepare_run.py")
-ROOT = SCRIPT.resolve().parents[4]
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / "scripts/prepare_rf_sensing_run.py"
 spec = importlib.util.spec_from_file_location("prepare_run", SCRIPT)
 prep = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(prep)
@@ -25,8 +25,8 @@ class PrepareRunTests(unittest.TestCase):
 
     def command(self, output, group="D", extra=()):
         return [sys.executable, "-B", str(SCRIPT),
-            "--bs-base", str(ROOT/"config/Today_Monostatic_DL/announcement/BS.yaml"),
-            "--ue-base", str(ROOT/"config/Today_Monostatic_DL/announcement/UE.yaml"),
+            "--bs-base", str(ROOT/"config/BS_N310_Monostatic_2USRP_SISO_Dynamic_Power_Control.yaml"),
+            "--ue-base", str(ROOT/"config/UE_N310_Monostatic_2USRP_SISO_Dynamic_Power_Control.yaml"),
             "--output", str(output), "--run-id", output.name, "--group", group,
             "--tx-gain", "0", "--bs-rx-gain", "10", "--ue-rx-gain", "10",
             "--alignment", "85", *extra]
@@ -110,12 +110,12 @@ class PrepareRunTests(unittest.TestCase):
 
     def test_d_loads_recomputed_plan_without_replacing_power_vector(self):
         output, (bs, ue) = self.generate("D")
-        plan = json.loads((prep.BUNDLE/"plans/D_r2.json").read_text())
+        plan = json.loads((prep.BUNDLE/"D_r2.json").read_text())
         record = json.loads((output/"run_sheet.json").read_text())
         self.assertEqual(bs["power_control"]["power_linear"], plan["power"])
         self.assertEqual(ue["power_control"]["power_linear"], plan["power"])
         self.assertEqual(record["achieved_rate_bits"], plan["achieved_rate"])
-        self.assertEqual(record["plan_sha256"], prep.sha(prep.BUNDLE/"plans/D_r2.json"))
+        self.assertEqual(record["plan_sha256"], prep.sha(prep.BUNDLE/"D_r2.json"))
 
     def test_target_evaluation_requires_measured_distance(self):
         result = subprocess.run(self.command(self.base/"bad", extra=["--stage", "evaluation"]), capture_output=True, text=True)
@@ -123,7 +123,7 @@ class PrepareRunTests(unittest.TestCase):
         self.assertFalse((self.base/"bad").exists())
 
     def test_preparation_does_not_modify_base_yamls(self):
-        paths = [ROOT/f"config/Today_Monostatic_DL/announcement/{r}.yaml" for r in ["BS", "UE"]]
+        paths = [ROOT/f"config/{r}_N310_Monostatic_2USRP_SISO_Dynamic_Power_Control.yaml" for r in ["BS", "UE"]]
         before = [p.read_bytes() for p in paths]
         self.generate("D")
         self.assertEqual(before, [p.read_bytes() for p in paths])

@@ -222,11 +222,9 @@ class BackendViewerRuntime:
         self._sender_ip: str | None = self._host
         self._control_port = int(launch_cfg.control_port)
         self._control_endpoint = make_tcp_endpoint(self._host, self._control_port)
-        self._control_socket = make_control_dealer(
-            self._control_endpoint, identity=f"viewer-{os.getpid()}"
-        )
+        self._control_identity = f"viewer-{os.getpid()}"
         self._local_control_port = 0
-        self._control_socket_lock = threading.Lock()
+        self._control_outbox: Queue[tuple[bytes, str]] = Queue(maxsize=256)
         self._last_error: str | None = None
         self._warned_non_backend = False
         self._channels: list[ChannelState] = []
@@ -252,8 +250,6 @@ class BackendViewerRuntime:
             self._control_thread.join(timeout=1.0)
         if self._receiver_thread.is_alive():
             self._receiver_thread.join(timeout=1.0)
-        with self._control_socket_lock:
-            self._control_socket.close(linger=0)
 
     def reconnect(self, host: str) -> None:
         host = (host or "").strip() or "127.0.0.1"
@@ -263,10 +259,8 @@ class BackendViewerRuntime:
         self._host = host
         self._sender_ip = host
         self._control_endpoint = make_tcp_endpoint(self._host, self._control_port)
-        self._control_socket = make_control_dealer(
-            self._control_endpoint,
-            identity=f"viewer-{os.getpid()}-{int(time.time() * 1000)}",
-        )
+        self._control_identity = f"viewer-{os.getpid()}-{int(time.time() * 1000)}"
+        self._control_outbox = Queue(maxsize=256)
         self._last_error = None
         self._warned_non_backend = False
         with self._params_lock:
@@ -392,10 +386,11 @@ class BackendViewerRuntime:
 
     def _send_control_packet(self, packet: bytes, description: str) -> bool:
         try:
-            with self._control_socket_lock:
-                if not self._running:
-                    return False
-                self._control_socket.send(packet, flags=zmq.NOBLOCK)
+            if not self._running:
+                return False
+            # The control thread owns its ZMQ socket. In particular, a polling
+            # receiver must not hold a lock that starves PARM/CFEN senders.
+            self._control_outbox.put_nowait((packet, description))
             return True
         except Exception as exc:
             self._last_error = str(exc)
@@ -497,18 +492,35 @@ class BackendViewerRuntime:
         return True
 
     def _control_loop(self) -> None:
+        try:
+            sock = make_control_dealer(self._control_endpoint, identity=self._control_identity)
+        except Exception as exc:
+            self._last_error = str(exc)
+            LOGGER.warning("Backend viewer control connect failed: %s", exc)
+            return
         print(f"[CTRL] DEALER connected to {self._control_endpoint} for viewer params/control replies")
         poller = zmq.Poller()
-        poller.register(self._control_socket, zmq.POLLIN)
+        poller.register(sock, zmq.POLLIN)
+        pending: tuple[bytes, str] | None = None
         while self._running:
             try:
-                # The DEALER socket is not thread-safe, so poll + recv share the
-                # send lock. A short timeout keeps command-send latency low.
-                with self._control_socket_lock:
-                    events = dict(poller.poll(timeout=100))
-                    if self._control_socket not in events:
-                        continue
-                    parts = self._control_socket.recv_multipart(flags=zmq.NOBLOCK)
+                for _ in range(256):
+                    if pending is None:
+                        try:
+                            pending = self._control_outbox.get_nowait()
+                        except Empty:
+                            break
+                    try:
+                        sock.send(pending[0], flags=zmq.NOBLOCK)
+                    except zmq.Again:
+                        # Preserve command ordering while a connection starts
+                        # or its send queue is full. Retry on the next loop.
+                        break
+                    pending = None
+                events = dict(poller.poll(timeout=50))
+                if sock not in events:
+                    continue
+                parts = sock.recv_multipart(flags=zmq.NOBLOCK)
             except zmq.Again:
                 continue
             except Exception as exc:
@@ -525,6 +537,7 @@ class BackendViewerRuntime:
                 self._last_error = str(exc)
                 LOGGER.warning("Backend viewer dropped an invalid control reply: %s", exc)
                 print(f"[CTRL] Receiver error: {exc}")
+        sock.close(linger=0)
 
     def _prune_pending_bundles(self) -> None:
         with self._pending_lock:
@@ -1257,6 +1270,13 @@ class MainWindow(QtWidgets.QMainWindow):
         self._update_toggle_style(self.btn_cfar, False)
         control_layout.addWidget(self.btn_cfar)
 
+        self.cfar_note = QtWidgets.QLabel(
+            "CFAR dots are candidate echoes, not confirmed targets. "
+            "Compare empty and target scenes."
+        )
+        self.cfar_note.setWordWrap(True)
+        control_layout.addWidget(self.cfar_note)
+
         self.btn_mti = QtWidgets.QPushButton("MTI")
         self.btn_mti.setCheckable(True)
         self.btn_mti.clicked.connect(self._toggle_mti)
@@ -1274,6 +1294,10 @@ class MainWindow(QtWidgets.QMainWindow):
         cfar_train_layout.addWidget(self.txt_cfar_train_d)
         cfar_train_layout.addWidget(QtWidgets.QLabel("Train R:"))
         self.txt_cfar_train_r = QtWidgets.QLineEdit("20")
+        self.txt_cfar_train_r.setToolTip(
+            "Range training cells per side. Updated BS clips training windows at "
+            "range edges so bins 0-29 are also tested; no range wrap or zero padding."
+        )
         cfar_train_layout.addWidget(self.txt_cfar_train_r)
         backend_cfar_layout.addLayout(cfar_train_layout)
 
@@ -1292,9 +1316,17 @@ class MainWindow(QtWidgets.QMainWindow):
         cfar_misc_layout.addWidget(self.txt_cfar_alpha)
         cfar_misc_layout.addWidget(QtWidgets.QLabel("Min R:"))
         self.txt_cfar_min_range = QtWidgets.QLineEdit("0")
+        self.txt_cfar_min_range.setToolTip(
+            "First tested range bin (inclusive). 0 includes the nearest bin, "
+            "which can contain direct TX leakage."
+        )
         cfar_misc_layout.addWidget(self.txt_cfar_min_range)
         cfar_misc_layout.addWidget(QtWidgets.QLabel("Min P(dB):"))
         self.txt_cfar_min_power = QtWidgets.QLineEdit("0.0")
+        self.txt_cfar_min_power.setToolTip(
+            "Absolute RD power floor, separate from the CFAR threshold. "
+            "0 dB rejects all negative-dB peaks. Calibrate using empty-scene data."
+        )
         cfar_misc_layout.addWidget(self.txt_cfar_min_power)
         backend_cfar_layout.addLayout(cfar_misc_layout)
 
@@ -1322,6 +1354,10 @@ class MainWindow(QtWidgets.QMainWindow):
         cfar_dc_layout = QtWidgets.QHBoxLayout()
         cfar_dc_layout.addWidget(QtWidgets.QLabel("DC Excl:"))
         self.txt_cfar_dc_excl = QtWidgets.QLineEdit("0")
+        self.txt_cfar_dc_excl.setToolTip(
+            "0 keeps zero Doppler. A positive value excludes stationary echoes, "
+            "including a stationary reflector. MTI can also suppress that target."
+        )
         cfar_dc_layout.addWidget(self.txt_cfar_dc_excl)
         btn_cfar_apply = QtWidgets.QPushButton("Apply Backend OS-CFAR")
         btn_cfar_apply.clicked.connect(self._apply_backend_settings)
@@ -2583,7 +2619,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self.lbl_status,
             f"Status: {freshness} {age:.1f}s | CH{frame.ch_id + 1} frame={frame.frame_id} "
             f"CFAR={frame.cfar_hits}/{frame.cfar_shown_hits} "
-            f"targets={cluster_count} md={md_status}"
+            f"candidates={cluster_count} md={md_status}"
         )
         self._set_status_label_text(
             self.lbl_buffer,
