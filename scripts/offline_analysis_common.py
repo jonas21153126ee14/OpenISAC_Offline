@@ -62,6 +62,8 @@ def discover_dataset_roots(selected: Path | str) -> list[Path]:
         root = manifest.parent.resolve()
         if "derived" in root.parts or "analysis" in root.parts:
             continue
+        if any(".partial" in part for part in root.relative_to(selected).parts):
+            continue
         if (root / "index.jsonl").is_file() and (root / "events.jsonl").is_file():
             roots.append(root)
     roots = sorted(set(roots))

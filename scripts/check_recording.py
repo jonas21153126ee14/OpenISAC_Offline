@@ -68,7 +68,13 @@ def inspect_recording(selected: Path) -> dict[str, Any]:
 
     live_message(f"檢查錄製資料夾：{selected}", level="PROGRESS")
     for root in roots:
-        loader = DatasetLoader(root, validate=False)
+        try:
+            loader = DatasetLoader(root, validate=False)
+        except Exception as exc:
+            _error(errors, "dataset_load_error", f"{root}: {exc}")
+            datasets.append({"root": str(root), "status": "invalid", "roles": {},
+                             "frame_count": 0, "nodes": [], "error": str(exc)})
+            continue
         manifest = loader.manifest
         dataset_id = str(manifest.get("dataset_id", root.name))
         profile = str(manifest.get("profile", "unknown"))
@@ -111,6 +117,7 @@ def inspect_recording(selected: Path) -> dict[str, Any]:
             "recorder_stats": stats,
             "config_snapshots": config_snapshots,
             "standalone_monostatic": standalone_monostatic,
+            "storage_integrity": getattr(loader, "storage_integrity", None),
         }
         datasets.append(summary)
         all_roles.update(roles)

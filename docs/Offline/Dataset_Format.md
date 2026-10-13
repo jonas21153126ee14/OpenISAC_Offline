@@ -1,7 +1,7 @@
 # OpenISAC Offline Dataset Format
 
 > Schema：`openisac-offline-dataset`  
-> Current version：`1.1`
+> Recorder version：`1.1`；無損壓縮儲存 version：`2.0`
 > Byte order：little-endian  
 > JSON encoding：UTF-8
 
@@ -16,6 +16,41 @@
 - 檔名代表固定 processing stage。
 - TX reference 必須保存 provenance。
 - 本機 capture index 與跨 node identity 分開。
+
+### 無損壓縮儲存（Dataset v2.0）
+
+錄製結束後使用 `scripts/compact_recording.py`。C++ Recorder 仍輸出 v1.1，
+壓縮不進入即時收發執行緒。新 Loader 同時讀取 v1.1 與 v2.0；舊 Loader
+會依 major version 拒絕 v2.0。Frame metadata 維持 v1.1，完全保留原位元組。
+
+```bash
+python3 scripts/compact_recording.py compact /data/run/bs /data/compact/bs
+python3 scripts/check_recording.py /data/compact/bs --output /data/compact_check.json
+python3 scripts/compact_recording.py verify /data/compact/bs
+python3 scripts/compact_recording.py restore /data/compact/bs /data/restored/bs
+```
+
+- 每次處理一個 Dataset；BS/UE 各自轉換，放在共同目錄後仍可執行兩端配對檢查。
+- `storage.json` 保存所有原始檔案的長度與 SHA-256，以及原始 `dataset.json`
+  的 base64 位元組。v2 header 保存 `storage.json` 的 SHA-256。
+- artifact 以最大 4 MiB 原始資料分塊；`tx_bits`、`tx_coded_bits`、
+  `rx_hard_bits` 使用 little-bit-order packbits，記錄原長度並檢查尾端零 padding。
+  其餘資料不改 dtype、浮點位元、NPY header、axis 或 processing stage。
+- 每塊使用 Zstd（含 checksum），若壓縮變大則保存未壓縮內容。以儲存內容
+  SHA-256 定址 `objects/`，共用前再次逐位元組比對；不同 frame 仍保留獨立身份。
+- 每塊檢查儲存長度/雜湊、還原長度/雜湊；每檔再驗證完整還原長度/雜湊，
+  防止缺塊、調序、截斷與同長度損毀。設定、事件、index、stats、metadata 原檔也驗證。
+- `DatasetLoader` 開啟壓縮資料時執行全量完整性檢查；讀取時僅將要求的 artifact
+  解壓到 RAM，不建立整份未壓縮磁碟快取。壓縮 artifact 的 `mmap_mode` 不生效。
+- 保留 `status`、recording counters、index 的歷史 `bytes`（錄製時大小）。
+  實際壓縮容量另列 `storage_integrity.stored_bytes`；不放寬 `health_ok`、
+  packet_sequence、raw coverage、CPI 或 `--require-analysis-ready` 的門檻。
+- 目的地必須不存在且位於來源以外。暫存目錄完整驗證及原檔逐 byte 比對後才
+  rename 發布；失敗不發布、不刪來源。還原也逐檔讀回驗證後才發布。
+- 轉換前保守預留完整原始容量另加至少 64 MiB 或 10% 的空間；不使用樂觀
+  壓縮率降低錄製前的容量預算。轉換完成仍保留來源，來源清理由使用者另行決定。
+
+直接開啟 `.bin/.npy` 的外部工具請先 `restore`，或改用 `DatasetLoader`。
 - OpenISAC C++ 內部的 `[symbol][subcarrier]` 在檔案中轉為規格統一的 `[subcarrier][symbol]`。
 
 ## 2. Canonical directory tree

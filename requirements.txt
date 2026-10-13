@@ -1,4 +1,5 @@
 numpy>=1.21.0
+zstandard>=0.22.0  # Lossless post-capture Dataset storage
 matplotlib>=3.5.0
 scipy
 optuna

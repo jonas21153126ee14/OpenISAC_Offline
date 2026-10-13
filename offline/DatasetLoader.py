@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import math
 import re
@@ -14,6 +15,7 @@ from typing import Any, Dict, Iterator, Optional
 import numpy as np
 
 from . import schema
+from .Storage import DatasetStorage, StorageError, VERSION as STORAGE_VERSION
 
 _FRAME_DIR_RE = re.compile(r"^frame([0-9]{9})$")
 _SUPPORTED_MAJOR = schema.major_version(schema.DATASET_VERSION)
@@ -105,6 +107,7 @@ class OfflineFrame:
     path: Path
     index_entry: Dict[str, Any]
     metadata: Dict[str, Any]
+    storage: Optional[DatasetStorage] = field(default=None, repr=False, compare=False)
 
     @property
     def identity(self) -> Dict[str, Any]:
@@ -141,7 +144,7 @@ class OfflineFrame:
         frame_root = self.path.resolve()
         if not _is_within(artifact_path, frame_root):
             raise ArtifactValidationError(f"Artifact '{name}' path escapes frame directory: {rel_path}")
-        if not artifact_path.exists():
+        if not artifact_path.exists() and not (self.storage and self.storage.contains(artifact_path)):
             raise MissingArtifactError(f"Artifact '{name}' declared but missing: {rel_path}")
         return artifact_path
 
@@ -150,14 +153,18 @@ class OfflineFrame:
         if info is None:
             return None
         path = self._artifact_path(name, info)
-        return np.load(path, mmap_mode=mmap_mode)
+        if self.storage:
+            # Compressed objects cannot be memory-mapped. Only the requested
+            # artifact is materialized in RAM, with no full-dataset disk cache.
+            return np.load(io.BytesIO(self.storage.read_bytes(path)), allow_pickle=False)
+        return np.load(path, mmap_mode=mmap_mode, allow_pickle=False)
 
     def load_bytes(self, name: str, required: bool = False) -> Optional[bytes]:
         info = self._get_artifact_info_required(name, required=required)
         if info is None:
             return None
         path = self._artifact_path(name, info)
-        return path.read_bytes()
+        return self.storage.read_bytes(path) if self.storage else path.read_bytes()
 
     def load_iq(
         self,
@@ -173,7 +180,8 @@ class OfflineFrame:
         if not isinstance(sample_count, int) or sample_count < 0:
             raise ArtifactValidationError(f"Artifact '{name}' must declare non-negative integer sample_count")
         expected_size = sample_count * 2 * np.dtype(schema.FLOAT32_LE).itemsize
-        actual_size = path.stat().st_size
+        raw = self.storage.read_bytes(path) if self.storage else None
+        actual_size = len(raw) if raw is not None else path.stat().st_size
         if actual_size != expected_size:
             raise ArtifactValidationError(
                 f"Artifact '{name}' size mismatch: expected {expected_size} bytes, got {actual_size} bytes"
@@ -185,6 +193,8 @@ class OfflineFrame:
         complex_dtype = np.dtype(schema.COMPLEX64_LE)
         if sample_count == 0:
             return np.empty(0, dtype=complex_dtype)
+        if raw is not None:
+            return np.frombuffer(raw, dtype=complex_dtype, count=sample_count)
         if mmap_mode is None:
             iq = np.fromfile(path, dtype=complex_dtype, count=sample_count)
             if iq.size != sample_count:
@@ -209,6 +219,8 @@ class DatasetLoader:
         self._frames_by_identity: dict[tuple[str, str, int], OfflineFrame] = {}
         self._report = ValidationReport()
         self._validated = False
+        self.storage: Optional[DatasetStorage] = None
+        self.storage_integrity: Optional[Dict[str, Any]] = None
         self._load()
         self._validated = True
         if validate and self._report.has_errors:
@@ -330,6 +342,13 @@ class DatasetLoader:
             major, minor = _parse_version(version)
         except ValueError as exc:
             raise SchemaVersionError(str(exc)) from exc
+        if version == STORAGE_VERSION:
+            try:
+                self.storage = DatasetStorage(self.root, manifest)
+                self.storage_integrity = self.storage.verify()
+            except (StorageError, OSError, KeyError, TypeError) as exc:
+                raise ArtifactValidationError(f"Lossless storage validation failed: {exc}") from exc
+            return manifest
         if major != _SUPPORTED_MAJOR:
             raise SchemaVersionError(
                 f"Unsupported dataset major version {major}, supported major is {_SUPPORTED_MAJOR}"
@@ -433,7 +452,7 @@ class DatasetLoader:
         metadata = _load_json_object(metadata_path, "metadata.json")
         self._validate_frame_metadata(metadata=metadata, metadata_path=metadata_path, entry=entry)
         self._validate_artifacts(frame_dir=frame_dir, metadata=metadata)
-        return OfflineFrame(path=frame_dir, index_entry=dict(entry), metadata=metadata)
+        return OfflineFrame(path=frame_dir, index_entry=dict(entry), metadata=metadata, storage=self.storage)
 
     def _validate_frame_metadata(self, metadata: Dict[str, Any], metadata_path: Path, entry: Dict[str, Any]) -> None:
         if metadata.get("schema") != schema.FRAME_SCHEMA:
@@ -1095,12 +1114,16 @@ class DatasetLoader:
                 raise ArtifactValidationError(
                     f"Artifact '{artifact_name}' path must stay inside frame directory: {info.get('path')}"
                 )
-            if not artifact_path.exists():
+            if self.storage and not self.storage.contains(artifact_path):
+                raise ArtifactValidationError(f"Artifact absent from storage inventory: {artifact_name}")
+            if not artifact_path.exists() and not (self.storage and self.storage.contains(artifact_path)):
                 raise MissingArtifactError(f"Artifact '{artifact_name}' declared but missing: {artifact_path}")
 
             dtype = info.get("dtype")
+            raw = self.storage.read_bytes(artifact_path) if self.storage else None
             if str(info.get("path", "")).endswith(".npy"):
-                arr = np.load(artifact_path, mmap_mode="r")
+                arr = (np.load(io.BytesIO(raw), allow_pickle=False) if raw is not None
+                       else np.load(artifact_path, mmap_mode="r", allow_pickle=False))
                 if isinstance(dtype, str) and dtype != arr.dtype.str:
                     raise ArtifactValidationError(
                         f"Artifact '{artifact_name}' dtype mismatch: metadata={dtype}, actual={arr.dtype.str}"
@@ -1221,13 +1244,13 @@ class DatasetLoader:
                         )
             else:
                 if artifact_name in _BIT_ARTIFACT_KEYS:
-                    with artifact_path.open("rb") as bit_file:
+                    with (io.BytesIO(raw) if raw is not None else artifact_path.open("rb")) as bit_file:
                         while True:
                             chunk = bit_file.read(_BIT_VALIDATION_CHUNK_BYTES)
                             if not chunk:
                                 break
-                            raw = np.frombuffer(chunk, dtype=np.uint8)
-                            if np.logical_and(raw != 0, raw != 1).any():
+                            bit_values = np.frombuffer(chunk, dtype=np.uint8)
+                            if np.logical_and(bit_values != 0, bit_values != 1).any():
                                 raise ArtifactValidationError(
                                     f"Artifact '{artifact_name}' must contain only 0/1 bits"
                                 )
@@ -1238,8 +1261,16 @@ class DatasetLoader:
                             f"Artifact '{artifact_name}' must declare non-negative integer sample_count"
                         )
                     expected_size = sample_count * 2 * np.dtype(schema.FLOAT32_LE).itemsize
-                    actual_size = artifact_path.stat().st_size
+                    actual_size = len(raw) if raw is not None else artifact_path.stat().st_size
                     if expected_size != actual_size:
+                        raise ArtifactValidationError(
+                            f"Artifact '{artifact_name}' size mismatch: expected {expected_size}, actual {actual_size}"
+                        )
+                elif isinstance(dtype, str) and info.get("shape") is not None:
+                    shape = _parse_shape(info["shape"], artifact_name)
+                    expected_size = math.prod(shape) * np.dtype(dtype).itemsize
+                    actual_size = len(raw) if raw is not None else artifact_path.stat().st_size
+                    if actual_size != expected_size:
                         raise ArtifactValidationError(
                             f"Artifact '{artifact_name}' size mismatch: expected {expected_size}, actual {actual_size}"
                         )
