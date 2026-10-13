@@ -1,0 +1,192 @@
+# 1014 手動錄製：QPSK / 移動：一人沿固定路線靠近／遠離 BS；記下路線及起止時間。
+# 將本組 BS.yaml、UE.yaml、capture_manifest.json 一起複製到兩台 PC 的執行目錄。
+# 從各自執行目錄啟動 BS / UE；本設定不需要 .py 設定產生器。
+# 固定資料星座與均勻功率；pilot / 同步 / 封包控制欄位仍依原協定。
+# 三種星座共用 experiment_tx_rms=0.05；這是數位 RMS，不是實測 RF dBm。
+# 先核對 IP、頻率、gain 與 BS alignment；天線、場地及增益在九組之間固定。
+# max_frames=16000 約為 60 秒連續 radio frames；各 role 計數及共同窗口仍看實錄。
+# sender 結束後對 UE / BS 各按一次 Ctrl-C，等待 writer 正常退出。
+# 重錄前更新兩端 dataset_id、output_dir 與 manifest run_id，避免既有 Dataset 衝突。
+# ===== 01. Radio Backend =====
+radio:
+  radio_backend: uhd  # Physical USRP; do not start ChannelSimulator
+
+# ===== 02. Channel Simulator =====
+# Not used with the UHD radio backend.
+
+# ===== 03. RF / Sampling =====
+rf_sampling:
+  sample_rate: 30720000  # Verified N310 baseband sample rate (Hz)
+  bandwidth: 30720000  # Analog bandwidth (Hz), usually same as sample_rate
+
+# ===== 04. USRP Device =====
+usrp_device:
+  device_args: "type=n3xx, addr=192.168.20.2, master_clock_rate=122.88e6, num_recv_frames=2048, num_send_frames=2048"  # Local PC's N310 SFP1
+
+# ===== 05. Clock / Time Sources =====
+clock_time:
+  clock_source: internal  # Global clock source; internal/external/gpsdo
+  time_source: internal  # Independent local epoch; no shared PPS
+
+# ===== 06. OFDM Frame =====
+ofdm_frame:
+  fft_size: 1024  # FFT size (subcarrier count)
+  cp_length: 128  # Cyclic prefix length (samples)
+  sync_pos: 1  # Sync symbol index in one frame
+  enable_sec_sync_symbol: true  # Reserve sync_pos-1 as a duplicate ZC sync symbol
+  enable_cfo_training_sequence: true  # Reserve sync_pos+1 as a repeated CFO training field
+  cfo_training_period_samples: 16  # Repetition period of CFO training field in samples
+  num_symbols: 100  # Number of OFDM symbols per frame
+  sensing_symbol_num: 100  # Number of symbols used in sensing processing
+  zc_root: 29  # Zadoff-Chu root for sync/preamble
+  pilot_positions: [571, 631, 692, 752, 812, 872, 933, 993, 29, 89, 150, 210, 270, 330, 391, 451]  # Comb-pilot subcarrier indices
+  midframe_pilot_symbols: [20, 40, 60, 80]  # Mid-frame BPSK pilot symbol indices; comb-pilot RE keep comb-pilot sequence
+  midframe_pilot_seed: 1296453708  # Deterministic mid-frame BPSK pilot seed; must match TX/RX
+
+# ===== 07. Power Control =====
+power_control:
+  enabled: true  # 使用固定星座／功率配置；Offline Recorder 不會修改此開關
+  optimizer_enabled: false  # 本組錄製固定基準，不在錄製途中重分配功率
+  dynamic_enabled: false  # BS / UE 直接載入相同固定 plan，無公告或動態切換
+  experiment_tx_rms: 0.05  # 三種星座固定完整 TX frame 數位 RMS；超出削波上限會拒絕
+  plan_id: 101402  # 同星座各場景共用；BS / UE 必須相同
+  activation_frame: 0  # 固定配置從啟動即生效
+  sensing_mode: MF  # 配置 metadata；完整 channel 仍可供離線 MF / RF 比較
+  default_constellation: QPSK
+  default_power_linear: 1.0  # 所有資料子載波均勻配置，平均係數為 1
+  minimum_average_rate: 2.0  # 固定星座的 bits/RE，不是有效 Mbps
+  ber_threshold: 0.0001  # 配置 metadata，不保證現場 BER；以實錄封包／bits 驗證
+  coherent_symbols: 100
+
+# ===== 08. CUDA =====
+cuda:
+  cuda_mod_pipeline_slots: 3  # Number of CUDA modulation pipeline slots
+
+# ===== 09. Downlink =====
+downlink:
+  center_freq: 3500000000  # RF center frequency (Hz)
+  tx_gain: 50  # BS TX RF gain（dB），依使用者指定；不是輸出功率 dBm
+  tx_channel: 0  # TX channel index on USRP
+  tx_device_args: ""  # TX-specific args (empty = use device_args)
+  tx_clock_source: ""  # TX clock source override (optional)
+  tx_time_source: ""  # TX time source override (optional)
+  wire_format_tx: sc16  # TX wire format; sc16/sc8
+  arq_enabled: false  # Enable downlink ARQ on the BS transmitter
+  arq_window_packets: 256  # Downlink ARQ outstanding packet window [1, 32767]
+  arq_retransmit_timeout_ms: 100  # Downlink ARQ retransmit timeout in ms
+  arq_max_retries: 5  # Downlink ARQ max retransmit retries; 0 = unlimited within window
+
+# ===== 10. Uplink =====
+uplink:
+  enabled: false  # Downlink-only: no uplink RX, communication CSI feedback, or UE ACK
+  duplex_mode: tdd  # No uplink window is reserved when uplink is disabled
+  symbol_start: 0  # Inactive because symbol_count is zero
+  symbol_count: 0  # No TDD uplink symbols
+  guard_symbols: 0  # No uplink guard symbols
+  bs_dl_ul_timing_diff: 50  # BS DL/UL timing difference (samples) — also adjustable at runtime via DUTI
+  ertm_to_enable: false  # Enable eRTM TO estimation payloads and UE-side TO logs
+  ertm_report_interval_frames: 32  # BS eRTM payload/report cadence in downlink frames
+  rx_channel: 0  # Uplink RX channel index on USRP
+  rx_wire_format: sc16  # Uplink RX wire format; sc16/sc8
+  rx_device_args: ""  # Uplink RX-specific args (empty = use TX/shared device)
+  rx_clock_source: ""  # Uplink RX clock source override (optional)
+  rx_time_source: ""  # Uplink RX time source override (optional)
+  rx_agc_enable: false  # Enable uplink hardware RX AGC driven by delay-spectrum peak
+  rx_agc_low_threshold_db: 14.0  # Increase uplink RX gain when filtered delay-spectrum peak falls below this threshold (dB)
+  rx_agc_high_threshold_db: 16.0  # Decrease uplink RX gain when filtered delay-spectrum peak rises above this threshold (dB)
+  rx_agc_max_step_db: 1.0  # Maximum uplink RX gain step per AGC update (dB)
+  rx_agc_update_frames: 4  # Apply uplink AGC at most once every N processed frames
+  arq_enabled: false  # Enable uplink ARQ on the BS receiver
+  arq_ordered_delivery: false  # Buffer uplink packets for in-order UDP delivery
+  arq_window_packets: 256  # Uplink ARQ receive/reorder window [1, 32767]
+  arq_feedback_interval_ms: 10  # Uplink ARQ ACK feedback interval in ms
+
+# ===== 11. Sync / Tracking =====
+# UE-only section; the BS does not read sync_tracking settings.
+
+# ===== 12. Sensing =====
+sensing:
+  rx_wire_format: sc16  # Sensing RX default wire format; sc16/sc8
+  rx_device_args: ""  # Default sensing RX args (empty = use device_args)
+  rx_clock_source: ""  # Sensing RX clock source override (optional)
+  rx_time_source: ""  # Sensing RX time source override (optional)
+  rx_channel_count: 1  # Number of sensing RX channels (0 disables sensing RX)
+  rx_channels:
+    - usrp_channel: 0  # USRP RX channel index for this sensing path
+      device_args: ""  # Per-channel USRP args override (optional)
+      clock_source: ""  # Per-channel clock source override (optional)
+      time_source: ""  # Per-channel time source override (optional)
+      wire_format: ""  # Per-channel wire format override (optional)
+      rx_gain: 40  # Fixed bring-up RX gain; calibrate without exceeding the N310 input limit
+      alignment: 85  # 延遲對齊（samples），依使用者指定
+      rx_antenna: RX2  # RF0 channel-0 RX2 port; not a second UHD channel
+      enable_system_delay_estimation: false  # If true, this channel runs delay estimation only and disables sensing pipeline
+      rx_cpu_core: 4  # Replace with -1 if the BS PC has fewer cores
+      processing_cpu_core: 5  # Replace with -1 if the BS PC has fewer cores
+  range_fft_size: 1024  # Range FFT size
+  doppler_fft_size: 100  # Doppler FFT size
+  output_mode: dense  # dense or compact_mask
+  backend_processing_enabled: true  # 保存 runtime RD 與完整感測 channel
+  mti_enabled: false  # 空場與移動皆保留未濾除靜態雜波的基準
+  view_range_bins: 1024  # 不裁切錄製的 RD
+  view_doppler_bins: 100
+  symbol_stride: 20  # Default STRD applied at startup before runtime commands
+  symbol_offset: 3  # Select data symbols 3, 23, 43, 63, 83; avoid sync/training/mid-frame pilots
+  paired_frame_queue_size: 64  # Per-channel RX/TX pairing queue capacity; keep above tx_circular_buffer_size for RX startup/alignment headroom
+
+# ===== 13. Measurement =====
+# No explicit measurement overrides in this profile; program defaults apply.
+
+# ===== 14. Network Output =====
+network_output:
+  udp_input_ip: 0.0.0.0  # BS downlink payload UDP bind IP
+  udp_input_port: 50000  # BS downlink payload UDP bind port
+  mono_sensing_ip: 0.0.0.0  # Monostatic sensing ZMQ listen IP
+  mono_sensing_port: 8888  # Monostatic sensing ZMQ listen port
+  mono_sensing_output_enabled: true  # Publish live monostatic RD to the BS viewer on port 8888
+  uplink_channel_ip: 0.0.0.0  # Uplink channel-estimate ZMQ listen IP
+  uplink_channel_port: 12358  # Uplink channel-estimate output port
+  uplink_pdf_ip: 0.0.0.0  # Uplink delay-spectrum ZMQ listen IP
+  uplink_pdf_port: 12359  # Uplink delay-spectrum output port
+  uplink_constellation_ip: 0.0.0.0  # Uplink constellation ZMQ listen IP
+  uplink_constellation_port: 12356  # Uplink constellation output port
+  control_port: 9999  # ZMQ port for runtime control commands
+
+# ===== 15. CPU Cores =====
+cpu_cores:
+  affinity_mode: auto  # auto reserves system cores; manual uses the explicit CPU IDs below
+  reserved_physical_cores: 2  # auto: reserve entire physical cores, including SMT siblings
+  downlink_cpu_cores: [1, 2, 3]  # Replace unavailable cores with -1
+  uplink_cpu_cores: []  # BS uplink CPU cores: [RX sample ingest, OFDM/LLR processing, LDPC decode + UDP output]
+  main_cpu_core: 6  # Main-thread CPU core (-1 disables explicit binding)
+
+# ===== 16. Logging (hierarchical module filter) =====
+logging:
+  default_level: warn  # off|error|warn|info|debug — global default; Error always prints when force_error=true
+  timestamps: true  # Prefix each line with local HH:MM:SS.uuuuuu
+  force_error: true  # Always emit Error (unrecoverable failures only)
+  modules: {offline: info, sync: info, radio: info}  # 保存錄製與同步狀態
+
+# ===== 17. Runtime / Debug =====
+# No explicit runtime overrides in this profile; program defaults apply.
+
+# ===== 18. Offline Recorder =====
+offline_recorder:
+  enable: true  # 手動開啟錄製；不改動上面的 Power Control 配置
+  output_dir: ./data/1014/qpsk_moving01
+  dataset_id: 1014_qpsk_moving01_bs
+  node_id: bs0
+  profile: isac_full
+  queue_capacity_frames: 256
+  start_trigger: first_payload  # 收到／送出第一筆 payload 後開始主要 role 錄製
+  start_frame: 0
+  max_frames: 16000  # 各 role 的上限；達上限不代表 RF 已停止
+  frame_stride: 1
+  drop_policy: stop_recording  # queue 滿即停止錄製；仍需停止 RF 並檢查 recorder_stats
+  save_raw_iq: true
+  save_grid: true
+  save_bits: true
+  save_channel: true
+  save_llr: true
+  save_rd: true
+  yaml_snapshots: [BS.yaml, UE.yaml, capture_manifest.json]
