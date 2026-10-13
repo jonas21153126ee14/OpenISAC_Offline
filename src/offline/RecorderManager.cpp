@@ -375,6 +375,7 @@ std::string link_direction(CaptureRole role) {
     case CaptureRole::BsDownlinkTx:
     case CaptureRole::UeDownlinkRx:
     case CaptureRole::UeSyncSearchRx:
+    case CaptureRole::UeRawStreamRx:
         return "downlink";
     case CaptureRole::UeUplinkTx:
     case CaptureRole::BsUplinkRx:
@@ -700,6 +701,16 @@ std::optional<std::uint64_t> RecorderManager::reserve_sensing_pair(
                 1, std::memory_order_relaxed);
         }
     }
+}
+
+std::optional<std::uint64_t> RecorderManager::reserve_rx_stream() noexcept {
+    if (!accepting() || !config_.capture_rx_stream_raw_iq) return std::nullopt;
+    auto index = next_rx_stream_index_.load(std::memory_order_relaxed);
+    if (index >= config_.rx_stream_max_batches) return std::nullopt;
+    next_rx_stream_index_.store(index + 1, std::memory_order_relaxed); // RX thread only
+    frames_considered_.fetch_add(1, std::memory_order_relaxed);
+    frames_selected_.fetch_add(1, std::memory_order_relaxed);
+    return index;
 }
 
 std::optional<std::uint64_t> RecorderManager::reserve_pre_sync(

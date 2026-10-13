@@ -942,6 +942,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self._md_colormap = pg.colormap.get("turbo")
         self._rd_levels = (-80.0, 0.0)
         self._md_levels = (-80.0, 0.0)
+        self._md_initial_fit_pending = True
+        self._md_fit_after_warmup = True
         self._frame_counter = 0
         self._last_fps_ts = time.time()
         self._control_panel_width = 520
@@ -1058,8 +1060,8 @@ class MainWindow(QtWidgets.QMainWindow):
         plot_layout.addWidget(self.rd_plot, stretch=3)
 
         self.md_plot = pg.PlotWidget(title="Micro-Doppler Spectrum")
-        self.md_plot.setLabel("left", "Doppler")
-        self.md_plot.setLabel("bottom", "Time")
+        self.md_plot.setLabel("left", "Doppler (cycles/sample)")
+        self.md_plot.setLabel("bottom", "Slow-time sample")
         self.md_plot.showGrid(x=True, y=True, alpha=0.2)
         self.md_img = pg.ImageItem(axisOrder="row-major")
         self.md_img.setLookupTable(self._md_colormap.getLookupTable())
@@ -1182,6 +1184,9 @@ class MainWindow(QtWidgets.QMainWindow):
         colors.addWidget(apply_colors)
         colors.addWidget(self.fit_colors_button)
         control_layout.addLayout(colors)
+        self.md_scale_status = QtWidgets.QLabel("MD: first valid spectrum sets the color range once")
+        self.md_scale_status.setWordWrap(True)
+        control_layout.addWidget(self.md_scale_status)
 
         channel_row = QtWidgets.QHBoxLayout()
         channel_row.addWidget(QtWidgets.QLabel("Display CH:"))
@@ -1193,8 +1198,9 @@ class MainWindow(QtWidgets.QMainWindow):
         control_layout.addSpacing(16)
 
         range_bin_row = QtWidgets.QHBoxLayout()
-        range_bin_row.addWidget(QtWidgets.QLabel("Range Bin:"))
+        range_bin_row.addWidget(QtWidgets.QLabel("MD Range Bin:"))
         self.txt_range_bin = QtWidgets.QLineEdit("0")
+        self.txt_range_bin.setToolTip("Micro-Doppler uses this one range bin. Select the target's RD bin; 0 can contain TX leakage.")
         btn_set_range_bin = QtWidgets.QPushButton("Set")
         btn_set_range_bin.clicked.connect(self._set_range_bin)
         range_bin_row.addWidget(self.txt_range_bin)
@@ -1278,6 +1284,7 @@ class MainWindow(QtWidgets.QMainWindow):
         control_layout.addWidget(self.cfar_note)
 
         self.btn_mti = QtWidgets.QPushButton("MTI")
+        self.btn_mti.setToolTip("Rejects low Doppler, including slow targets. Keep OFF for the frozen Q/D comparison.")
         self.btn_mti.setCheckable(True)
         self.btn_mti.clicked.connect(self._toggle_mti)
         self._update_toggle_style(self.btn_mti, False)
@@ -1459,6 +1466,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.timer.start(50)
 
     def _apply_color_levels(self):
+        self._md_initial_fit_pending = False
+        self._md_fit_after_warmup = False
         for key, inputs in self.color_level_inputs.items():
             low, high = (widget.value() for widget in inputs)
             if low >= high:
@@ -1584,6 +1593,7 @@ class MainWindow(QtWidgets.QMainWindow):
             print("Invalid range bin")
             return
         self.txt_range_bin.setText(str(value))
+        self.txt_md_range.setText(str(value))
         self.runtime.send_control_command(b"MDRB", value)
 
     def _set_delay_view_bins(self) -> None:
@@ -1680,6 +1690,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.runtime.send_control_command(b"CFSD", suppress_d)
         self.runtime.send_control_command(b"CFSR", suppress_r)
         self.runtime.send_control_command(b"MDRB", md_range_bin)
+        self.txt_range_bin.setText(str(md_range_bin))
+        self.txt_md_range.setText(str(md_range_bin))
         self.runtime.request_viewer_params()
 
     def _get_display_channel_runtime(self) -> ChannelState | None:
@@ -2593,6 +2605,19 @@ class MainWindow(QtWidgets.QMainWindow):
 
             if frame.md is not None and getattr(frame.md, "size", 0) > 0:
                 self.md_plot.setTitle("Micro-Doppler Spectrum")
+                finite_md = np.asarray(frame.md)[np.isfinite(frame.md)]
+                if self._md_initial_fit_pending and finite_md.size:
+                    # Backend MD is already in dB. Fit its absolute values once;
+                    # retain this scale afterwards so power changes stay visible.
+                    self._md_levels = spectrum_db_levels(finite_md)
+                    for widget, value in zip(self.color_level_inputs["md"], self._md_levels):
+                        widget.setValue(value)
+                    self.md_colorbar.setLevels(values=self._md_levels)
+                    self._md_initial_fit_pending = False
+                clipped = float(np.mean(finite_md >= self._md_levels[1])) if finite_md.size else 0.0
+                self.md_scale_status.setText(
+                    f"MD: {clipped:.1%} above color maximum; use Fit colors once" if clipped > .1 else
+                    "MD: fixed dB scale; select the target's MD Range Bin (0 may contain leakage)")
                 self.md_img.setImage(frame.md, autoLevels=False)
                 self.md_img.setLevels(self._md_levels)
                 if frame.md_extent is not None and len(frame.md_extent) == 4:
@@ -2603,6 +2628,10 @@ class MainWindow(QtWidgets.QMainWindow):
             else:
                 self.md_img.clear()
                 self.md_plot.setTitle("Micro-Doppler - no backend data")
+                if self._md_fit_after_warmup:
+                    # A new range bin/MTI/stride clears the backend STFT. Fit
+                    # its new spectrum after warmup, not an old queued image.
+                    self._md_initial_fit_pending = True
 
             self.update_top_targets_text(frame)
             self._last_render_key = render_key

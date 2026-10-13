@@ -11,6 +11,39 @@ namespace {
 constexpr std::size_t kAllResources = static_cast<std::size_t>(-1);
 constexpr float kMaxAbsLlr = 1.0e6F;
 
+constexpr auto shuffle_thresholds() {
+    std::array<std::uint64_t, 257> result{};
+    for (std::uint64_t n = 1; n < result.size(); ++n)
+        result[n] = (std::uint64_t{0} - n) % n;
+    return result;
+}
+constexpr auto kShuffleThresholds = shuffle_thresholds();
+
+#if defined(__SIZEOF_INT128__)
+constexpr auto shuffle_reciprocals() {
+    std::array<std::uint64_t, 257> result{};
+    for (std::uint64_t n = 2; n < result.size(); ++n)
+        result[n] = std::numeric_limits<std::uint64_t>::max() / n;
+    return result;
+}
+constexpr auto kShuffleReciprocals = shuffle_reciprocals();
+#endif
+
+std::uint64_t shuffle_remainder(std::uint64_t word, std::size_t bound) {
+#if defined(__SIZEOF_INT128__)
+    // floor((2^64-1)/bound) underestimates the quotient by at most one.
+    // One correction therefore gives exactly word % bound, without a hardware
+    // divide per shuffled label. Rejection sampling and PRNG draws stay intact.
+    __extension__ using Wide = unsigned __int128;
+    const auto quotient = static_cast<std::uint64_t>(
+        (static_cast<Wide>(word) * kShuffleReciprocals[bound]) >> 64U);
+    const auto remainder = word - quotient * bound;
+    return remainder >= bound ? remainder - bound : remainder;
+#else
+    return word % bound;
+#endif
+}
+
 std::size_t checked_subcarrier(
     const AllocationPlan& plan,
     const std::vector<int>& resource_subcarriers,
@@ -165,7 +198,7 @@ std::complex<float> modulate_idle_reference(
 }
 
 IdleConstellationSequence::IdleConstellationSequence(std::size_t subcarriers)
-    : channels_(subcarriers) {}
+    : channels_(subcarriers), scaled_alphabets_(subcarriers) {}
 
 std::uint64_t IdleConstellationSequence::random_word(Channel& channel) {
     // SplitMix64: explicitly specified operations keep replay independent of
@@ -177,15 +210,30 @@ std::uint64_t IdleConstellationSequence::random_word(Channel& channel) {
 }
 
 void IdleConstellationSequence::shuffle(Channel& channel) {
+    if (channel.count == 4) {
+        // QPSK is the common RF/Rmin=2 allocation. Preserve the exact generic
+        // Fisher-Yates sequence while making all divisors compile-time constants;
+        // variable 64-bit division in every four-symbol cycle is costly at RF rate.
+        channel.labels[0] = 0;
+        channel.labels[1] = 1;
+        channel.labels[2] = 2;
+        channel.labels[3] = 3;
+        std::swap(channel.labels[3], channel.labels[random_word(channel) & 3U]);
+        std::uint64_t word;
+        do { word = random_word(channel); } while (word < UINT64_C(1));
+        std::swap(channel.labels[2], channel.labels[word % UINT64_C(3)]);
+        std::swap(channel.labels[1], channel.labels[random_word(channel) & 1U]);
+        channel.cursor = 0;
+        return;
+    }
     for (std::size_t i = 0; i < channel.count; ++i) {
         channel.labels[i] = static_cast<std::uint16_t>(i);
     }
     for (std::size_t size = channel.count; size > 1; --size) {
-        const auto bound = static_cast<std::uint64_t>(size);
-        const auto threshold = (std::uint64_t{0} - bound) % bound;
+        const auto threshold = kShuffleThresholds[size];
         std::uint64_t word;
         do { word = random_word(channel); } while (word < threshold);
-        std::swap(channel.labels[size - 1], channel.labels[word % bound]);
+        std::swap(channel.labels[size - 1], channel.labels[shuffle_remainder(word, size)]);
     }
     channel.cursor = 0;
 }
@@ -198,15 +246,18 @@ void IdleConstellationSequence::configure(const AllocationPlan& plan) {
     for (std::size_t sc = 0; sc < channels_.size(); ++sc) {
         auto& channel = channels_[sc];
         const auto& definition = constellation_definition(plan.constellation_ids[sc]);
-        if (definition.points.empty() || definition.points.size() > channel.alphabet.size()) {
+        if (definition.points.empty() || definition.points.size() > channel.labels.size()) {
             throw std::invalid_argument("idle sequence constellation size unsupported");
         }
         channel.count = definition.points.size();
+        const double scale = std::sqrt(checked_power(plan, sc));
         channel.random_state = plan.plan_id ^
             (UINT64_C(0xd1b54a32d192ed03) * (sc + 1U));
+        auto& alphabet = scaled_alphabets_[sc];
         for (std::size_t label = 0; label < channel.count; ++label) {
-            channel.alphabet[label] = modulate_payload_label(
-                plan, sc, static_cast<std::uint16_t>(label));
+            const auto point = definition.points[label].symbol;
+            alphabet[label] = {static_cast<float>(point.real() * scale),
+                               static_cast<float>(point.imag() * scale)};
         }
         shuffle(channel);
     }
@@ -216,7 +267,41 @@ std::complex<float> IdleConstellationSequence::next_symbol(std::size_t subcarrie
     auto& channel = channels_.at(subcarrier);
     if (channel.count == 0) throw std::logic_error("idle sequence is not configured");
     if (channel.cursor == channel.count) shuffle(channel);
-    return channel.alphabet[channel.labels[channel.cursor++]];
+    const auto label = channel.labels[channel.cursor++];
+    return scaled_alphabets_[subcarrier][label];
+}
+
+void IdleConstellationSequence::configure_resources(const std::vector<int>& subcarriers) {
+    std::vector<std::vector<std::size_t>> resources(channels_.size());
+    for (std::size_t i = 0; i < subcarriers.size(); ++i) {
+        const int sc = subcarriers[i];
+        if (sc < 0 || static_cast<std::size_t>(sc) >= channels_.size())
+            throw std::out_of_range("idle resource subcarrier is out of range");
+        resources[sc].push_back(i);
+    }
+    resources_ = std::move(resources);
+    resource_count_ = subcarriers.size();
+}
+
+void IdleConstellationSequence::fill_symbols(std::size_t first, std::complex<float>* output) {
+    if (resources_.size() != channels_.size() || first > resource_count_)
+        throw std::out_of_range("idle resource layout is not configured or offset is invalid");
+    if (first == resource_count_) return;
+    if (!output) throw std::invalid_argument("idle symbol output is null");
+    // Process one carrier at a time. Independent PRNG states mean
+    // this scheduling change leaves the emitted waveform bit-for-bit intact.
+    for (std::size_t sc = 0; sc < channels_.size(); ++sc) {
+        const auto& positions = resources_[sc];
+        auto it = std::lower_bound(positions.begin(), positions.end(), first);
+        if (it == positions.end()) continue;
+        auto& channel = channels_[sc];
+        if (!channel.count) throw std::logic_error("idle sequence is not configured");
+        const auto& alphabet = scaled_alphabets_[sc];
+        for (; it != positions.end(); ++it) {
+            if (channel.cursor == channel.count) shuffle(channel);
+            output[*it] = alphabet[channel.labels[channel.cursor++]];
+        }
+    }
 }
 
 PayloadMapResult map_payload_bits(

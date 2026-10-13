@@ -1,24 +1,29 @@
-# Two N310 / two PC SISO dynamic test: BS optimizes the downlink from reciprocal uplink CSI.
-# Uplink is enabled for CSI and plan ACK; ordinary downlink payload after ACK is required for activation.
-# ===== Radio backend =====
+# Two N310 / two PC SISO downlink-only: BS TX plus monostatic sensing with live RD.
+# BS optimizes from monostatic CSI and announces plans downlink; no uplink or UE ACK.
+# Independent internal clocks; UE uses downlink software sync and CFO/SRO tracking.
+
+# ===== 01. Radio Backend =====
 radio:
   radio_backend: uhd  # Physical USRP; do not start ChannelSimulator
 
-# ===== RF / Sampling =====
+# ===== 02. Channel Simulator =====
+# Not used with the UHD radio backend.
+
+# ===== 03. RF / Sampling =====
 rf_sampling:
   sample_rate: 30720000  # Verified N310 baseband sample rate (Hz)
   bandwidth: 30720000  # Analog bandwidth (Hz), usually same as sample_rate
 
-# ===== USRP Device Args =====
+# ===== 04. USRP Device =====
 usrp_device:
   device_args: "type=n3xx, addr=192.168.20.2, master_clock_rate=122.88e6, num_recv_frames=2048, num_send_frames=2048"  # Local PC's N310 SFP1
 
-# ===== Clock / Time Sources =====
+# ===== 05. Clock / Time Sources =====
 clock_time:
   clock_source: internal  # Global clock source; internal/external/gpsdo
   time_source: internal  # Independent local epoch; no shared PPS
 
-# ===== OFDM Frame =====
+# ===== 06. OFDM Frame =====
 ofdm_frame:
   fft_size: 1024  # FFT size (subcarrier count)
   cp_length: 128  # Cyclic prefix length (samples)
@@ -33,17 +38,19 @@ ofdm_frame:
   midframe_pilot_symbols: [20, 40, 60, 80]  # Mid-frame BPSK pilot symbol indices; comb-pilot RE keep comb-pilot sequence
   midframe_pilot_seed: 1296453708  # Deterministic mid-frame BPSK pilot seed; must match TX/RX
 
-# ===== Power Control master switch and mode selection =====
+# ===== 07. Power Control =====
 power_control:
   enabled: true
-  optimizer_enabled: true  # BS generates candidates after receiving UL and monostatic CSI
+  optimizer_enabled: true  # BS generates candidates from its own monostatic CSI
   optimizer_sensing_mode: MF
-  optimizer_sensing_csi_source: monostatic  # Monostatic CSI drives sensing; UL CSI enforces communication constraints
+  optimizer_sensing_csi_source: monostatic  # BS monostatic CSI is the only measured optimizer input
+  optimizer_monostatic_only: true  # Downlink-only optimization with a receive-only UE
+  optimizer_standalone_monostatic: false  # Announce to the UE instead of BS-local activation
   optimizer_average_power: 1.0
   optimizer_peak_power: 4.0
-  optimizer_minimum_average_rate: 4.0
-  optimizer_ber_threshold: 0.0001
-  optimizer_communication_noise: 0.000001  # Bring-up value; replace with calibrated hardware noise
+  optimizer_minimum_average_rate: 4.0  # Waveform-design rate floor; not measured UE throughput
+  optimizer_ber_threshold: 0.0001  # Synthetic communication model; does not guarantee measured UE BER
+  optimizer_communication_noise: 0.000001  # Monostatic-only mode overrides this with its synthetic model
   optimizer_coherent_symbols: 16
   optimizer_bilevel_max_iterations: 100
   optimizer_dual_search_rate_samples: 31
@@ -59,16 +66,19 @@ power_control:
   optimizer_activation_lead_frames: 64
   optimizer_plan_id_base: 3000
   dynamic_enabled: true
+  dynamic_announcement_only: true  # Repeat downlink plan announcements without UE ACK
   dynamic_announcement_interval_frames: 16
   dynamic_maximum_announcement_retries: 0
+  dynamic_minimum_announcements: 3
+  dynamic_announcement_guard_frames: 64
 
-# ===== CUDA =====
+# ===== 08. CUDA =====
 cuda:
   cuda_mod_pipeline_slots: 3  # Number of CUDA modulation pipeline slots
 
-# ===== Downlink =====
+# ===== 09. Downlink =====
 downlink:
-  center_freq: 2400000000  # RF center frequency (Hz)
+  center_freq: 3500000000  # RF center frequency (Hz)
   tx_gain: 0  # RF-safe bring-up value; raise only after connector-power verification
   tx_channel: 0  # TX channel index on USRP
   tx_device_args: ""  # TX-specific args (empty = use device_args)
@@ -80,13 +90,13 @@ downlink:
   arq_retransmit_timeout_ms: 100  # Downlink ARQ retransmit timeout in ms
   arq_max_retries: 5  # Downlink ARQ max retransmit retries; 0 = unlimited within window
 
-# ===== Uplink =====
+# ===== 10. Uplink =====
 uplink:
-  enabled: true  # Required for UL communication capture, CSI, and dynamic-plan ACK
-  duplex_mode: tdd  # Shared carrier with the configured uplink symbol window
-  symbol_start: 90  # TDD only; first uplink symbol in the downlink frame
-  symbol_count: 10  # TDD only; uplink window length in OFDM symbols; 0 disables TDD uplink
-  guard_symbols: 1  # TDD only; leading guard symbols inside the uplink window
+  enabled: false  # Downlink-only: no uplink RX, communication CSI feedback, or UE ACK
+  duplex_mode: tdd  # No uplink window is reserved when uplink is disabled
+  symbol_start: 0  # Inactive because symbol_count is zero
+  symbol_count: 0  # No TDD uplink symbols
+  guard_symbols: 0  # No uplink guard symbols
   bs_dl_ul_timing_diff: 50  # BS DL/UL timing difference (samples) — also adjustable at runtime via DUTI
   ertm_to_enable: false  # Enable eRTM TO estimation payloads and UE-side TO logs
   ertm_report_interval_frames: 32  # BS eRTM payload/report cadence in downlink frames
@@ -105,7 +115,10 @@ uplink:
   arq_window_packets: 256  # Uplink ARQ receive/reorder window [1, 32767]
   arq_feedback_interval_ms: 10  # Uplink ARQ ACK feedback interval in ms
 
-# ===== Sensing =====
+# ===== 11. Sync / Tracking =====
+# UE-only section; the BS does not read sync_tracking settings.
+
+# ===== 12. Sensing =====
 sensing:
   rx_wire_format: sc16  # Sensing RX default wire format; sc16/sc8
   rx_device_args: ""  # Default sensing RX args (empty = use device_args)
@@ -118,7 +131,7 @@ sensing:
       clock_source: ""  # Per-channel clock source override (optional)
       time_source: ""  # Per-channel time source override (optional)
       wire_format: ""  # Per-channel wire format override (optional)
-      rx_gain: 10  # Fixed bring-up RX gain; calibrate without exceeding the N310 input limit
+      rx_gain: 40  # Fixed bring-up RX gain; calibrate without exceeding the N310 input limit
       alignment: 67  # Per-channel timing alignment offset (samples)
       rx_antenna: RX2  # RF0 channel-0 RX2 port; not a second UHD channel
       enable_system_delay_estimation: false  # If true, this channel runs delay estimation only and disables sensing pipeline
@@ -127,17 +140,21 @@ sensing:
   range_fft_size: 1024  # Range FFT size
   doppler_fft_size: 100  # Doppler FFT size
   output_mode: dense  # dense or compact_mask
-  backend_processing_enabled: false  # Defer RD/CFAR/micro-Doppler analysis to the offline analyzer
+  backend_processing_enabled: true  # Compute live monostatic RD on the BS
   symbol_stride: 20  # Default STRD applied at startup before runtime commands
+  symbol_offset: 3  # Select data symbols 3, 23, 43, 63, 83; avoid sync/training/mid-frame pilots
   paired_frame_queue_size: 64  # Per-channel RX/TX pairing queue capacity; keep above tx_circular_buffer_size for RX startup/alignment headroom
 
-# ===== Network =====
+# ===== 13. Measurement =====
+# No explicit measurement overrides in this profile; program defaults apply.
+
+# ===== 14. Network Output =====
 network_output:
   udp_input_ip: 0.0.0.0  # BS downlink payload UDP bind IP
   udp_input_port: 50000  # BS downlink payload UDP bind port
   mono_sensing_ip: 0.0.0.0  # Monostatic sensing ZMQ listen IP
   mono_sensing_port: 8888  # Monostatic sensing ZMQ listen port
-  mono_sensing_output_enabled: false  # Disable live sensing ZMQ output; Power Control traffic remains enabled
+  mono_sensing_output_enabled: true  # Publish live monostatic RD to the BS viewer on port 8888
   uplink_channel_ip: 0.0.0.0  # Uplink channel-estimate ZMQ listen IP
   uplink_channel_port: 12358  # Uplink channel-estimate output port
   uplink_pdf_ip: 0.0.0.0  # Uplink delay-spectrum ZMQ listen IP
@@ -146,7 +163,7 @@ network_output:
   uplink_constellation_port: 12356  # Uplink constellation output port
   control_port: 9999  # ZMQ port for runtime control commands
 
-# ===== CPU Cores =====
+# ===== 15. CPU Cores =====
 cpu_cores:
   affinity_mode: auto  # auto reserves system cores; manual uses the explicit CPU IDs below
   reserved_physical_cores: 2  # auto: reserve entire physical cores, including SMT siblings
@@ -154,15 +171,17 @@ cpu_cores:
   uplink_cpu_cores: []  # BS uplink CPU cores: [RX sample ingest, OFDM/LLR processing, LDPC decode + UDP output]
   main_cpu_core: 6  # Main-thread CPU core (-1 disables explicit binding)
 
-# ===== Runtime / Debug =====
-# ===== Logging (hierarchical module filter) =====
+# ===== 16. Logging (hierarchical module filter) =====
 logging:
   default_level: warn  # off|error|warn|info|debug — global default; Error always prints when force_error=true
   timestamps: true  # Prefix each line with local HH:MM:SS.uuuuuu
   force_error: true  # Always emit Error (unrecoverable failures only)
   modules: {}  # Optional overrides, e.g. demod.ldpc: debug, cuda.demod: warn, ul_rx: warn
 
-# ===== Offline Recorder =====
+# ===== 17. Runtime / Debug =====
+# No explicit runtime overrides in this profile; program defaults apply.
+
+# ===== 18. Offline Recorder =====
 offline_recorder:
   enable: true
   output_dir: ./data/n310_monostatic_2usrp_siso_dynamic_power_control

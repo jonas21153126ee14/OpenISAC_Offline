@@ -137,6 +137,18 @@ inline AlignedVector generate_zc_freq(size_t fft_size, int zc_root) {
     return zc_freq;
 }
 
+inline AlignedVector mask_ofdm_spectrum(AlignedVector spectrum, const Config& cfg) {
+    if (cfg.ofdm.dc_null_active_subcarriers != 0) {
+        for (size_t k = 0; k < spectrum.size(); ++k)
+            if (!ofdm_subcarrier_active(cfg.ofdm, k)) spectrum[k] = {};
+    }
+    return spectrum;
+}
+
+inline AlignedVector generate_zc_freq(const Config& cfg, int zc_root) {
+    return mask_ofdm_spectrum(generate_zc_freq(cfg.ofdm.fft_size, zc_root), cfg);
+}
+
 inline int normalize_zc_root(int zc_root, size_t fft_size) {
     if (fft_size == 0) {
         return zc_root;
@@ -1401,6 +1413,59 @@ public:
         float* corrected_snr_linear_out = nullptr
     ) {
         H_est.resize(_fft_size);
+
+        // A partially occupied spectrum has no channel observation on DC/guard
+        // bins. Use LS only on observed carriers; passing zero-filled gaps
+        // through the full-band delay truncation would bias the band edges.
+        if (std::any_of(tx_zc.begin(), tx_zc.end(), [](const auto& v) {
+                return std::norm(v) < 1e-12f;
+            })) {
+            double signal_power = 0.0, noise_power = 0.0;
+            size_t signal_count = 0, noise_count = 0;
+            for (size_t k = 0; k < _fft_size; ++k) {
+                const float power = std::norm(tx_zc[k]);
+                if (power > 1e-12f) {
+                    H_est[k] = rx_symbol[k] * std::conj(tx_zc[k]) / power;
+                    signal_power += std::norm(rx_symbol[k]);
+                    ++signal_count;
+                } else {
+                    H_est[k] = {};
+                    if (k != 0) { // Receiver DC is not a noise-floor sample.
+                        noise_power += std::norm(rx_symbol[k]);
+                        ++noise_count;
+                    }
+                }
+            }
+            if (corrected_snr_linear_out != nullptr) {
+                double signal = signal_power / std::max<size_t>(signal_count, 1);
+                double noise = noise_power / std::max<size_t>(noise_count, 1);
+                // DC-only nulling leaves no uncontaminated guard bins. Estimate
+                // LS noise from out-of-CP impulse taps instead. A missing DC
+                // observation adds a constant across these taps; remove its
+                // mean for this diagnostic only, without changing H_est or IQ.
+                if (noise_count == 0 && signal_count + 1 == _fft_size &&
+                        cp_length < _fft_size / 2 && _fft_size - 2 * cp_length > 1) {
+                    std::copy(H_est.begin(), H_est.end(), _scratch_buf1.begin());
+                    fftwf_execute_dft(_ifft_plan,
+                        reinterpret_cast<fftwf_complex*>(_scratch_buf1.data()),
+                        reinterpret_cast<fftwf_complex*>(_scratch_buf2.data()));
+                    const size_t end = _fft_size - cp_length;
+                    const size_t count = end - cp_length;
+                    std::complex<double> mean{};
+                    for (size_t i = cp_length; i < end; ++i) mean += _scratch_buf2[i];
+                    mean /= static_cast<double>(count);
+                    double residual = 0.0, channel_power = 0.0;
+                    for (size_t i = cp_length; i < end; ++i)
+                        residual += std::norm(std::complex<double>(_scratch_buf2[i]) - mean);
+                    for (const auto& h : H_est) channel_power += std::norm(h);
+                    noise = residual / (static_cast<double>(_fft_size) * (count - 1));
+                    signal = channel_power / signal_count;
+                }
+                *corrected_snr_linear_out = static_cast<float>(
+                    std::max(1e-4, signal / std::max(noise, 1e-12) - 1.0));
+            }
+            return;
+        }
 
         // 1. LS Estimation into scratch_buf1
         #pragma omp simd simdlen(16)
@@ -4032,6 +4097,8 @@ public:
         }
     }
 
+    void reset_mti() { _mti_filter.reset(); }
+
     /**
      * @brief Channel estimation by safe complex division with in-place FFT shift.
      * Supports non-constant-modulus QAM/APSK and per-subcarrier power control.
@@ -4274,6 +4341,9 @@ public:
         out_cols = static_cast<uint32_t>(n_frames);
         out_spectrum.assign(kFftSize * n_frames, 0.0f);
 
+        float window_sum = 0.0f;
+        for (float weight : _window) window_sum += weight;
+        const float amplitude_scale = 1.0f / window_sum;
         const size_t half_fft = kFftSize / 2;
         for (size_t frame_idx = 0; frame_idx < n_frames; ++frame_idx) {
             const size_t start_idx = frame_idx * kStep;
@@ -4287,17 +4357,16 @@ public:
             for (size_t row = 0; row < kFftSize; ++row) {
                 const size_t shifted_row = (row + half_fft) % kFftSize;
                 out_spectrum[row * n_frames + frame_idx] =
-                    20.0f * std::log10(std::abs(_fft_out[shifted_row]) + 1e-12f);
+                    20.0f * std::log10(std::abs(_fft_out[shifted_row]) * amplitude_scale + 1e-12f);
             }
         }
 
-        const float x0 = 0.0f;
-        const float x1 = (n_frames > 1)
-            ? static_cast<float>((n_frames - 1) * kStep)
-            : 1.0f;
-        const float y0 = -0.5f;
-        const float y1 = (static_cast<float>(half_fft) - 1.0f) /
-            static_cast<float>(kFftSize);
+        // Image extents are pixel edges. Centres are STFT window centres in
+        // slow-time samples and fftshifted frequency bins in cycles/sample.
+        const float x0 = 0.5f * static_cast<float>(kWindowLength - 1) - 0.5f * kStep;
+        const float x1 = x0 + static_cast<float>(n_frames * kStep);
+        const float y0 = -0.5f - 0.5f / static_cast<float>(kFftSize);
+        const float y1 = 0.5f - 0.5f / static_cast<float>(kFftSize);
         out_extent = {x0, x1, y0, y1};
         return true;
     }
@@ -4352,6 +4421,35 @@ inline void extract_range_bin_trace(
     // No omp simd: strided (stride=range_fft_size) gather; scalar is equal-or-faster.
     for (size_t row = 0; row < num_symbols; ++row) {
         out_trace[row] = range_time_rows[row * stride + range_bin];
+    }
+}
+
+// Range FFT output already contains the per-CPI Doppler window. Undo that
+// envelope before concatenating CPIs for the continuous STFT, and remove the
+// coherent range-IFFT gain using the occupied carriers (not zero-padding size).
+inline void extract_micro_doppler_trace(
+    const std::complex<float>* range_time_rows,
+    size_t num_symbols,
+    size_t stride,
+    size_t range_bin,
+    const AlignedFloatVector& range_window,
+    const AlignedFloatVector& doppler_window,
+    AlignedVector& out_trace)
+{
+    out_trace.clear();
+    if (range_time_rows == nullptr || range_bin >= stride ||
+        num_symbols > doppler_window.size()) return;
+    float range_gain = 0.0f;
+    for (float weight : range_window) range_gain += weight;
+    if (!(range_gain > 1e-12f)) return;
+    out_trace.resize(num_symbols);
+    for (size_t row = 0; row < num_symbols; ++row) {
+        const float gain = range_gain * doppler_window[row];
+        if (!(gain > 1e-12f)) {
+            out_trace.clear();
+            return;
+        }
+        out_trace[row] = range_time_rows[row * stride + range_bin] / gain;
     }
 }
 

@@ -1,27 +1,31 @@
 # OpenISAC ready-to-run TDD simulation + full offline recording profile.
 # Copy this file to the build directory as UE.yaml before launching.
-# ===== Radio backend =====
+
+# ===== 01. Radio Backend =====
 radio:
   radio_backend: sim  # Radio I/O backend; uhd = real USRP, sim = channel simulator
 
-# ===== Channel simulator =====
+# ===== 02. Channel Simulator =====
 simulation:
   session: oisac_sim  # Shared-memory namespace used by BS, UE, and ChannelSimulator
-  sample_rate_offset_ppm: 0  # UE sample-clock offset relative to the BS clock in ppm
   pacing_enabled: true  # Pace simulator output to wall-clock sample time
+  sample_rate_offset_ppm: 0  # UE sample-clock offset relative to the BS clock in ppm
 
-# ===== RF / Sampling =====
+# ===== 03. RF / Sampling =====
 rf_sampling:
   sample_rate: 50000000  # Baseband sample rate (Hz)
   bandwidth: 50000000  # Analog bandwidth (Hz), usually same as sample_rate
   rx_agc_enable: false  # Enable hardware RX AGC driven by delay-spectrum peak
   rx_gain: 10  # RX gain (dB)
 
-# ===== USRP Device / Link =====
-usrp_device:
-  clock_source: internal  # Clock source; internal/external/gpsdo
+# ===== 04. USRP Device =====
+usrp_device: {}
 
-# ===== OFDM Frame =====
+# ===== 05. Clock / Time Sources =====
+clock_time:
+  clock_source: internal  # Global clock source; internal/external/gpsdo
+
+# ===== 06. OFDM Frame =====
 ofdm_frame:
   fft_size: 1024  # FFT size (subcarrier count)
   cp_length: 128  # Cyclic prefix length (samples)
@@ -37,14 +41,17 @@ ofdm_frame:
   midframe_pilot_symbols: [19, 39, 59, 79]  # Mid-frame BPSK pilot symbol indices; comb-pilot RE keep comb-pilot sequence
   midframe_pilot_seed: 1296453708  # Deterministic mid-frame BPSK pilot seed; must match TX/RX
 
-# ===== Static constellation / power allocation =====
+# ===== 07. Power Control =====
 # `enabled` is the master switch. Fixed plans must be identical to the BS.
 power_control:
   enabled: false  # false disables the complete Power Control system.
   optimizer_enabled: false  # UE never generates plans; keep false.
   dynamic_enabled: false  # true receives and acknowledges BS-generated plans.
 
-# ===== Downlink =====
+# ===== 08. CUDA =====
+# No explicit CUDA overrides in this profile; program defaults apply.
+
+# ===== 09. Downlink =====
 downlink:
   center_freq: 2400000000  # RF center frequency (Hz)
   rx_wire_format: sc16  # Downlink RX wire format; sc16/sc8
@@ -58,7 +65,7 @@ downlink:
   arq_window_packets: 256  # Downlink ARQ receive/reorder window [1, 32767]
   arq_feedback_interval_ms: 10  # Downlink ARQ ACK feedback interval in ms
 
-# ===== Uplink =====
+# ===== 10. Uplink =====
 uplink:
   enabled: true  # Enable UE-to-BS uplink / duplex path
   duplex_mode: tdd  # Uplink carrier/window scheme (tdd = shared downlink carrier with a symbol window, fdd = separate carrier with continuous full-frame uplink)
@@ -83,7 +90,7 @@ uplink:
   arq_retransmit_timeout_ms: 100  # Uplink ARQ retransmit timeout in ms
   arq_max_retries: 5  # Uplink ARQ max retransmit retries; 0 = unlimited within window
 
-# ===== Sync / Tracking =====
+# ===== 11. Sync / Tracking =====
 sync_tracking:
   sync_queue_size: 32  # Capacity of the sync-search batch queue
   sync_cfo_alias_search_range_hz: 800000.0  # Max absolute CFO range covered by sync alias search (Hz)
@@ -94,7 +101,7 @@ sync_tracking:
   akf_enable: true  # Enable adaptive Kalman filter for hardware error_ppm
   desired_peak_pos: 20  # Target delay-peak index for alignment
 
-# ===== Sensing =====
+# ===== 12. Sensing =====
 sensing:
   sensing_delay_correction_mode: los_tracking  # Sensing delay correction source: los_tracking or ertm_absolute
   bi_enabled: true  # Enable bistatic sensing processing pipeline
@@ -104,13 +111,13 @@ sensing:
   backend_processing_enabled: false  # Defer RD/CFAR/micro-Doppler analysis to the offline analyzer
   symbol_stride: 20  # Default STRD applied at startup before runtime commands
 
-# ===== Measurement mode =====
+# ===== 13. Measurement =====
 measurement:
   measurement_enable: false  # Enable internal PRBS measurement traffic
   measurement_mode: internal_prbs  # Measurement payload generator / checker mode
   measurement_payload_bytes: 1024  # Bytes per generated measurement payload
 
-# ===== Network =====
+# ===== 14. Network Output =====
 network_output:
   udp_input_ip: 0.0.0.0  # UE uplink payload UDP bind IP
   udp_input_port: 50002  # Terminal 5 sends UE->BS payloads here
@@ -138,7 +145,7 @@ network_output:
   constellation_ip: 0.0.0.0  # Constellation ZMQ listen IP
   constellation_port: 12346  # Constellation output port
 
-# ===== CPU Cores =====
+# ===== 15. CPU Cores =====
 cpu_cores:
   affinity_mode: auto  # auto reserves system cores; manual uses the explicit CPU IDs below
   reserved_physical_cores: 2  # auto: reserve entire physical cores, including SMT siblings
@@ -149,8 +156,7 @@ cpu_cores:
   uplink_cpu_cores: [-1, 5, 6, -1]  # UE uplink CPU cores: [UplinkTxEngine LDPC encode, modulation, TX send, UDP recv thread]
   main_cpu_core: 7  # Main-thread CPU core (-1 disables explicit binding)
 
-# ===== Runtime / Debug =====
-# ===== Logging (hierarchical module filter) =====
+# ===== 16. Logging (hierarchical module filter) =====
 logging:
   default_level: warn  # off|error|warn|info|debug — global default; Error always prints when force_error=true
   timestamps: false  # Prefix each line with local HH:MM:SS.uuuuuu
@@ -158,11 +164,12 @@ logging:
   modules:
     sync: info  # Emit the explicit receiver-state-NORMAL readiness gate used before starting traffic
 
+# ===== 17. Runtime / Debug =====
 runtime:
   default_out_ip: 127.0.0.1  # Default destination IP for UDP payload and VOFA+ debug outputs
   vofa_debug_port: 12347  # VOFA+ debug output port
 
-# ===== Offline Dataset recorder =====
+# ===== 18. Offline Recorder =====
 offline_recorder:
   enable: true  # Record communication and sensing artifacts in the same experiment
   output_dir: ./data/sim_record_run001  # Same experiment parent used by BS

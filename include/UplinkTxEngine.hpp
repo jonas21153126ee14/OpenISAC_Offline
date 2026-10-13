@@ -83,7 +83,7 @@ public:
         if (_window_samples != _cfg.samples_per_frame()) {
             throw std::runtime_error("UplinkTxEngine: uplink window samples != uplink frame samples.");
         }
-        _zc_seq = generate_zc_freq(_cfg.ofdm.fft_size, _cfg.ofdm.zc_root);
+        _zc_seq = generate_zc_freq(_cfg, _cfg.ofdm.zc_root);
         _bit_interleaver = std::make_unique<BitBlockInterleaver>(_ldpc.get_N(), 21);
         // Downlink ARQ uses the uplink only as an ACK feedback carrier. Uplink
         // user-data ARQ will get its own config namespace when added.
@@ -380,6 +380,8 @@ private:
                 _offline_tx_resource_type.data() + sym * _cfg.ofdm.fft_size;
             if (is_zc_sync_symbol(_cfg, sym)) {
                 std::fill_n(resource, _cfg.ofdm.fft_size, static_cast<std::uint8_t>(3));
+                for (size_t k = 0; k < _cfg.ofdm.fft_size; ++k)
+                    if (!ofdm_subcarrier_active(_cfg.ofdm, k)) resource[k] = 0;
                 continue;
             }
             const int data_symbol = _layout.actual_symbol_to_data_symbol[sym];

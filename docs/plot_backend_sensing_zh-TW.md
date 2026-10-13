@@ -40,6 +40,29 @@ Viewer 的控制收送也改由同一執行緒處理，避免接收輪詢持鎖�
 RD／MD 色階預設固定為 -80～0 dB，不隨每幀最大能量改變。
 右側 `RD dB (fixed)`／`MD dB (fixed)` 可設定上下限，再按 `Apply fixed colors`。
 `Fit colors once` 只依目前畫面調整一次，後續仍固定，避免自動色階造成背景閃爍。
+MD 在第一次收到有效頻譜時自動設定一次色階，之後固定。改變 range bin／MTI／stride 而重新累積頻譜後，可再次自動設定；若之前已按 `Apply fixed colors` 或 `Fit colors once`，則持續尊重手動設定。這只改顏色，不改原始 dB。超過色階上限的像素多於 10% 時顯示飽和比例，提示使用 `Fit colors once`，不會逐幀正規化掩蓋能量差異。
+
+## MTI 與 micro-Doppler
+
+MTI 會抑制接近零 Doppler 的慢速目標；目前是固定係數的高通濾波器，
+不是只刪除 RD 的零速度一格。以 100 點 Doppler FFT 為例，穩態理論響應在
+0.4 bin 約 -20 dB、1 bin 約 -1.2 dB；實際瞬態、多徑與人體回波不等於單一純音。
+Q/D 定點比較先關 MTI，保留完整目標回波；色階調整不能恢復已被濾掉的訊號。
+MTI 開關或 stride 改變後，程式會清除 MTI 與 MD 歷史，重新等待資料累積。
+
+MD 只分析 `MD Range Bin` 指定的距離格，不會跟著滑鼠叉號自動追蹤。
+應選擇目標回波所在 bin，再按 `Set`；上下兩個 MD bin 輸入欄位現在會同步。
+bin 0 可能包含直接洩漏，不能預設代表目標。
+
+新版後端補正 range IFFT 與 STFT 的視窗增益，並移除已套用的每 CPI Doppler
+視窗包絡，避免全紅飽和及不真實的週期性頻譜成分。MD 值為相對於輸入通道
+振幅的 dB，不是 dBm；不採每幀最大值正規化。橫軸為慢時間樣本位置，
+縱軸為 cycles/sample，尚非秒或 m/s。
+舊版資料若全紅，可先用 `Fit colors once` 判斷是否只是色階截斷，但這不會
+修復舊版頻譜的縮放與 CPI 包絡問題。須重新編譯 BS 並更新 viewer。
+
+`MicroDopplerUnit` 用已知正／負 Doppler 純音驗證頻率、-20 dB 振幅、
+跨 CPI 與 ring buffer、FFT 補零、距離裁切及歷史清除；不代表已驗證 N310 人體微動特徵。
 
 Status 顯示 LIVE、來源幀與最後更新時間；超過兩秒沒有新 RD 則顯示 STALE / retained，
 保留最後畫面。收到參數但沒有 RD 時，狀態提示應檢查的輸出設定；完整文字可由滑鼠提示讀取。

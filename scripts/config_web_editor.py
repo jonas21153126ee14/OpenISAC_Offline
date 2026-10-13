@@ -1545,6 +1545,11 @@ def load_yaml_with_layout(tab_name: str, path: Path, fallback_paths: tuple[Path,
     if not isinstance(data, dict):
         data = {}
     reject_top_level_config_values(data, source)
+    if tab_name == "ue":
+        legacy_device = data.get("usrp_device", {})
+        for key in ("clock_source", "time_source"):
+            if key in legacy_device:
+                data.setdefault("clock_time", {}).setdefault(key, legacy_device[key])
     layout = build_layout_for_tab(tab_name)
     layout = enrich_mapping_list_layouts(layout)
     data = flatten_sectioned_yaml_data(data, layout)

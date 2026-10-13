@@ -84,10 +84,11 @@ BS uplink RX 的 AGC 使用相同五個 `rx_agc_*` 鍵，但放在 `uplink` sect
 | 鍵 | 適用 | 說明 |
 | --- | --- | --- |
 | `usrp_device.device_args` | BS／UE | UHD device args，例如 N310 IP、master clock rate 與 frame buffer 數。 |
-| `usrp_device.clock_source` | UE | UE 的 `internal`、`external` 或 `gpsdo` reference source。 |
-| `usrp_device.time_source` | UE | UE 的 PPS/time source。 |
-| `clock_time.clock_source` | BS | BS 全域 clock source。 |
-| `clock_time.time_source` | BS | BS 全域 PPS/time source；空字串時跟隨 clock source。 |
+| `clock_time.clock_source` | BS／UE | 全域 clock source：`internal`、`external` 或 `gpsdo`。 |
+| `clock_time.time_source` | BS／UE | 全域 PPS/time source；空字串時跟隨 clock source。 |
+| `usrp_device.clock_source`、`usrp_device.time_source` | UE 舊格式 | 僅作向後相容；`clock_time` 中缺少對應欄位時才讀取。 |
+
+BS／UE 範本統一使用 `clock_time`；UE 設定編輯器讀入舊格式後也會輸出至此章節。
 
 兩台 N310 需要共同 10 MHz／PPS 時，兩端必須選擇實際已接線的相同 external source。單一 N310
 可用 internal。`device_args`、channel index 或不同 IP 不能讓兩個獨立程序可靠共用同一台 N310。
@@ -458,6 +459,8 @@ BS 動態模式要求 optimizer 與 uplink；UE 動態模式要求 uplink，且 
 | `pre_sync_batch_stride` | 每隔多少同步搜尋 batch 保存一次，必須大於 0。 |
 | `pre_sync_stop_after_normal` | 第一次進入 `NORMAL` 後停止新增預同步擷取；false 可保留後續重同步。 |
 | `save_raw_iq` | 覆寫 profile 的 raw IQ 保存決策。 |
+| `capture_rx_stream_raw_iq` | UE 額外保存 radio backend 後、同步/NCO/重取樣前的原始 IQ；預設 false，不受 first_payload 控制。 |
+| `rx_stream_max_batches` | 上述收流的有限 batch 預算（預設 2048）；每批約一個 frame 長度，加最後一次 recv。 |
 | `save_grid` | 覆寫 grid 保存決策。 |
 | `save_bits` | 覆寫 bits/payload 保存決策。 |
 | `save_channel` | 覆寫 channel estimate 保存決策。 |

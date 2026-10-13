@@ -120,6 +120,11 @@ struct RecorderConfig {
     std::uint64_t pre_sync_batch_stride = 1;
     bool pre_sync_stop_after_normal = true;
 
+    // Independent, bounded tap directly after the radio backend and before
+    // synchronization/NCO/resampling. Starts with the first received samples.
+    bool capture_rx_stream_raw_iq = false;
+    std::uint64_t rx_stream_max_batches = 2048;
+
     // Optional values distinguish a YAML override from profile defaults.
     std::optional<bool> save_raw_iq;
     std::optional<bool> save_grid;
@@ -211,6 +216,9 @@ inline bool recorder_identifier_is_safe(const std::string& value) noexcept {
 }
 
 inline void validate_recorder_config(const RecorderConfig& config) {
+    if (config.capture_rx_stream_raw_iq && config.rx_stream_max_batches == 0) {
+        throw std::invalid_argument("offline_recorder.rx_stream_max_batches must be >= 1");
+    }
     if (config.queue_capacity_frames < 1) {
         throw std::invalid_argument("offline_recorder.queue_capacity_frames must be >= 1");
     }

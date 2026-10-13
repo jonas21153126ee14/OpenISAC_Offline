@@ -1,6 +1,7 @@
 #include <uhd/utils/safe_main.hpp>  // UHD_SAFE_MAIN entry macro only
 #include <fftw3.h>
 #include <algorithm>
+#include <array>
 #include <iostream>
 #include <vector>
 #include <complex>
@@ -25,6 +26,7 @@
 #include "UplinkRxEngine.hpp"
 #include "OFDMCore.hpp"
 #include "SensingChannel.hpp"
+#include "IdleTxFallback.hpp"
 #include "RadioBackend.hpp"
 #include "offline/RecorderManager.hpp"
 #include <functional>
@@ -211,6 +213,10 @@ struct EncodedPacketGroundTruth {
 };
 
 struct EncodedPacket {
+    // Travel with the packet; an independent timing FIFO races publication and
+    // loses alignment when announcements/retransmissions have no UDP timestamp.
+    int64_t ingest_time_ns = 0;
+    int64_t encoded_time_ns = 0;
     std::optional<std::uint64_t> announced_plan_id;
     AlignedIntVector qpsk_indices;
     bool mixed_payload = false;
@@ -220,6 +226,7 @@ struct EncodedPacket {
 };
 
 struct QueuedTxFrame {
+    std::shared_ptr<const IdleTxFallback> idle_fallback;
     float sensing_tx_reference_scale = 1.0f;
     std::vector<std::uint64_t> announced_plan_ids;
     AlignedVector samples;
@@ -254,7 +261,6 @@ public:
         _dist(0, 3),
         _fft_in(cfg.ofdm.fft_size),
         _fft_out(cfg.ofdm.fft_size),
-        _blank_frame(cfg.samples_per_frame(), 0.0f),
         _duplex_layout(build_duplex_frame_layout(cfg)),
         _data_resource_layout(build_data_resource_grid_layout(cfg)),
         _control_handler(cfg.network_output.mono_sensing_ip, cfg.network_output.control_port),
@@ -278,7 +284,6 @@ public:
                 cfg.network_output.arq_window_packets + 64)),
         _circular_buffer(cfg.downlink_pipeline.tx_circular_buffer_size),
         _data_packet_buffer(cfg.downlink_pipeline.data_packet_buffer_size),
-        _data_packet_ingest_ts(cfg.downlink_pipeline.data_packet_buffer_size),
         _uplink_channel_sender(2, [this](const auto& data) {
             _uplink_channel_pub->send_container(data);
         }, std::chrono::milliseconds(50), DataSender<std::complex<float>, AlignedAlloc>::DeliveryMode::LatestOnly,
@@ -378,6 +383,14 @@ public:
             x = _qpsk_symbol_from_int(_dist(_gen));
         }
         _build_symbol_templates();
+        _idle_builder = std::make_unique<IdleTxFallbackBuilder>(_cfg);
+        _phase3_idle_builder = std::make_unique<IdleTxFallbackBuilder>(_cfg);
+        std::optional<openisac::power_control::AllocationPlan> initial_plan;
+        if (power_control_fixed_mode_enabled(_cfg.power_control))
+            initial_plan = _cfg.power_control.static_plan;
+        _initial_idle_plan = _idle_builder->prepare(_symbol_templates,
+            _payload_subcarrier_indices_flat, initial_plan,
+            power_control_digital_backoff(initial_plan));
         LOG_G_INFO_M(Sensing) << "Payload resource grid: " << _data_resource_layout.payload_re_count
                      << " payload RE out of " << _data_resource_layout.non_pilot_re_count
                      << " non-sync/non-pilot RE per frame, "
@@ -482,7 +495,6 @@ public:
         _tx_underflow_restart_requested.store(false, std::memory_order_relaxed);
         _tx_time_error_restart_requested.store(false, std::memory_order_relaxed);
         _tx_time_error_count.store(0, std::memory_order_relaxed);
-        _tx_blank_event_count.store(0, std::memory_order_relaxed);
         _tx_thread = std::thread(&BSEngine::_tx_proc, this);
         if (_tx_stream) {
             _tx_async_thread = std::thread(&BSEngine::_tx_async_event_proc, this);
@@ -558,7 +570,6 @@ public:
         _raw_udp_buffer.clear();
         _data_packet_buffer.clear();
         _circular_buffer.clear();
-        _data_packet_ingest_ts.clear();
 
         for (auto& ch : _sensing_channels) {
             ch->join();
@@ -593,7 +604,9 @@ private:
     std::vector<AlignedVector> _midframe_pilot_seqs;
     AlignedVector _sensing_pilot_seq;
     int _sensing_pilot_zc_root = 0;
-    const AlignedVector _blank_frame;
+    std::unique_ptr<IdleTxFallbackBuilder> _idle_builder, _phase3_idle_builder;
+    std::shared_ptr<PreparedIdlePlan> _initial_idle_plan, _prepared_idle_plan;
+    std::mutex _prepared_idle_mutex;
     const DuplexFrameLayout _duplex_layout;
     const DataResourceGridLayout _data_resource_layout;
     SymbolVector _symbol_templates;
@@ -613,7 +626,6 @@ private:
     std::atomic<bool> _tx_underflow_restart_requested{false};
     std::atomic<bool> _tx_time_error_restart_requested{false};
     std::atomic<uint64_t> _tx_time_error_count{0};
-    std::atomic<uint64_t> _tx_blank_event_count{0};
     
     radio::TimeSpec _start_time{0.0};
 
@@ -664,7 +676,6 @@ private:
     };
     SPSCRingBuffer<RawUdpPacket> _raw_udp_buffer{256}; // UDP recv -> LDPC encode intermediate buffer
     std::thread _udp_recv_thread; // UDP recv thread (separate from LDPC encode)
-    struct PktTimestamps { int64_t ingest_ns{0}; int64_t encoded_ns{0}; };
     struct LatencyAccumulator {
         std::atomic<int64_t> ldpc_total_ns{0};
         std::atomic<int64_t> mod_total_ns{0};
@@ -679,7 +690,6 @@ private:
         int64_t e2e_total_ns{0};
         int count{0};
     };
-    SPSCRingBuffer<PktTimestamps> _data_packet_ingest_ts; // Timestamps paired with _data_packet_buffer
     using AlignedAlloc = AlignedAllocator<std::complex<float>, 64>;
     std::unique_ptr<ZmqByteSender> _uplink_channel_pub;
     std::unique_ptr<ZmqByteSender> _uplink_pdf_pub;
@@ -1342,6 +1352,15 @@ private:
                     : candidate.csi.source_air_frame;
                 const auto rate = result.achieved_average_rate;
                 const auto maximum_power = result.maximum_power;
+                // Publish all expensive cache/IFFT work before this plan can be
+                // announced or activated. Only modulation consumes its PRNG.
+                auto prepared_idle = _phase3_idle_builder->prepare(
+                    _symbol_templates, _payload_subcarrier_indices_flat,
+                    result.plan, power_control_digital_backoff(result.plan));
+                {
+                    std::lock_guard<std::mutex> lock(_prepared_idle_mutex);
+                    _prepared_idle_plan = std::move(prepared_idle);
+                }
                 const bool staged = _phase4_plan_controller &&
                     (_cfg.power_control.phase3.standalone_monostatic
                         ? _phase4_plan_controller->stage_local_candidate(
@@ -2257,26 +2276,26 @@ private:
 
     // Prepare ZC sequence using ZadoffChuGenerator
     void _prepare_zc_sequence() {
-        _zc_seq = generate_zc_freq(_cfg.ofdm.fft_size, _cfg.ofdm.zc_root);
+        _zc_seq = generate_zc_freq(_cfg, _cfg.ofdm.zc_root);
         _sensing_pilot_zc_root =
             select_known_sensing_pilot_zc_root(_cfg.ofdm.fft_size, _cfg.ofdm.zc_root);
-        _sensing_pilot_seq = generate_zc_freq(_cfg.ofdm.fft_size, _sensing_pilot_zc_root);
+        _sensing_pilot_seq = generate_zc_freq(_cfg, _sensing_pilot_zc_root);
         if (cfo_training_sequence_enabled(_cfg)) {
-            _cfo_training_seq = generate_cfo_training_freq(
+            _cfo_training_seq = mask_ofdm_spectrum(generate_cfo_training_freq(
                 _cfg.ofdm.fft_size,
-                _cfg.ofdm.cfo_training_period_samples);
+                _cfg.ofdm.cfo_training_period_samples), _cfg);
         } else {
             _cfo_training_seq.clear();
         }
         _midframe_pilot_seqs.clear();
         _midframe_pilot_seqs.reserve(_data_resource_layout.midframe_pilot_symbols.size());
         for (const int sym : _data_resource_layout.midframe_pilot_symbols) {
-            _midframe_pilot_seqs.push_back(generate_midframe_bpsk_pilot_freq(
+            _midframe_pilot_seqs.push_back(mask_ofdm_spectrum(generate_midframe_bpsk_pilot_freq(
                 _cfg.ofdm.fft_size,
                 _cfg.ofdm.midframe_pilot_seed,
                 static_cast<size_t>(sym),
                 _cfg.ofdm.pilot_positions,
-                _zc_seq));
+                _zc_seq), _cfg));
         }
     }
 
@@ -2386,6 +2405,8 @@ private:
                     _offline_tx_resource_type.data() + sym * _cfg.ofdm.fft_size;
                 if (full_symbol_type != 0) {
                     std::fill_n(resource, _cfg.ofdm.fft_size, full_symbol_type);
+                    for (size_t k = 0; k < _cfg.ofdm.fft_size; ++k)
+                        if (!ofdm_subcarrier_active(_cfg.ofdm, k)) resource[k] = 0;
                     continue;
                 }
 
@@ -2913,20 +2934,16 @@ private:
         bool enqueued = false;
         bool counted_full_wait = false;
         size_t queued_packets_ahead = 0;
+        if (do_latency_profile && pkt_ingest_ns != 0) {
+            queued_packet.ingest_time_ns = pkt_ingest_ns;
+            queued_packet.encoded_time_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                std::chrono::high_resolution_clock::now().time_since_epoch()).count();
+        }
         SPSCBackoff enqueue_backoff;
         while (_running.load(std::memory_order_relaxed)) {
             queued_packets_ahead = _data_packet_buffer.size();
             if (_data_packet_buffer.try_push(std::move(queued_packet))) {
                 enqueued = true;
-                if (do_latency_profile) {
-                    const int64_t encoded_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
-                        std::chrono::high_resolution_clock::now().time_since_epoch()).count();
-                    if (!_data_packet_ingest_ts.try_push(
-                            PktTimestamps{pkt_ingest_ns, encoded_ns})) {
-                        LOG_RT_WARN_HZ_M(ModProfiling, 5)
-                            << "[BS profiling] timestamp queue full; dropping packet timing metadata";
-                    }
-                }
                 break;
             }
             if (_arq_enabled) {
@@ -3516,16 +3533,21 @@ private:
     void _modulation_proc() {
         async_logger::LoggerThreadModeGuard log_mode_guard(async_logger::LoggerThreadMode::Realtime);
         radio::set_thread_priority(0.6f, true);
-        bind_current_thread_from_downlink_hint(_cfg, 1);
+        bind_current_thread_to_core(downlink_core_from_hint(_cfg, 1), "bs_modulation");
         prefault_thread_stack();
         const bool do_latency_profile =
             LOG_MOD_ON(ModProfiling);
         // Frame processing time statistics
-        using Clock = std::chrono::high_resolution_clock;
+        using Clock = std::chrono::steady_clock;
         Clock::time_point frame_start, frame_end;
         double total_processing_time = 0.0;
         int frame_count = 0;
         constexpr int REPORT_INTERVAL = 434;  // Report average time every 434 frames (approx 1s)
+        std::array<double, REPORT_INTERVAL> frame_times{};
+        std::uint64_t generated_frames = 0, budget_overruns = 0;
+        double worst_processing_ms = 0.0;
+        const double frame_budget_ms = _cfg.samples_per_frame() /
+            _cfg.rf_sampling.sample_rate * 1000.0;
 
         // ============== Profiling variables ==============
         using ProfileClock = std::chrono::high_resolution_clock;
@@ -3557,12 +3579,28 @@ private:
         packet_truth.reserve(16);
         std::optional<openisac::power_control::AllocationPlan>
             frame_power_control_plan;
-        openisac::power_control::IdleConstellationSequence idle_sequence(
-            _cfg.ofdm.fft_size);
-        std::shared_ptr<const openisac::power_control::AllocationPlan> idle_plan;
+        auto prepared_idle = _initial_idle_plan;
+        LOG_RT_INFO_M(ModProfiling) << "Idle symbol method: scaled_cache (fixed)";
+        AlignedVector idle_data_pool(max_data_syms_per_frame);
+        auto idle_plan = prepared_idle->fallback->plan;
+        double idle_plan_backoff = prepared_idle->backoff;
+        std::uint8_t idle_plan_tag = prepared_idle->fallback->plan_tag;
+#ifdef OPENISAC_TIMING_FAULT_INJECTION
+        const char* stall_env = std::getenv("OPENISAC_TEST_MOD_STALL_US");
+        const auto stall_us = radio_is_sim(_cfg) && stall_env ? std::stoul(stall_env) : 0UL;
+        std::uint64_t test_frame_count = 0;
+#endif
 
         while (_running.load()) {
             frame_start = Clock::now(); // Record frame start time
+#ifdef OPENISAC_TIMING_FAULT_INJECTION
+            // Three faults, then an observation tail with continued UDP traffic.
+            // Do not inject a final fault after the test sender has stopped.
+            if (stall_us && ++test_frame_count <= 3 * 2048 && test_frame_count % 2048 == 0) {
+                LOG_RT_WARN_M(ModProfiling) << "TEST modulation stall: " << stall_us << " us";
+                std::this_thread::sleep_for(std::chrono::microseconds(stall_us));
+            }
+#endif
 
             // Acquire pre-allocated objects from pools (zero heap allocations)
             AlignedVector current_frame = _frame_pool.acquire();
@@ -3630,17 +3668,9 @@ private:
                 if (encoded_packet.announced_plan_id)
                     announced_plan_ids.push_back(*encoded_packet.announced_plan_id);
                 _data_packet_buffer.consumer_pop();
-                // Consume paired timestamps; use first packet's timestamps as frame reference
-                if (do_latency_profile) {
-                    PktTimestamps pts{};
-                    if (!_data_packet_ingest_ts.try_pop(pts)) {
-                        LOG_RT_WARN_HZ_M(ModProfiling, 5)
-                            << "[BS profiling] missing packet timing metadata for encoded payload";
-                    }
-                    if (frame_ingest_ns == 0) {
-                        frame_ingest_ns = pts.ingest_ns;
-                        frame_encoded_ns = pts.encoded_ns;
-                    }
+                if (do_latency_profile && frame_ingest_ns == 0 && encoded_packet.ingest_time_ns != 0) {
+                    frame_ingest_ns = encoded_packet.ingest_time_ns;
+                    frame_encoded_ns = encoded_packet.encoded_time_ns;
                 }
                 if (encoded_packet.mixed_payload) {
                     if (!encoded_packet.power_control_plan) {
@@ -3752,12 +3782,18 @@ private:
                     "BS communication TX received its first user payload");
             }
 
-            // Standalone monostatic sensing must not depend on application UDP
-            // traffic. A newly generated frame is queued behind the frames
+            // Monostatic sensing must not depend on application UDP traffic.
+            // Announcement-only frames keep their legacy-QPSK control symbols,
+            // but their idle RE and sensing metadata must retain the active
+            // plan. Otherwise every announcement toggles plan -> none -> plan
+            // and discards the partial sensing CPI (16-frame announcements can
+            // starve a 20-frame CPI forever). Count actual queued packets here;
+            // packet_truth is empty when recording is disabled.
+            // A newly generated frame is queued behind the frames
             // already buffered, so this is a conservative lower bound for its
             // eventual air sequence. The controller therefore cannot activate
             // a plan before its requested activation frame.
-            if (modulated_data_pool.empty() &&
+            if (packets_pulled == announced_plan_ids.size() &&
                 openisac::power_control::uses_only_monostatic_csi(_cfg.power_control.phase3) &&
                 _phase4_plan_controller) {
                 const std::uint64_t earliest_air_frame =
@@ -3773,19 +3809,37 @@ private:
             }
             if (frame_power_control_plan.has_value()) {
                 if (!idle_plan || idle_plan->plan_id != frame_power_control_plan->plan_id) {
-                    idle_sequence.configure(*frame_power_control_plan);
-                    idle_plan = std::make_shared<const openisac::power_control::AllocationPlan>(
-                        *frame_power_control_plan);
+                    std::shared_ptr<PreparedIdlePlan> next;
+                    {
+                        std::lock_guard<std::mutex> lock(_prepared_idle_mutex);
+                        if (_prepared_idle_plan && _prepared_idle_plan->fallback->plan &&
+                            _prepared_idle_plan->fallback->plan->plan_id == frame_power_control_plan->plan_id)
+                            next = _prepared_idle_plan;
+                    }
+                    // Old tagged ARQ packets can select an earlier plan. Keep
+                    // correctness even if it is no longer the prepared candidate.
+                    if (!next) next = _idle_builder->prepare(_symbol_templates,
+                        _payload_subcarrier_indices_flat, frame_power_control_plan,
+                        power_control_digital_backoff(frame_power_control_plan));
+                    prepared_idle = std::move(next);
+                    idle_plan = prepared_idle->fallback->plan;
+                    idle_plan_backoff = prepared_idle->backoff;
+                    idle_plan_tag = prepared_idle->fallback->plan_tag;
                 }
             }
 
             double symbol_gen_time = 0.0;
+            if (frame_power_control_plan.has_value()) {
+                const auto idle_start = ProfileClock::now();
+                prepared_idle->sequence.fill_symbols(modulated_data_pool.size(), idle_data_pool.data());
+                symbol_gen_time += std::chrono::duration<double, std::micro>(
+                    ProfileClock::now() - idle_start).count();
+            }
             double ifft_time = 0.0;
             double cp_write_time = 0.0;
             float frame_scale = static_cast<float>(
                 static_cast<double>(base_scale) /
-                power_control_digital_backoff(
-                    frame_power_control_plan));
+                (frame_power_control_plan.has_value() ? idle_plan_backoff : 1.0));
 
             // Objects from pool are already correctly sized - no need to resize
 
@@ -3833,7 +3887,7 @@ private:
                             for (size_t payload_idx = payload_available;
                                  payload_idx < payload_count; ++payload_idx) {
                                 const size_t k = static_cast<size_t>(payload_sc_ptr[payload_idx]);
-                                fft_ptr[k] = idle_sequence.next_symbol(k);
+                                fft_ptr[k] = idle_data_pool[payload_begin + payload_idx];
                             }
                         }
                     }
@@ -3872,26 +3926,10 @@ private:
             prof_ifft_total += ifft_time;
             prof_cp_write_total += cp_write_time;
 
-            frame_end = Clock::now();// Record frame end time
-            double frame_time = std::chrono::duration<double, std::milli>(frame_end - frame_start).count();
-            total_processing_time += frame_time;
-            frame_count++;
-
-            if (frame_count >= REPORT_INTERVAL) {
-                double avg_time = total_processing_time / frame_count;
-                double frame_duration = _cfg.samples_per_frame() / _cfg.rf_sampling.sample_rate * 1000.0; // Convert to ms
-                double load = avg_time / frame_duration;
-                std::ostringstream oss;
-                oss << std::fixed << std::setprecision(2)
-                    << "Average processing time: " << avg_time
-                    << " ms, Load: " << load * 100.0 << "%";
-                LOG_RT_INFO_M(ModProfiling) << oss.str();
-                // Reset statistics
-                total_processing_time = 0.0;
-                frame_count = 0;
-            }
             {
                 QueuedTxFrame queued_frame;
+                queued_frame.idle_fallback = frame_power_control_plan
+                    ? prepared_idle->fallback : _initial_idle_plan->fallback;
                 queued_frame.sensing_tx_reference_scale = frame_scale / base_scale;
                 queued_frame.announced_plan_ids = announced_plan_ids;
                 // TX circular buffer cushions modulation; backoff when full is OK.
@@ -3918,9 +3956,7 @@ private:
                     queued_frame.power_control_plan = idle_plan;
                     queued_frame.power_control_plan_id =
                         frame_power_control_plan->plan_id;
-                    queued_frame.power_control_plan_tag =
-                        openisac::power_control::allocation_plan_tag(
-                            *frame_power_control_plan);
+                    queued_frame.power_control_plan_tag = idle_plan_tag;
                 }
                 queued_frame.samples = std::move(current_frame);
                 queued_frame.symbols = current_symbols;
@@ -3930,6 +3966,35 @@ private:
                     ? std::chrono::duration_cast<std::chrono::nanoseconds>(
                         std::chrono::high_resolution_clock::now().time_since_epoch()).count()
                     : 0;
+                // Include recorder preparation, exclude intentional queue-full waits.
+                frame_end = Clock::now();
+                double frame_time = std::chrono::duration<double, std::milli>(frame_end - frame_start).count();
+                ++generated_frames;
+                budget_overruns += frame_time > frame_budget_ms;
+                worst_processing_ms = std::max(worst_processing_ms, frame_time);
+                total_processing_time += frame_time;
+                frame_times[frame_count] = frame_time;
+                frame_count++;
+
+                if (frame_count >= REPORT_INTERVAL) {
+                    double avg_time = total_processing_time / frame_count;
+                    double frame_duration = _cfg.samples_per_frame() / _cfg.rf_sampling.sample_rate * 1000.0; // Convert to ms
+                    double load = avg_time / frame_duration;
+                    auto sorted_times = frame_times;
+                    std::sort(sorted_times.begin(), sorted_times.end());
+                    const auto misses = std::count_if(frame_times.begin(), frame_times.end(),
+                        [frame_duration](double t) { return t > frame_duration; });
+                    std::ostringstream oss;
+                    oss << std::fixed << std::setprecision(2)
+                        << "Average processing time: " << avg_time
+                        << " ms, Load: " << load * 100.0 << "%"
+                        << ", p99: " << sorted_times[429] << " ms, max: " << sorted_times.back()
+                        << " ms, Deadline misses: " << misses << "/" << frame_count;
+                    LOG_RT_INFO_M(ModProfiling) << oss.str();
+                    // Reset statistics
+                    total_processing_time = 0.0;
+                    frame_count = 0;
+                }
                 while (_running.load(std::memory_order_relaxed)) {
                     if (_circular_buffer.try_push(std::move(queued_frame))) {
                         queue_backoff.reset();
@@ -3980,13 +4045,16 @@ private:
                 prof_frame_count = 0;
             }
         }
+        LOG_RT_INFO_M(ModProfiling) << "Modulation summary: frames=" << generated_frames
+            << ", budget_overruns=" << budget_overruns << ", max_ms=" << worst_processing_ms
+            << ", budget_ms=" << frame_budget_ms;
     }
 
     /**
      * @brief Tx Streamer Thread.
      * 
      * Continuous loop that sends frames from the circular buffer to the USRP.
-     * Handles underflow by sending blank frames if no data is available.
+     * Handles producer starvation with a prepared payload-free sensing frame.
      * Ensures continuous transmission for stable sensing and communication.
      */
     void _tx_proc() {
@@ -4024,6 +4092,8 @@ private:
         uint64_t handled_time_error_count = _tx_time_error_count.load(std::memory_order_relaxed);
         bool next_frame_starts_burst = true;
         std::optional<std::uint64_t> last_emitted_power_control_plan_id;
+        auto last_idle_fallback = _initial_idle_plan->fallback;
+        std::uint64_t fallback_count = 0;
 
         if (_tx_dev->supports(radio::Capability::TimedTx) &&
             _tx_dev->supports(radio::Capability::FreeRunningClock)) {
@@ -4146,6 +4216,19 @@ private:
 
             QueuedTxFrame frame_to_send;
             const bool has_frame = _circular_buffer.try_pop(frame_to_send);
+            if (!has_frame) {
+                // Never replay a data/announcement frame or select a future
+                // plan. Continue the last successfully sent plan with pure idle.
+                frame_to_send.idle_fallback = last_idle_fallback;
+                frame_to_send.symbols = last_idle_fallback->symbols;
+                frame_to_send.power_control_plan = last_idle_fallback->plan;
+                if (last_idle_fallback->plan)
+                    frame_to_send.power_control_plan_id = last_idle_fallback->plan->plan_id;
+                frame_to_send.power_control_plan_tag = last_idle_fallback->plan_tag;
+                frame_to_send.sensing_tx_reference_scale = last_idle_fallback->reference_scale;
+            }
+            const auto& samples_to_send = has_frame
+                ? frame_to_send.samples : last_idle_fallback->samples;
             const uint64_t air_frame_seq = _next_tx_frame_seq.load(std::memory_order_relaxed);
             const uint64_t frame_start_symbol = _next_frame_start_symbol.load(std::memory_order_relaxed);
             md.start_of_burst = next_frame_starts_burst;
@@ -4153,7 +4236,7 @@ private:
             md.has_time_spec = true;
             md.time_spec = radio::TimeSpec::from_ticks(next_frame_ticks, tick_rate);
 
-            if (has_frame) {
+            {
                 // Measure per-stage latency
                 if (do_latency_profile && frame_to_send.ingest_time_ns != 0) {
                     const int64_t t4_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
@@ -4168,12 +4251,27 @@ private:
                     _latency_accumulator.count.fetch_add(1, std::memory_order_relaxed);
                 }
                 const size_t sent = _send_frame_chunked(
-                    frame_to_send.samples.data(),
-                    frame_to_send.samples.size(),
+                    samples_to_send.data(),
+                    samples_to_send.size(),
                     md,
                     frame_to_send.offline_capture
                         ? &frame_to_send.offline_capture->stream : nullptr);
-                const bool complete_send = sent == frame_to_send.samples.size();
+                const bool complete_send = sent == samples_to_send.size();
+                if (complete_send && has_frame)
+                    last_idle_fallback = frame_to_send.idle_fallback;
+                if (complete_send && !has_frame) {
+                    ++fallback_count;
+                    openisac::offline::RecorderEvent event;
+                    event.event = "tx_idle_fallback";
+                    event.detail = "occurrences=" + std::to_string(fallback_count) +
+                        ", plan_id=" + (frame_to_send.power_control_plan_id
+                            ? std::to_string(*frame_to_send.power_control_plan_id) : "none") +
+                        ", payload_packets=0";
+                    event.air_frame_seq = air_frame_seq;
+                    event.host_time_ns = openisac::offline::recorder_host_time_ns();
+                    _offline_recorder.emit_event(std::move(event));
+                    LOG_RT_WARN_HZ(5) << "TX idle fallback: queue empty, occurrences=" << fallback_count;
+                }
                 if (complete_send && _phase4_plan_controller) {
                     for (const auto plan_id : frame_to_send.announced_plan_ids)
                         _phase4_plan_controller->announcement_transmitted(plan_id, air_frame_seq);
@@ -4197,10 +4295,12 @@ private:
                     event.host_time_ns =
                         openisac::offline::recorder_host_time_ns();
                     _offline_recorder.emit_event(std::move(event));
+                    LOG_RT_INFO_M(Sensing) << "[Power_Control_Phase4] TX active plan_id="
+                        << *frame_to_send.power_control_plan_id << ", air_frame=" << air_frame_seq;
                     last_emitted_power_control_plan_id =
                         frame_to_send.power_control_plan_id;
                 }
-                if (sent < frame_to_send.samples.size()) {
+                if (sent < samples_to_send.size()) {
                     // In sim mode a short send after the hub stops is a clean shutdown,
                     // not a radio underflow — skip the underflow restart to avoid
                     // spurious log noise and frame-seq skips during teardown.
@@ -4209,7 +4309,7 @@ private:
                     if (!backend_shutting_down) {
                         _tx_underflow_restart_requested.store(true, std::memory_order_relaxed);
                         LOG_RT_WARN_M(Mod) << "TX Underflow: "
-                                      << (frame_to_send.samples.size() - sent) << " samples";
+                                      << (samples_to_send.size() - sent) << " samples";
                     }
                     if (_offline_recorder.enabled()) {
                         openisac::offline::RecorderEvent event;
@@ -4218,7 +4318,7 @@ private:
                         event.detail =
                             "sent_samples=" + std::to_string(sent) +
                             ", expected_samples=" +
-                            std::to_string(frame_to_send.samples.size());
+                            std::to_string(samples_to_send.size());
                         event.air_frame_seq = air_frame_seq;
                         event.host_time_ns =
                             openisac::offline::recorder_host_time_ns();
@@ -4269,25 +4369,9 @@ private:
                     _offline_recorder.submit(std::move(capture));
                 }
                 // Return frame to pool for reuse (instead of destroying)
-                _frame_pool.release(std::move(frame_to_send.samples));
-            } else {
-                _send_frame_chunked(_blank_frame.data(), _blank_frame.size(), md);
-                const std::uint64_t blank_count =
-                    _tx_blank_event_count.fetch_add(
-                        1, std::memory_order_relaxed) + 1;
-                if (_offline_recorder.enabled() &&
-                    (blank_count <= 20 || (blank_count % 100) == 0)) {
-                    openisac::offline::RecorderEvent event;
-                    event.event = "tx_blank_frame";
-                    event.detail =
-                        "TX circular buffer empty; occurrences=" +
-                        std::to_string(blank_count);
-                    event.air_frame_seq = air_frame_seq;
-                    event.host_time_ns =
-                        openisac::offline::recorder_host_time_ns();
-                    _offline_recorder.emit_event(std::move(event));
-                }
-                LOG_RT_WARN_HZ(5) << "TX blank frame injected";
+                if (has_frame) _frame_pool.release(std::move(frame_to_send.samples));
+                if (!complete_send && (!_running.load(std::memory_order_relaxed) || !_tx_dev->running()))
+                    break;
             }
             _next_tx_frame_seq.fetch_add(1, std::memory_order_relaxed);
             _next_frame_start_symbol.fetch_add(
@@ -4297,6 +4381,7 @@ private:
             next_frame_starts_burst = false;
         }
         
+        LOG_RT_INFO_M(ModProfiling) << "TX continuity summary: idle_fallback_frames=" << fallback_count;
         md.end_of_burst = true;
         _tx_stream->send(static_cast<const std::complex<float>*>(nullptr), 0, md, 0.1);
     }
@@ -4325,7 +4410,7 @@ int UHD_SAFE_MAIN(int argc, char *[]) {
         return 1;
     }
 
-    if (!initialize_cpu_affinity_from_yaml(default_config_file)) return 1;
+    if (!initialize_cpu_affinity_from_yaml(default_config_file, true)) return 1;
     async_logger::AsyncLoggerGuard async_logger_guard;
     std::signal(SIGINT, &signal_handler);
     radio::set_thread_priority();

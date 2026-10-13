@@ -113,6 +113,27 @@ int main() {
         all_plan.average_power = allocation_average_power(all_plan);
         all_plan.peak_power = 1.0;
 
+        // Golden hash from the original generic Fisher-Yates generator. An idle
+        // fast path must retain the waveform, not merely its power distribution.
+        AllocationPlan golden_plan;
+        golden_plan.plan_id = 3000;
+        golden_plan.constellation_ids.assign(16, ConstellationId::Qpsk);
+        golden_plan.power_linear.assign(16, 1.0);
+        IdleConstellationSequence golden_sequence(16);
+        golden_sequence.configure(golden_plan);
+        std::uint64_t golden_hash = UINT64_C(14695981039346656037);
+        for (size_t index = 0; index < 4096; ++index) {
+            for (size_t sc = 0; sc < 16; ++sc) {
+                const auto label = nearest_bit_label(
+                    constellation_definition(ConstellationId::Qpsk),
+                    std::complex<double>(golden_sequence.next_symbol(sc)));
+                golden_hash ^= label;
+                golden_hash *= UINT64_C(1099511628211);
+            }
+        }
+        require(golden_hash == UINT64_C(3463781030751648197),
+                "QPSK idle fast path changed the original symbol sequence");
+
         // Exercise the runtime generator across frame-sized chunks, including
         // alphabets larger than a frame and the hardware sensing stride.
         auto sequence_plan = all_plan;
@@ -122,15 +143,111 @@ int main() {
         IdleConstellationSequence sequence(catalog.size()), replica(catalog.size());
         sequence.configure(sequence_plan);
         replica.configure(sequence_plan);
+        // Compare cached scalar/batch generation against the original mapper.
+        // Rotation changes constellation sizes as well as powers at each epoch.
+        {
+            IdleConstellationSequence scalar(catalog.size());
+            IdleConstellationSequence batch(catalog.size());
+            IdleConstellationSequence reference(catalog.size());
+            std::vector<int> resources;
+            for (size_t symbol = 0; symbol < 93; ++symbol)
+                for (size_t sc = 0; sc < catalog.size(); ++sc)
+                    if ((symbol + sc) % 7 != 0) resources.push_back(static_cast<int>(sc));
+            batch.configure_resources(resources);
+            for (size_t epoch = 0; epoch < catalog.size(); ++epoch) {
+                auto plan = sequence_plan;
+                plan.plan_id += epoch;
+                for (size_t sc = 0; sc < catalog.size(); ++sc) {
+                    plan.constellation_ids[sc] = catalog[(sc + epoch) % catalog.size()].id;
+                    plan.power_linear[sc] = 0.001 + (sc + 1) * (epoch + 1) * 0.137;
+                }
+                scalar.configure(plan);
+                batch.configure(plan);
+                reference.configure(plan);
+                for (size_t frame = 0; frame < 16; ++frame) {
+                    const size_t first = frame % 5 == 0 ? resources.size() : (frame * 31) % resources.size();
+                    std::vector<std::complex<float>> output(resources.size(), {123, 456});
+                    batch.fill_symbols(first, output.data());
+                    for (size_t re = 0; re < resources.size(); ++re) {
+                        if (re < first) {
+                            require(output[re] == std::complex<float>(123,456), "method overwrote payload prefix");
+                            continue;
+                        }
+                        const size_t sc = resources[re];
+                        const auto expected = reference.next_symbol(sc);
+                        require(output[re] == expected && scalar.next_symbol(sc) == expected,
+                                "idle cached scalar/batch waveforms differ");
+                        const auto& definition = constellation_definition(plan.constellation_ids[sc]);
+                        const auto label = nearest_bit_label(definition,
+                            std::complex<double>(expected) / std::sqrt(plan.power_linear[sc]));
+                        require(expected == modulate_payload_label(plan, sc, label),
+                                "idle cache differs from original payload mapper");
+                    }
+                }
+            }
+            auto invalid = sequence_plan;
+            invalid.power_linear[0] = -1.0;
+            bool rejected = false;
+            try { scalar.configure(invalid); } catch (const std::invalid_argument&) { rejected = true; }
+            require(rejected, "idle method accepted negative power");
+        }
+        {
+            IdleConstellationSequence scalar(catalog.size()), batch(catalog.size());
+            std::vector<int> resources;
+            for (size_t symbol = 0; symbol < 93; ++symbol)
+                for (size_t sc = 0; sc < catalog.size(); ++sc)
+                    if ((symbol + sc) % 7 != 0) resources.push_back(static_cast<int>(sc));
+            batch.configure_resources(resources);
+            for (size_t epoch = 0; epoch < 2; ++epoch) {
+                auto plan = sequence_plan;
+                plan.plan_id += epoch;
+                scalar.configure(plan);
+                batch.configure(plan);
+                for (size_t frame = 0; frame < 137; ++frame) {
+                    // Mix full, empty and partial UDP payload prefixes; only
+                    // the remaining RE may advance each carrier's idle PRNG.
+                    const size_t first = frame % 5 == 0 ? resources.size() : (frame * 31) % resources.size();
+                    std::vector<std::complex<float>> output(resources.size(), {123, 456});
+                    batch.fill_symbols(first, output.data());
+                    for (size_t re = 0; re < resources.size(); ++re)
+                        require(output[re] == (re < first ? std::complex<float>(123,456)
+                            : scalar.next_symbol(resources[re])),
+                            "batch idle generation changed symbols or consumed real payload RE");
+                }
+            }
+        }
         for (size_t sc = 0; sc < catalog.size(); ++sc) {
             const auto& constellation = catalog[sc];
             const size_t count = constellation.points.size();
+            // Independent original modulo-based Fisher-Yates oracle: fast
+            // remainder must preserve every PRNG draw and every emitted label.
+            auto state = sequence_plan.plan_id ^
+                (UINT64_C(0xd1b54a32d192ed03) * (sc + 1U));
+            auto random_word = [&]() {
+                auto value = (state += UINT64_C(0x9e3779b97f4a7c15));
+                value = (value ^ (value >> 30U)) * UINT64_C(0xbf58476d1ce4e5b9);
+                value = (value ^ (value >> 27U)) * UINT64_C(0x94d049bb133111eb);
+                return value ^ (value >> 31U);
+            };
+            std::vector<size_t> oracle(count);
             std::vector<size_t> cycle_counts(count), sampled_counts(count);
             double energy = 0.0, fourth = 0.0;
             for (size_t frame = 0; frame < 2048; ++frame) {
                 for (size_t re = 0; re < 100; ++re) {
                     const size_t index = frame * 100 + re;
+                    if (index % count == 0) {
+                        for (size_t k = 0; k < count; ++k) oracle[k] = k;
+                        for (std::uint64_t n = count; n > 1; --n) {
+                            const auto threshold = (std::uint64_t{0} - n) % n;
+                            std::uint64_t word;
+                            do { word = random_word(); } while (word < threshold);
+                            std::swap(oracle[n - 1], oracle[word % n]);
+                        }
+                    }
                     const auto symbol = sequence.next_symbol(sc);
+                    require(symbol == modulate_payload_label(sequence_plan, sc,
+                        static_cast<std::uint16_t>(oracle[index % count])),
+                        "optimized shuffle changed the original waveform");
                     require(symbol == replica.next_symbol(sc), "idle sequence is not reproducible");
                     const auto normalized = std::complex<double>(symbol) /
                         std::sqrt(sequence_plan.power_linear[sc]);

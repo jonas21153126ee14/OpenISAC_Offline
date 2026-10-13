@@ -184,6 +184,8 @@ private:
         std::mutex restart_mutex;
         radio::TimeSpec pending_restart_time{0.0};
         uint64_t pending_restart_frame_seq = 0;
+        uint64_t pending_restart_generation = 1;
+        uint64_t rx_stream_generation = 1; // RX-thread-owned generation of the active stream
         std::atomic<bool> restart_requested{false};
         std::atomic<uint64_t> pairing_generation{1};
         std::atomic<bool> compute_reset_requested{false};

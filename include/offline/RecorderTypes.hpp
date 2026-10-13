@@ -16,6 +16,7 @@ enum class CaptureRole {
     BsDownlinkTx,
     UeDownlinkRx,
     UeSyncSearchRx,
+    UeRawStreamRx,
     UeUplinkTx,
     BsUplinkRx,
     BsMonostaticRx,
@@ -30,6 +31,8 @@ inline const char* to_string(CaptureRole role) noexcept {
         return "ue_downlink_rx";
     case CaptureRole::UeSyncSearchRx:
         return "ue_sync_search_rx";
+    case CaptureRole::UeRawStreamRx:
+        return "ue_raw_stream_rx";
     case CaptureRole::UeUplinkTx:
         return "ue_uplink_tx";
     case CaptureRole::BsUplinkRx:
@@ -45,6 +48,7 @@ inline const char* to_string(CaptureRole role) noexcept {
 enum class CaptureKind {
     CommunicationFrame,
     SyncSearchBatch,
+    RawStreamBatch,
     PairedRadioFrame,
     SensingBatch,
 };
@@ -55,6 +59,8 @@ inline const char* to_string(CaptureKind kind) noexcept {
         return "communication_frame";
     case CaptureKind::SyncSearchBatch:
         return "sync_search_batch";
+    case CaptureKind::RawStreamBatch:
+        return "raw_stream_batch";
     case CaptureKind::PairedRadioFrame:
         return "paired_radio_frame";
     case CaptureKind::SensingBatch:

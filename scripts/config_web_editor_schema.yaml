@@ -1715,13 +1715,28 @@ ue:
     comment: USRP args
     default: addr=192.168.40.2, master_clock_rate=200e6, num_recv_frames=2048, num_send_frames=2048
     optional: true
+- title: Clock / Time Sources
+  yaml_key: clock_time
+  order: 14
+  fields:
   - type: scalar
     key: clock_source
     kind: string
-    comment: Clock source; internal/external/gpsdo
+    comment: Global clock source; internal/external/gpsdo
     default: external
     optional: true
     options:
+    - internal
+    - external
+    - gpsdo
+  - type: scalar
+    key: time_source
+    kind: string
+    comment: Global time source; empty follows clock_source
+    default: ''
+    optional: true
+    options:
+    - ''
     - internal
     - external
     - gpsdo

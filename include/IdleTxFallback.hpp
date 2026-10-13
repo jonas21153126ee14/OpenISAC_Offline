@@ -1,0 +1,98 @@
+#pragma once
+
+#include "Common.hpp"
+#include "power_control/TxPowerNormalization.hpp"
+#include <fftw3.h>
+
+// A complete payload-free frame, including its exact sensing reference. It is
+// immutable after preparation and travels with the corresponding queued frame;
+// TX must never pick a future plan merely because it has already been prepared.
+struct IdleTxFallback {
+    AlignedVector samples;
+    std::shared_ptr<const SymbolVector> symbols;
+    std::shared_ptr<const openisac::power_control::AllocationPlan> plan;
+    float reference_scale = 1.0f;
+    std::uint8_t plan_tag = 0;
+};
+
+struct PreparedIdlePlan {
+    explicit PreparedIdlePlan(size_t carriers) : sequence(carriers) {}
+    openisac::power_control::IdleConstellationSequence sequence;
+    std::shared_ptr<const IdleTxFallback> fallback;
+    double backoff = 1.0;
+};
+
+// Each caller owns a builder (and FFTW workspace). Construct both builders
+// before starting threads: no FFTW planning or shared FFT buffers in workers.
+class IdleTxFallbackBuilder {
+public:
+    explicit IdleTxFallbackBuilder(const Config& cfg)
+        : cfg_(cfg), input_(cfg.ofdm.fft_size), output_(cfg.ofdm.fft_size) {
+        plan_ = fftwf_plan_dft_1d(static_cast<int>(cfg.ofdm.fft_size),
+            reinterpret_cast<fftwf_complex*>(input_.data()),
+            reinterpret_cast<fftwf_complex*>(output_.data()),
+            FFTW_BACKWARD, FFTW_ESTIMATE);
+        if (!plan_) throw std::runtime_error("cannot prepare idle fallback IFFT");
+    }
+    ~IdleTxFallbackBuilder() { fftwf_destroy_plan(plan_); }
+    IdleTxFallbackBuilder(const IdleTxFallbackBuilder&) = delete;
+    IdleTxFallbackBuilder& operator=(const IdleTxFallbackBuilder&) = delete;
+
+    std::shared_ptr<PreparedIdlePlan> prepare(
+        const SymbolVector& templates, const std::vector<int>& carriers,
+        const std::optional<openisac::power_control::AllocationPlan>& allocation,
+        double backoff) {
+        auto prepared = std::make_shared<PreparedIdlePlan>(cfg_.ofdm.fft_size);
+        prepared->backoff = backoff;
+        prepared->sequence.configure_resources(carriers);
+        auto fallback = std::make_shared<IdleTxFallback>();
+        auto symbols = std::make_shared<SymbolVector>(templates);
+        const auto layout = build_data_resource_grid_layout(cfg_);
+        const auto duplex = build_duplex_frame_layout(cfg_);
+        if (allocation) {
+            prepared->sequence.configure(*allocation);
+            fallback->plan = std::make_shared<const openisac::power_control::AllocationPlan>(*allocation);
+            fallback->plan_tag = openisac::power_control::allocation_plan_tag(*allocation);
+            // Use a copy so the normal stream's PRNG starts at exactly the same
+            // state as before; emergency frames never consume its idle sequence.
+            auto emergency_sequence = prepared->sequence;
+            AlignedVector idle(carriers.size());
+            emergency_sequence.fill_symbols(0, idle.data());
+            for (size_t sym = 0; sym < cfg_.ofdm.num_symbols; ++sym) {
+                const int rank = layout.actual_symbol_to_data_symbol[sym];
+                if (rank < 0 || is_reserved_sync_symbol(cfg_, sym)) continue;
+                for (size_t re = layout.payload_offsets[rank];
+                     re < layout.payload_offsets[rank + 1]; ++re)
+                    (*symbols)[sym][carriers[re]] = idle[re];
+            }
+        }
+        fallback->samples.resize(cfg_.samples_per_frame());
+        const float base = 1.0f / std::sqrt(cfg_.ofdm.fft_size) / 4.0f;
+        float scale = static_cast<float>(static_cast<double>(base) / backoff);
+        for (size_t sym = 0; sym < cfg_.ofdm.num_symbols; ++sym) {
+            auto* out = fallback->samples.data() + sym * (cfg_.ofdm.fft_size + cfg_.ofdm.cp_length);
+            if (!duplex.is_downlink(sym)) {
+                std::fill((*symbols)[sym].begin(), (*symbols)[sym].end(), std::complex<float>{});
+                std::fill_n(out, cfg_.ofdm.fft_size + cfg_.ofdm.cp_length, std::complex<float>{});
+                continue;
+            }
+            std::copy((*symbols)[sym].begin(), (*symbols)[sym].end(), input_.begin());
+            fftwf_execute(plan_);
+            for (size_t j = 0; j < cfg_.ofdm.cp_length; ++j)
+                out[j] = output_[cfg_.ofdm.fft_size - cfg_.ofdm.cp_length + j] * scale;
+            for (size_t j = 0; j < cfg_.ofdm.fft_size; ++j)
+                out[cfg_.ofdm.cp_length + j] = output_[j] * scale;
+        }
+        scale *= static_cast<float>(openisac::power_control::normalize_tx_rms(
+            fallback->samples, cfg_.power_control.experiment_tx_rms));
+        fallback->reference_scale = scale / base;
+        fallback->symbols = std::move(symbols);
+        prepared->fallback = std::move(fallback);
+        return prepared;
+    }
+
+private:
+    const Config& cfg_;
+    AlignedVector input_, output_;
+    fftwf_plan plan_ = nullptr;
+};

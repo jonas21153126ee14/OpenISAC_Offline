@@ -1,10 +1,11 @@
 # OpenISAC ready-to-run TDD simulation + full offline recording profile.
 # Copy this file to the build directory as BS.yaml before launching.
-# ===== Radio backend =====
+
+# ===== 01. Radio Backend =====
 radio:
   radio_backend: sim  # Radio I/O backend; uhd = real USRP, sim = channel simulator
 
-# ===== Channel simulator =====
+# ===== 02. Channel Simulator =====
 simulation:
   session: oisac_sim  # Shared-memory namespace used by BS, UE, and ChannelSimulator
   enable_comm_rx: true  # Produce the communication RX path for UE
@@ -53,17 +54,20 @@ simulation:
       gain_db: -48.0
       angle_deg: 0.0
 
-# ===== RF / Sampling =====
+# ===== 03. RF / Sampling =====
 rf_sampling:
   sample_rate: 50000000  # Baseband sample rate (Hz)
   bandwidth: 50000000  # Analog bandwidth (Hz), usually same as sample_rate
 
-# ===== Clock / Time Sources =====
+# ===== 04. USRP Device =====
+# No physical USRP is used with the simulation backend.
+
+# ===== 05. Clock / Time Sources =====
 clock_time:
   clock_source: internal  # Global clock source; internal/external/gpsdo
   time_source: internal  # Global time source; empty follows clock_source
 
-# ===== OFDM Frame =====
+# ===== 06. OFDM Frame =====
 ofdm_frame:
   fft_size: 1024  # FFT size (subcarrier count)
   cp_length: 128  # Cyclic prefix length (samples)
@@ -78,14 +82,17 @@ ofdm_frame:
   midframe_pilot_symbols: [19, 39, 59, 79]  # Mid-frame BPSK pilot symbol indices; comb-pilot RE keep comb-pilot sequence
   midframe_pilot_seed: 1296453708  # Deterministic mid-frame BPSK pilot seed; must match TX/RX
 
-# ===== Static constellation / power allocation =====
+# ===== 07. Power Control =====
 # `enabled` is the master switch. The other fields select fixed or dynamic mode.
 power_control:
   enabled: false  # false disables the complete Power Control system.
   optimizer_enabled: false  # true on BS enables CSI-based plan generation.
   dynamic_enabled: false  # true applies generated plans after announcement/ACK.
 
-# ===== Downlink =====
+# ===== 08. CUDA =====
+# No explicit CUDA overrides in this profile; program defaults apply.
+
+# ===== 09. Downlink =====
 downlink:
   center_freq: 2400000000  # RF center frequency (Hz)
   tx_gain: 60  # TX gain (dB)
@@ -96,7 +103,7 @@ downlink:
   arq_retransmit_timeout_ms: 100  # Downlink ARQ retransmit timeout in ms
   arq_max_retries: 5  # Downlink ARQ max retransmit retries; 0 = unlimited within window
 
-# ===== Uplink =====
+# ===== 10. Uplink =====
 uplink:
   enabled: true  # Enable UE-to-BS uplink / duplex path
   duplex_mode: tdd  # Uplink carrier/window scheme (tdd = shared downlink carrier with a symbol window, fdd = separate carrier with continuous full-frame uplink)
@@ -121,7 +128,10 @@ uplink:
   arq_window_packets: 256  # Uplink ARQ receive/reorder window [1, 32767]
   arq_feedback_interval_ms: 10  # Uplink ARQ ACK feedback interval in ms
 
-# ===== Sensing =====
+# ===== 11. Sync / Tracking =====
+# UE-only section; the BS does not read sync_tracking settings.
+
+# ===== 12. Sensing =====
 sensing:
   rx_wire_format: sc16  # Sensing RX default wire format; sc16/sc8
   rx_channel_count: 4  # Number of sensing RX channels (0 disables sensing RX)
@@ -177,13 +187,13 @@ sensing:
   symbol_stride: 20  # Default STRD applied at startup before runtime commands
   paired_frame_queue_size: 64  # Per-channel RX/TX pairing queue capacity; keep above tx_circular_buffer_size for RX startup/alignment headroom
 
-# ===== Measurement mode =====
+# ===== 13. Measurement =====
 measurement:
   measurement_enable: false  # Enable internal PRBS measurement traffic
   measurement_mode: internal_prbs  # Measurement payload generator / checker mode
   measurement_payload_bytes: 1024  # Bytes per generated measurement payload
 
-# ===== Network =====
+# ===== 14. Network Output =====
 network_output:
   udp_input_ip: 0.0.0.0  # BS downlink payload UDP bind IP
   udp_input_port: 50000  # BS downlink payload UDP bind port
@@ -204,7 +214,7 @@ network_output:
   uplink_constellation_port: 12356  # Uplink constellation output port
   control_port: 9999  # ZMQ port for runtime control commands
 
-# ===== CPU Cores =====
+# ===== 15. CPU Cores =====
 cpu_cores:
   affinity_mode: auto  # auto reserves system cores; manual uses the explicit CPU IDs below
   reserved_physical_cores: 2  # auto: reserve entire physical cores, including SMT siblings
@@ -212,7 +222,7 @@ cpu_cores:
   uplink_cpu_cores: [4, 5, 6]  # BS uplink CPU cores: [RX sample ingest, OFDM/LLR processing, LDPC decode + UDP output]
   main_cpu_core: 7  # Main-thread CPU core (-1 disables explicit binding)
 
-# ===== Logging (hierarchical module filter) =====
+# ===== 16. Logging (hierarchical module filter) =====
 logging:
   default_level: warn  # off|error|warn|info|debug — global default; Error always prints when force_error=true
   timestamps: false  # Prefix each line with local HH:MM:SS.uuuuuu
@@ -220,7 +230,10 @@ logging:
   modules:
     channelsim: info  # Show the shared-memory-ready message before BS is started
 
-# ===== Offline Dataset recorder =====
+# ===== 17. Runtime / Debug =====
+# No explicit runtime overrides in this profile; program defaults apply.
+
+# ===== 18. Offline Recorder =====
 offline_recorder:
   enable: true  # Record communication and sensing artifacts in the same experiment
   output_dir: ./data/sim_record_run001  # Relative to the directory where ./BS is launched

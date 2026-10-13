@@ -231,6 +231,8 @@ struct SimConfig {
     bool pacing_enabled = true;                // pace the simulator to wall-clock sample time
     double noise_power_dbfs = -100.0;          // AWGN power per RX channel (dBFS); very low = effectively off
     std::optional<double> comm_noise_power_dbfs; // Optional DL-only noise floor; omitted preserves shared floor.
+    // Simulator impairment only; no receiver DC cancellation is applied.
+    double ue_rx_dc_real = 0.0, ue_rx_dc_imag = 0.0;
     uint64_t noise_seed = 0xC0FFEE;             // Legacy stream by default; independent trial seed.
     bool snr_control_enable = false;           // Enable target-SNR scaling of clean signal before AWGN
     bool sensing_snr_control_enable = true;    // Legacy normalized echoes; false preserves physical TX power changes
@@ -1041,6 +1043,10 @@ bool spsc_wait_pop(Queue& queue, T& out, StopPredicate&& should_stop) {
 
 struct OfdmFrameConfig {
     size_t fft_size = 1024;
+    // 0 preserves the legacy full grid. fft_size-1 leaves only DC empty,
+    // keeping all other bins (including Nyquist) at their original indices.
+    // Other nonzero counts must be even and use +/-[1, count/2], including pilots.
+    size_t dc_null_active_subcarriers = 0;
     size_t cp_length = 128;            // Cyclic prefix length
     size_t num_symbols = 100;          // Number of symbols per frame
     size_t sensing_symbol_num = 100;   // Number of sensing symbols
@@ -1054,6 +1060,30 @@ struct OfdmFrameConfig {
     std::vector<size_t> midframe_pilot_symbols; // Absolute mid-frame pilot symbols; comb pilot RE are preserved
     uint32_t midframe_pilot_seed = 0x4D46504Cu; // Deterministic BPSK pilot seed ("MFPL")
 };
+
+inline bool ofdm_subcarrier_active(const OfdmFrameConfig& ofdm, size_t k) {
+    if (k >= ofdm.fft_size) return false;
+    const size_t count = ofdm.dc_null_active_subcarriers;
+    if (count == 0) return true;
+    if (count == ofdm.fft_size - 1) return k != 0;
+    const size_t half = count / 2;
+    return (k >= 1 && k <= half) || k >= ofdm.fft_size - half;
+}
+
+inline void validate_ofdm_subcarriers(const OfdmFrameConfig& ofdm) {
+    const size_t count = ofdm.dc_null_active_subcarriers;
+    if (count != 0 && (count >= ofdm.fft_size ||
+            (count % 2 != 0 && count != ofdm.fft_size - 1))) {
+        throw std::runtime_error(
+            "dc_null_active_subcarriers must be fft_size-1 (DC only), or an even count smaller than fft_size (symmetric bands).");
+    }
+    if (count != 0) {
+        for (size_t k : ofdm.pilot_positions) {
+            if (!ofdm_subcarrier_active(ofdm, k))
+                throw std::runtime_error("pilot_positions contains a DC/guard bin; remap pilots to the active bands.");
+        }
+    }
+}
 
 struct CudaConfig {
     size_t cuda_mod_pipeline_slots = 2;   // Number of CUDA mod pipeline slots
@@ -2310,6 +2340,7 @@ inline DataResourceGridLayout build_data_resource_grid_layout(
     const Config& cfg,
     bool log_warnings = false)
 {
+    validate_ofdm_subcarriers(cfg.ofdm);
     if (cfg.ofdm.num_symbols == 0) {
         throw std::runtime_error("num_symbols=0 is invalid for data-resource layout.");
     }
@@ -2407,7 +2438,7 @@ inline DataResourceGridLayout build_data_resource_grid_layout(
     layout.subcarrier_to_non_pilot_index.assign(cfg.ofdm.fft_size, -1);
     layout.non_pilot_subcarrier_indices.reserve(cfg.ofdm.fft_size);
     for (size_t k = 0; k < cfg.ofdm.fft_size; ++k) {
-        if (layout.pilot_mask[k] != 0) {
+        if (layout.pilot_mask[k] != 0 || !ofdm_subcarrier_active(cfg.ofdm, k)) {
             continue;
         }
         layout.subcarrier_to_non_pilot_index[k] =
@@ -2655,6 +2686,8 @@ inline void emit_simulation_config(YAML::Emitter& out, const Config& cfg) {
     out << YAML::Key << "enable_uplink" << YAML::Value << sim.enable_uplink;
     out << YAML::Key << "pacing_enabled" << YAML::Value << sim.pacing_enabled;
     out << YAML::Key << "noise_power_dbfs" << YAML::Value << sim.noise_power_dbfs;
+    out << YAML::Key << "ue_rx_dc_real" << YAML::Value << sim.ue_rx_dc_real;
+    out << YAML::Key << "ue_rx_dc_imag" << YAML::Value << sim.ue_rx_dc_imag;
     if (sim.comm_noise_power_dbfs)
         out << YAML::Key << "comm_noise_power_dbfs" << YAML::Value << *sim.comm_noise_power_dbfs;
     out << YAML::Key << "noise_seed" << YAML::Value << sim.noise_seed;
@@ -2728,6 +2761,10 @@ inline void load_simulation_config(const YAML::Node& config, Config& cfg) {
         if (sim_node["enable_uplink"]) sim.enable_uplink = sim_node["enable_uplink"].as<bool>();
         if (sim_node["pacing_enabled"]) sim.pacing_enabled = sim_node["pacing_enabled"].as<bool>();
         if (sim_node["noise_power_dbfs"]) sim.noise_power_dbfs = sim_node["noise_power_dbfs"].as<double>();
+        if (sim_node["ue_rx_dc_real"]) sim.ue_rx_dc_real = sim_node["ue_rx_dc_real"].as<double>();
+        if (sim_node["ue_rx_dc_imag"]) sim.ue_rx_dc_imag = sim_node["ue_rx_dc_imag"].as<double>();
+        if (!std::isfinite(sim.ue_rx_dc_real) || !std::isfinite(sim.ue_rx_dc_imag))
+            throw std::invalid_argument("simulation UE DC offset must be finite");
         if (sim_node["comm_noise_power_dbfs"]) {
             sim.comm_noise_power_dbfs = sim_node["comm_noise_power_dbfs"].as<double>();
             if (!std::isfinite(*sim.comm_noise_power_dbfs))
@@ -3091,9 +3128,11 @@ inline openisac::cpu::Options cpu_affinity_options_from_yaml(const YAML::Node& c
 // Called before AsyncLoggerGuard, UHD, FFTW/OpenMP, or any application workers.
 // Read only the CPU section here; the normal loader retains all validation and
 // diagnostics after the logger has started within the application mask.
-inline bool initialize_cpu_affinity_from_yaml(const std::string& filepath) {
+inline bool initialize_cpu_affinity_from_yaml(const std::string& filepath, bool bs_modulation = false) {
     try {
-        openisac::cpu::initialize(cpu_affinity_options_from_yaml(YAML::LoadFile(filepath)));
+        auto options = cpu_affinity_options_from_yaml(YAML::LoadFile(filepath));
+        options.isolate_bs_modulation = bs_modulation;
+        openisac::cpu::initialize(options);
         return true;
     } catch (const std::exception& error) {
         std::cerr << "[CPU affinity] startup failed: " << error.what() << '\n';
@@ -3623,6 +3662,8 @@ inline bool load_offline_recorder_config(
         load_value(section, "start_frame", recorder.start_frame);
         load_value(section, "max_frames", recorder.max_frames);
         load_value(section, "frame_stride", recorder.frame_stride);
+        load_value(section, "capture_rx_stream_raw_iq", recorder.capture_rx_stream_raw_iq);
+        load_value(section, "rx_stream_max_batches", recorder.rx_stream_max_batches);
         load_value(
             section,
             "capture_pre_sync_raw_iq",
@@ -4005,6 +4046,7 @@ inline bool load_bs_config_from_yaml(Config& cfg, const std::string& filepath) {
         }
 
         config_detail::load_value(ofdm, "fft_size", cfg.ofdm.fft_size);
+        config_detail::load_value(ofdm, "dc_null_active_subcarriers", cfg.ofdm.dc_null_active_subcarriers);
         config_detail::load_value(ofdm, "cp_length", cfg.ofdm.cp_length);
         config_detail::load_value(ofdm, "sync_pos", cfg.ofdm.sync_pos);
         config_detail::load_value(ofdm, "enable_sec_sync_symbol", cfg.ofdm.enable_sec_sync_symbol);
@@ -4456,6 +4498,7 @@ inline bool load_ue_config_from_yaml(Config& cfg, const std::string& filepath) {
         const YAML::Node sensing = config_detail::section_node(config, "sensing");
         const YAML::Node rf = config_detail::section_node(config, "rf_sampling");
         const YAML::Node usrp = config_detail::section_node(config, "usrp_device");
+        const YAML::Node clock = config_detail::section_node(config, "clock_time");
         const YAML::Node downlink = config_detail::section_node(config, "downlink");
         const YAML::Node uplink = config_detail::section_node(config, "uplink");
         const YAML::Node sync = config_detail::section_node(config, "sync_tracking");
@@ -4481,6 +4524,7 @@ inline bool load_ue_config_from_yaml(Config& cfg, const std::string& filepath) {
         }
 
         config_detail::load_value(ofdm, "fft_size", cfg.ofdm.fft_size);
+        config_detail::load_value(ofdm, "dc_null_active_subcarriers", cfg.ofdm.dc_null_active_subcarriers);
         config_detail::load_value(ofdm, "cp_length", cfg.ofdm.cp_length);
         config_detail::load_value(ofdm, "sync_pos", cfg.ofdm.sync_pos);
         config_detail::load_value(ofdm, "enable_sec_sync_symbol", cfg.ofdm.enable_sec_sync_symbol);
@@ -4554,8 +4598,11 @@ inline bool load_ue_config_from_yaml(Config& cfg, const std::string& filepath) {
         config_detail::load_value(rf, "rx_agc_update_frames", cfg.rf_sampling.rx_agc_update_frames);
 
         config_detail::load_value(usrp, "device_args", cfg.usrp_device.device_args);
-        config_detail::load_value(usrp, "clock_source", cfg.clock_time.clock_source);
-        config_detail::load_value(usrp, "time_source", cfg.clock_time.time_source);
+        // Match the BS clock_time section; retain per-field fallback for older UE YAML.
+        config_detail::load_value((clock && clock["clock_source"]) ? clock : usrp,
+                                  "clock_source", cfg.clock_time.clock_source);
+        config_detail::load_value((clock && clock["time_source"]) ? clock : usrp,
+                                  "time_source", cfg.clock_time.time_source);
 
         config_detail::load_value(downlink, "center_freq", cfg.downlink.center_freq);
         config_detail::load_value(downlink, "rx_wire_format", cfg.downlink.rx_wire_format);

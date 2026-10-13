@@ -27,6 +27,11 @@ def hardware_config(role, mode="joint", *, root=ROOT):
             pc["optimizer_enabled"] = False
             cfg["sensing"]["bi_enabled"] = False
         cfg["uplink"]["enabled"] = False
+    elif mode == "joint":
+        # The maintained templates are DL-only; joint mode must opt into UL/ACK.
+        pc.update(dynamic_announcement_only=False, optimizer_monostatic_only=False,
+                  optimizer_standalone_monostatic=False)
+        cfg["uplink"].update(enabled=True, symbol_start=90, symbol_count=10, guard_symbols=1)
     return cfg
 
 

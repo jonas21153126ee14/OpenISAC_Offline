@@ -34,6 +34,7 @@
 #include "ClockTrackingRxStream.hpp"
 #include "ConstellationDebug.hpp"
 #include "offline/RecorderManager.hpp"
+#include "offline/RawRxRecordingStream.hpp"
 
 namespace {
 inline int64_t host_now_ns() {
@@ -186,14 +187,14 @@ std::vector<AlignedVector> make_midframe_pilot_sequences(
 {
     std::vector<AlignedVector> sequences;
     sequences.reserve(layout.midframe_pilot_symbols.size());
-    const AlignedVector comb_pilot_seq = generate_zc_freq(cfg.ofdm.fft_size, cfg.ofdm.zc_root);
+    const AlignedVector comb_pilot_seq = generate_zc_freq(cfg, cfg.ofdm.zc_root);
     for (const int sym : layout.midframe_pilot_symbols) {
-        sequences.push_back(generate_midframe_bpsk_pilot_freq(
+        sequences.push_back(mask_ofdm_spectrum(generate_midframe_bpsk_pilot_freq(
             cfg.ofdm.fft_size,
             cfg.ofdm.midframe_pilot_seed,
             static_cast<size_t>(sym),
             cfg.ofdm.pilot_positions,
-            comb_pilot_seq));
+            comb_pilot_seq), cfg));
     }
     return sequences;
 }
@@ -203,9 +204,9 @@ AlignedVector make_cfo_training_sequence(const Config& cfg)
     if (!cfo_training_sequence_enabled(cfg)) {
         return {};
     }
-    return generate_cfo_training_freq(
+    return mask_ofdm_spectrum(generate_cfo_training_freq(
         cfg.ofdm.fft_size,
-        cfg.ofdm.cfo_training_period_samples);
+        cfg.ofdm.cfo_training_period_samples), cfg);
 }
 
 openisac::offline::RecorderSessionInfo make_ue_recorder_session_info(const Config& cfg)
@@ -245,11 +246,11 @@ public:
           _measurement_enabled(measurement_mode_enabled(cfg)),
           _duplex_layout(build_duplex_frame_layout(cfg)),
           _data_resource_layout(build_data_resource_grid_layout(cfg)),
-          zc_freq_(generate_zc_freq(cfg.ofdm.fft_size, cfg.ofdm.zc_root)),
+          zc_freq_(generate_zc_freq(cfg, cfg.ofdm.zc_root)),
           _cfo_training_seq(make_cfo_training_sequence(cfg)),
           _midframe_pilot_seqs(make_midframe_pilot_sequences(cfg, _data_resource_layout)),
           _sensing_pilot_zc_root(select_known_sensing_pilot_zc_root(cfg.ofdm.fft_size, cfg.ofdm.zc_root)),
-          sensing_pilot_freq_(generate_sensing_pilot_freq(cfg.ofdm.fft_size, cfg.ofdm.zc_root)),
+          sensing_pilot_freq_(mask_ofdm_spectrum(generate_sensing_pilot_freq(cfg.ofdm.fft_size, cfg.ofdm.zc_root), cfg)),
           _sync_scratch_buffer(cfg.sync_samples()),
           frame_queue_(cfg.ofdm.frame_queue_size),
           sync_queue_(cfg.sync_tracking.sync_queue_size, [&cfg]() {
@@ -263,7 +264,7 @@ public:
           _channel_estimator(cfg.ofdm.fft_size),
           _delay_processor(cfg.ofdm.fft_size),
           _sync_processor(cfg.sync_samples(), cfg.ofdm.fft_size, cfg.ofdm.cp_length, zc_freq_),
-          _uplink_self_zc_freq(generate_zc_freq(cfg.ofdm.fft_size, make_uplink_config(cfg).ofdm.zc_root)),
+          _uplink_self_zc_freq(generate_zc_freq(cfg, make_uplink_config(cfg).ofdm.zc_root)),
           _uplink_self_debug_estimator(cfg.ofdm.fft_size, cfg.ofdm.cp_length),
           _control_handler(cfg.network_output.bi_sensing_ip, cfg.network_output.control_port),
           channel_sender_(2, [this](const auto& data) {
@@ -473,6 +474,7 @@ public:
             _uplink_tx->stop();
         }
         if (rx_thread_.joinable()) rx_thread_.join();
+        if (_raw_rx_recorder) _raw_rx_recorder->flush();
         if (process_thread_.joinable()) process_thread_.join();
         _flush_pre_sync_records();
         sensing_running_.store(false);
@@ -548,6 +550,7 @@ private:
     std::vector<int> _payload_subcarrier_indices_flat;
     radio::IDevicePtr dev_;        // RX (+ uplink TX) radio device, any backend
     radio::IRxStreamPtr rx_stream_;
+    std::shared_ptr<openisac::offline::RawRxRecordingStream> _raw_rx_recorder;
     std::shared_ptr<openisac::ClockTrackingRxStream> _clock_rx;
     std::shared_ptr<openisac::ClockTrackingTxStream> _clock_tx;
     double _clock_cfo_ema = 0.0, _clock_sro_ema = 0.0;
@@ -2152,6 +2155,48 @@ private:
     uint32_t _reset_hold_frames = 1;
     double _rx_gain_min_db = 0.0;
     double _rx_gain_max_db = 0.0;
+    // Control thread only publishes requests. The process thread owns hardware
+    // gain and AGC state, so a manual command cannot race a search/normal update.
+    static constexpr int32_t kNoGainRequest = std::numeric_limits<int32_t>::min();
+    static constexpr int32_t kResumeGainControl = std::numeric_limits<int32_t>::max();
+    std::atomic<int32_t> _pending_rx_gain{kNoGainRequest};
+    std::atomic<int32_t> _reported_rx_gain{kNoGainRequest};
+    std::atomic<int32_t> _rx_gain_mode{-1}; // -1 unsupported, 0 fixed, 1 AGC, 2 manual, -2 error
+    bool _manual_rx_gain_override = false;
+
+    void _set_rx_gain(double gain_db) {
+        dev_->set_rx_gain(gain_db, cfg_.downlink.rx_channel);
+        _reported_rx_gain.store(static_cast<int32_t>(std::lround(
+            dev_->get_rx_gain(cfg_.downlink.rx_channel) * 10.0)), std::memory_order_release);
+    }
+
+    void _apply_pending_rx_gain() {
+        const int32_t request = _pending_rx_gain.exchange(kNoGainRequest);
+        if (request == kNoGainRequest) return;
+        if (!dev_->supports(radio::Capability::HardwareGain)) {
+            _rx_gain_mode.store(-1);
+            LOG_G_WARN_M(Config) << "RXGN ignored: hardware gain unsupported by this backend";
+            return;
+        }
+        try {
+            if (request == kResumeGainControl) {
+                _manual_rx_gain_override = false;
+                _rx_agc.sync_to_gain(dev_->get_rx_gain(cfg_.downlink.rx_channel));
+                _rx_gain_mode.store(cfg_.rf_sampling.rx_agc_enable ? 1 : 0);
+            } else {
+                _set_rx_gain(std::clamp(request / 10.0, _rx_gain_min_db, _rx_gain_max_db));
+                _rx_agc.sync_to_gain(dev_->get_rx_gain(cfg_.downlink.rx_channel));
+                _manual_rx_gain_override = true;
+                _rx_gain_mode.store(2);
+                _control_time_gates.mark_rx_gain_adjust_now(radio_time_now());
+                LOG_G_INFO_M(Config) << "RXGN applied: " << _reported_rx_gain.load() / 10.0
+                    << " dB; manual gain holds AGC and search gain until RXGA/restart";
+            }
+        } catch (const std::exception& error) {
+            _rx_gain_mode.store(-2);
+            LOG_G_WARN_M(Config) << "RXGN failed: " << error.what();
+        }
+    }
     AdaptiveCFOAKF _akf;
     size_t _ocxo_update_counter = 0;
     DemodControlTimeGates _control_time_gates;
@@ -2750,7 +2795,8 @@ private:
                              << _rx_gain_min_db << ", " << _rx_gain_max_db
                              << "] dB. Clamping to " << initial_rx_gain_db << " dB.";
             }
-            dev_->set_rx_gain(initial_rx_gain_db, cfg_.downlink.rx_channel);
+            _set_rx_gain(initial_rx_gain_db);
+            _rx_gain_mode.store(cfg_.rf_sampling.rx_agc_enable ? 1 : 0);
             _rx_agc.initialize(initial_rx_gain_db, _rx_gain_min_db, _rx_gain_max_db);
             _sync_search_gain_sweep.initialize(initial_rx_gain_db, _rx_gain_min_db, _rx_gain_max_db);
             LOG_G_INFO_M(Radio) << "RX gain range: [" << _rx_gain_min_db << ", " << _rx_gain_max_db
@@ -2768,6 +2814,25 @@ private:
         args.args["sim_suffix"] = "rx.comm";
         args.channels = {cfg_.downlink.rx_channel};
         rx_stream_ = dev_->get_rx_stream(args);
+        if (cfg_.offline_recorder.enable && cfg_.offline_recorder.capture_rx_stream_raw_iq) {
+            openisac::offline::OfdmMetadata ofdm;
+            ofdm.fft_size = cfg_.ofdm.fft_size;
+            ofdm.cp_length = cfg_.ofdm.cp_length;
+            ofdm.num_symbols = cfg_.ofdm.num_symbols;
+            ofdm.sync_pos = cfg_.ofdm.sync_pos;
+            ofdm.sample_rate_hz = cfg_.rf_sampling.sample_rate;
+            ofdm.bandwidth_hz = cfg_.rf_sampling.bandwidth;
+            openisac::offline::RfMetadata rf;
+            rf.center_frequency_hz = cfg_.downlink.center_freq;
+            rf.rx_gain_db = cfg_.rf_sampling.rx_gain;
+            rf.clock_source = cfg_.clock_time.clock_source;
+            rf.time_source = cfg_.clock_time.time_source;
+            rf.rx_antenna = dev_->get_rx_antenna(cfg_.downlink.rx_channel);
+            rf.duplex_mode = duplex_mode_to_string(cfg_.uplink.duplex.mode);
+            _raw_rx_recorder = std::make_shared<openisac::offline::RawRxRecordingStream>(
+                rx_stream_, _offline_recorder, ofdm, rf);
+            rx_stream_ = _raw_rx_recorder;
+        }
         if (cfg_.sync_tracking.independent_clock_tracking) {
             _clock_rx = std::make_shared<openisac::ClockTrackingRxStream>(
                 rx_stream_, cfg_.rf_sampling.sample_rate);
@@ -2939,6 +3004,19 @@ private:
             int32_t, const ControlCommandHandler::ControlPeer& peer) {
             _control_handler.send_control_status(
                 peer, "TADV", _ue_timing_advance.load(std::memory_order_relaxed));
+        });
+
+        _control_handler.register_command("RXGN", [this](int32_t value) {
+            if (value >= -10000 && value <= 10000) _pending_rx_gain.store(value);
+        });
+        _control_handler.register_command("RXGA", [this](int32_t) {
+            _pending_rx_gain.store(kResumeGainControl);
+        });
+        _control_handler.register_request("RXGN", [this](int32_t, const ControlCommandHandler::ControlPeer& peer) {
+            _control_handler.send_control_status(peer, "RXGN", _reported_rx_gain.load());
+        });
+        _control_handler.register_request("RXGA", [this](int32_t, const ControlCommandHandler::ControlPeer& peer) {
+            _control_handler.send_control_status(peer, "RXGA", _rx_gain_mode.load());
         });
 
         _control_handler.register_command("MTI ", [this, compact_mask_mode, compact_mask_fft_controls_supported, compact_mask_reason](int32_t value) {
@@ -3436,9 +3514,9 @@ private:
         _llr_snr_filter_initialized = false;
         const bool log_agc = LOG_MOD_ON(Agc);
         double search_gain_db = 0.0;
-        const bool reset_search_gain = _sync_search_gain_sweep.reset_to_default(
+        const bool reset_search_gain = !_manual_rx_gain_override && _sync_search_gain_sweep.reset_to_default(
             [this](double gain_db) {
-                dev_->set_rx_gain(gain_db, cfg_.downlink.rx_channel);
+                _set_rx_gain(gain_db);
             },
             [this](double gain_db) {
                 _rx_agc.sync_to_gain(gain_db);
@@ -4407,10 +4485,10 @@ private:
             const size_t search_equivalent_frames =
                 (frame_samples > 0) ? std::max<size_t>(1, sync_data.size() / frame_samples) : 1;
             double search_gain_db = 0.0;
-            const bool stepped_search_gain = _sync_search_gain_sweep.on_search_miss(
+            const bool stepped_search_gain = !_manual_rx_gain_override && _sync_search_gain_sweep.on_search_miss(
                 search_equivalent_frames,
                 [this](double gain_db) {
-                    dev_->set_rx_gain(gain_db, cfg_.downlink.rx_channel);
+                    _set_rx_gain(gain_db);
                 },
                 [this](double gain_db) {
                     _rx_agc.sync_to_gain(gain_db);
@@ -4564,6 +4642,7 @@ private:
         };
 
         while (running_.load()) {
+            _apply_pending_rx_gain();
             collect_ready_slots(false);
             if (_recovery_queue_clear_requested.exchange(false, std::memory_order_acq_rel)) {
                 _clear_recovery_queues_from_process_thread();
@@ -4961,7 +5040,9 @@ private:
             capture.ofdm.sample_rate_hz = cfg_.rf_sampling.sample_rate;
             capture.ofdm.bandwidth_hz = cfg_.rf_sampling.bandwidth;
             capture.rf.center_frequency_hz = cfg_.downlink.center_freq;
-            capture.rf.rx_gain_db = cfg_.rf_sampling.rx_gain;
+            const int32_t reported_gain = _reported_rx_gain.load();
+            capture.rf.rx_gain_db = reported_gain == kNoGainRequest
+                ? cfg_.rf_sampling.rx_gain : reported_gain / 10.0;
             capture.rf.clock_source = cfg_.clock_time.clock_source;
             capture.rf.time_source = cfg_.clock_time.time_source;
             if (power_control_fixed_mode_enabled(cfg_.power_control)) {
@@ -6138,7 +6219,7 @@ private:
         const bool err_beyond_cp = abs_delay_err >= cp_length;
         bool issued_alignment = false;
         bool issued_rx_gain_adjust = false;
-        if (allow_rx_gain_adjust) {
+        if (allow_rx_gain_adjust && !_manual_rx_gain_override) {
             RxAgcAdjustment agc_adjustment;
             issued_rx_gain_adjust = _rx_agc.maybe_apply_from_delay_peak(
                 result.delay_max_mag,
@@ -6148,7 +6229,7 @@ private:
                 frame.usrp_time_ns,
                 _control_time_gates,
                 [this](double gain_db) {
-                    dev_->set_rx_gain(gain_db, cfg_.downlink.rx_channel);
+                    _set_rx_gain(gain_db);
                 },
                 &agc_adjustment);
             if (issued_rx_gain_adjust && log_agc) {

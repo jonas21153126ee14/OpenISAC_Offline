@@ -172,7 +172,8 @@ def main():
         for key in ["subcarrier_groups", "allocations", "constellations", "power_linear"]:
             pc.pop(key, None)
         pc.update(enabled=True, optimizer_enabled=False, dynamic_enabled=False,
-                  dynamic_announcement_only=False, optimizer_standalone_monostatic=False,
+                  dynamic_announcement_only=False, optimizer_monostatic_only=False,
+                  optimizer_standalone_monostatic=False,
                   optimizer_minimum_average_rate=2., optimizer_average_power=1.,
                   optimizer_peak_power=4., optimizer_coherent_symbols=100,
                   optimizer_allowed_constellations=[names[i] for i in ([1] if a.group=="Q" else range(1,17))],

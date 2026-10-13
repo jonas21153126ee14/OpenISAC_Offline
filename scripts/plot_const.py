@@ -12,10 +12,12 @@ from PyQt6 import QtCore, QtGui, QtWidgets
 try:
     from constellation_stream import ConstellationState
     from constellation_reference import CONSTELLATION_POINTS
+    from rx_gain_control import RxGainControl
     from qt_debug_plot_common import DebugPlotWindow, configure_plot, normalize_endpoint, parse_viewer_args
 except ImportError:
     from scripts.constellation_stream import ConstellationState
     from scripts.constellation_reference import CONSTELLATION_POINTS
+    from scripts.rx_gain_control import RxGainControl
     from scripts.qt_debug_plot_common import DebugPlotWindow, configure_plot, normalize_endpoint, parse_viewer_args
 
 DEFAULT_PORT = 12346
@@ -127,6 +129,9 @@ class ConstellationWindow(DebugPlotWindow):
             self._brushes.append(pg.mkBrush(rgba))
         super().__init__(title="UE Power Control — Constellations", default_port=port,
                          host=host, interval_ms=interval_ms, multipart=True, conflate=False)
+        _, control_host, _ = normalize_endpoint(self.endpoint_edit.text(), port)
+        self.rx_gain_control = RxGainControl(control_host, parent=self)
+        self.plot_layout.addWidget(self.rx_gain_control)
         toolbar = QtWidgets.QHBoxLayout()
         self.normalize = QtWidgets.QCheckBox("Normalize by √configured power")
         self.reference_toggle = QtWidgets.QCheckBox("Ideal reference (+)")
@@ -268,13 +273,16 @@ class ConstellationWindow(DebugPlotWindow):
 
     def connect_endpoint(self):
         try:
-            endpoint, _, _ = normalize_endpoint(self.endpoint_edit.text(), self.default_port)
+            endpoint, control_host, _ = normalize_endpoint(self.endpoint_edit.text(), self.default_port)
         except Exception:
             super().connect_endpoint()
             return
         changed = self.connected_endpoint is not None and endpoint != self.connected_endpoint
         super().connect_endpoint()
         self.connected_endpoint = endpoint
+        if hasattr(self, "rx_gain_control") and changed:
+            self.rx_gain_control.disconnect()
+            self.rx_gain_control.host.setText(control_host)
         if changed:
             self._reset_pause()
             self.state.reset()
@@ -485,8 +493,10 @@ class ConstellationWindow(DebugPlotWindow):
         if carrier is not None:
             selected = selected[history.samples["subcarrier"] == carrier]
         rms = float(np.sqrt(np.mean(np.abs(selected)**2))) if len(selected) else 0.0
+        centroid = complex(np.mean(selected)) if len(selected) else 0j
         source = "All sampled bins" if carrier is None else f"FFT bin {carrier}"
-        dialog.sample_note = f"{source}: {count:,} samples, RMS(IQ/√P)={rms:.3g}. {note}"
+        dialog.sample_note = (f"{source}: {count:,} samples, RMS(IQ/√P)={rms:.3g}, "
+            f"mean(IQ/√P)={centroid.real:+.3g}{centroid.imag:+.3g}j (raw samples; no recentering). {note}")
         self._refresh_detail_label(dialog, history)
         if not dialog._initialized:
             fit_points(dialog.plot, dialog.points, dialog.reference)
@@ -585,6 +595,7 @@ class ConstellationWindow(DebugPlotWindow):
             self.plan_label.setText("Waiting for confirmed payload" if meta else "Legacy stream: allocation unavailable")
 
     def closeEvent(self, event):
+        self.rx_gain_control.disconnect()
         for dialog in list(self.details.values()):
             dialog.close()
         super().closeEvent(event)

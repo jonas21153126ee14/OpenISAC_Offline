@@ -3,20 +3,28 @@
 # no announcement or ACK is required. UDP 50000 supplies controlled payload RE.
 # RF0 TX/RX is TX channel 0; RF0 RX2 is sensing RX channel 0.
 
+# ===== 01. Radio Backend =====
 radio:
   radio_backend: uhd
 
+# ===== 02. Channel Simulator =====
+# Not used with the UHD radio backend.
+
+# ===== 03. RF / Sampling =====
 rf_sampling:
   sample_rate: 30720000
   bandwidth: 30720000
 
+# ===== 04. USRP Device =====
 usrp_device:
   device_args: "type=n3xx, addr=192.168.20.2, master_clock_rate=122.88e6, num_recv_frames=2048, num_send_frames=2048"
 
+# ===== 05. Clock / Time Sources =====
 clock_time:
   clock_source: internal
   time_source: internal
 
+# ===== 06. OFDM Frame =====
 ofdm_frame:
   fft_size: 1024
   cp_length: 128
@@ -31,6 +39,7 @@ ofdm_frame:
   midframe_pilot_symbols: []
   midframe_pilot_seed: 1296453708
 
+# ===== 07. Power Control =====
 power_control:
   enabled: true
   optimizer_enabled: true
@@ -62,9 +71,11 @@ power_control:
   dynamic_announcement_interval_frames: 16
   dynamic_maximum_announcement_retries: 0
 
+# ===== 08. CUDA =====
 cuda:
   cuda_mod_pipeline_slots: 3
 
+# ===== 09. Downlink =====
 downlink:
   center_freq: 2400000000
   tx_gain: 0
@@ -78,6 +89,7 @@ downlink:
   arq_retransmit_timeout_ms: 100
   arq_max_retries: 5
 
+# ===== 10. Uplink =====
 uplink:
   enabled: false
   duplex_mode: tdd
@@ -102,6 +114,10 @@ uplink:
   arq_window_packets: 256
   arq_feedback_interval_ms: 10
 
+# ===== 11. Sync / Tracking =====
+# UE-only section; the BS does not read sync_tracking settings.
+
+# ===== 12. Sensing =====
 sensing:
   rx_wire_format: sc16
   rx_device_args: ""
@@ -127,6 +143,10 @@ sensing:
   symbol_stride: 20
   paired_frame_queue_size: 64
 
+# ===== 13. Measurement =====
+# No explicit measurement overrides in this profile; program defaults apply.
+
+# ===== 14. Network Output =====
 network_output:
   udp_input_ip: 0.0.0.0
   udp_input_port: 50000
@@ -141,6 +161,7 @@ network_output:
   uplink_constellation_port: 12356
   control_port: 9999
 
+# ===== 15. CPU Cores =====
 cpu_cores:
   affinity_mode: auto  # auto reserves system cores; manual uses the explicit CPU IDs below
   reserved_physical_cores: 2  # auto: reserve entire physical cores, including SMT siblings
@@ -148,12 +169,17 @@ cpu_cores:
   uplink_cpu_cores: []
   main_cpu_core: 6
 
+# ===== 16. Logging (hierarchical module filter) =====
 logging:
   default_level: info
   timestamps: true
   force_error: true
   modules: {}
 
+# ===== 17. Runtime / Debug =====
+# No explicit runtime overrides in this profile; program defaults apply.
+
+# ===== 18. Offline Recorder =====
 offline_recorder:
   enable: true
   output_dir: ./data/n310_monostatic_1usrp

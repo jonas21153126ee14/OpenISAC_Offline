@@ -91,12 +91,16 @@ if(OPENISAC_BUILD_OFFLINE_TESTS)
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         add_test(NAME CpuAffinityAutoLinux COMMAND CpuAffinityUnit auto)
         add_test(NAME CpuAffinityManualLinux COMMAND CpuAffinityUnit manual)
+        add_test(NAME CpuAffinityBsLinux COMMAND CpuAffinityUnit bs)
         set_tests_properties(CpuAffinityAutoLinux CpuAffinityManualLinux PROPERTIES TIMEOUT 30)
     endif()
     add_executable(CaptureQueueUnit src/offline/CaptureQueueTest.cpp)
     target_include_directories(CaptureQueueUnit PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
     target_link_libraries(CaptureQueueUnit PRIVATE Threads::Threads)
     add_test(NAME CaptureQueueUnit COMMAND CaptureQueueUnit)
+    add_executable(RawRxRecordingUnit src/offline/RawRxRecordingTest.cpp)
+    target_link_libraries(RawRxRecordingUnit PRIVATE OpenISACOfflineIO)
+    add_test(NAME RawRxRecordingUnit COMMAND RawRxRecordingUnit)
     set_tests_properties(CaptureQueueUnit PROPERTIES TIMEOUT 30)
     add_executable(ClockTrackingUnit src/ClockTrackingTest.cpp)
     target_include_directories(ClockTrackingUnit PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
@@ -107,6 +111,9 @@ if(OPENISAC_BUILD_OFFLINE_TESTS)
     )
     target_link_libraries(ConstellationModemUnit PRIVATE OpenISACPowerControl)
     add_test(NAME ConstellationModemUnit COMMAND ConstellationModemUnit)
+    # Explicit benchmark target; timings are never used as a flaky CTest gate.
+    add_executable(IdleSymbolBenchmark tests/benchmark_idle_cache.cpp)
+    target_link_libraries(IdleSymbolBenchmark PRIVATE OpenISACPowerControl)
 
     add_executable(ConstellationDebugUnit src/ConstellationDebugTest.cpp)
     target_link_libraries(ConstellationDebugUnit PRIVATE OpenISACPowerControl)
@@ -393,6 +400,7 @@ set(OPENISAC_INCLUDE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/include")
 #===========================================================
 # BS Executable
 #===========================================================
+option(OPENISAC_ENABLE_TIMING_FAULT_INJECTION "Enable simulator-only modulation stall test hooks" OFF)
 add_executable(BS
     ${OPENISAC_SRC_DIR}/BS.cpp
     ${OPENISAC_SRC_DIR}/SensingChannel.cpp
@@ -402,6 +410,9 @@ add_executable(BS
     ${OPENISAC_SRC_DIR}/LDPCCodec.cpp
     ${OPENISAC_SRC_DIR}/LDPC5041008SIMD.cpp
 )
+if(OPENISAC_ENABLE_TIMING_FAULT_INJECTION)
+    target_compile_definitions(BS PRIVATE OPENISAC_TIMING_FAULT_INJECTION=1)
+endif()
 
 target_include_directories(BS PRIVATE
     ${UHD_INCLUDE_DIRS}
@@ -536,6 +547,21 @@ if(OPENISAC_BUILD_OFFLINE_TESTS)
     target_include_directories(SensingCfarUnit PRIVATE $<TARGET_PROPERTY:MTIFilterUnit,INCLUDE_DIRECTORIES>)
     target_link_libraries(SensingCfarUnit PRIVATE $<TARGET_PROPERTY:MTIFilterUnit,LINK_LIBRARIES>)
     add_test(NAME SensingCfarUnit COMMAND SensingCfarUnit)
+    add_executable(MicroDopplerUnit src/MicroDopplerTest.cpp src/AsyncLogger.cpp)
+    target_compile_options(MicroDopplerUnit PRIVATE ${COMMON_COMPILE_OPTIONS} -ffast-math)
+    target_include_directories(MicroDopplerUnit PRIVATE $<TARGET_PROPERTY:MTIFilterUnit,INCLUDE_DIRECTORIES>)
+    target_link_libraries(MicroDopplerUnit PRIVATE $<TARGET_PROPERTY:MTIFilterUnit,LINK_LIBRARIES>)
+    add_test(NAME MicroDopplerUnit COMMAND MicroDopplerUnit)
+    add_executable(DcNullOfdmUnit src/DcNullOfdmTest.cpp src/AsyncLogger.cpp)
+    target_compile_options(DcNullOfdmUnit PRIVATE ${COMMON_COMPILE_OPTIONS})
+    target_include_directories(DcNullOfdmUnit PRIVATE $<TARGET_PROPERTY:MTIFilterUnit,INCLUDE_DIRECTORIES>)
+    target_link_libraries(DcNullOfdmUnit PRIVATE $<TARGET_PROPERTY:MTIFilterUnit,LINK_LIBRARIES>)
+    add_test(NAME DcNullOfdmUnit COMMAND DcNullOfdmUnit)
+    add_executable(IdleTxFallbackUnit src/IdleTxFallbackTest.cpp src/AsyncLogger.cpp)
+    target_compile_options(IdleTxFallbackUnit PRIVATE ${COMMON_COMPILE_OPTIONS})
+    target_include_directories(IdleTxFallbackUnit PRIVATE $<TARGET_PROPERTY:MTIFilterUnit,INCLUDE_DIRECTORIES>)
+    target_link_libraries(IdleTxFallbackUnit PRIVATE $<TARGET_PROPERTY:MTIFilterUnit,LINK_LIBRARIES>)
+    add_test(NAME IdleTxFallbackUnit COMMAND IdleTxFallbackUnit)
     target_include_directories(ClockAcquisitionUnit PRIVATE ${OPENISAC_INCLUDE_DIR}
         ${FFTW3f_INCLUDE_DIRS} ${YAMLCPP_INCLUDE_DIRS} ${OPENISAC_ZMQ_INCLUDE_DIRS})
     target_link_libraries(ClockAcquisitionUnit PRIVATE OpenISACPowerControl

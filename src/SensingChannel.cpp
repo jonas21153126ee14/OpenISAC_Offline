@@ -636,6 +636,11 @@ public:
                 current_generation =
                     generation_ref.load(std::memory_order_acquire);
             }
+            // Waiting for TX may span a restart after RX was already accepted.
+            // Recheck both sides before comparing frame sequences or pairing.
+            if (rx_item.generation != current_generation) {
+                continue;
+            }
             if (tx_item.generation != current_generation) {
                 _log_stale_tx(tx_item.frame_seq, tx_item.generation, current_generation);
                 have_tx = false;
@@ -1117,6 +1122,8 @@ void SensingChannel::start(const radio::TimeSpec& start_time) {
     _rx_io.tx_accept_from_frame_seq.store(0, std::memory_order_release);
     _rx_io.restart_requested.store(false, std::memory_order_relaxed);
     _rx_io.pairing_generation.store(1, std::memory_order_release);
+    _rx_io.rx_stream_generation = 1;
+    _rx_io.pending_restart_generation = 1;
     _rx_io.compute_reset_requested.store(false, std::memory_order_relaxed);
     _compute.sensing_sender.start();
     _rx_io.rx_thread = std::thread(&SensingChannel::_rx_loop, this, start_time);
@@ -1444,6 +1451,7 @@ void SensingChannel::request_reacquire(const radio::TimeSpec& start_time, uint64
         std::lock_guard<std::mutex> lock(_rx_io.restart_mutex);
         _rx_io.pending_restart_time = start_time;
         _rx_io.pending_restart_frame_seq = frame_seq;
+        _rx_io.pending_restart_generation = generation;
     }
     _rx_io.restart_requested.store(true, std::memory_order_release);
     LOG_RT_WARN_M(Sensing) << "[Sensing CH " << _rx_io.logical_id
@@ -2323,14 +2331,17 @@ void SensingChannel::_rx_loop(const radio::TimeSpec& start_time) {
         }
         radio::TimeSpec restart_time(0.0);
         uint64_t restart_frame_seq = 0;
+        uint64_t restart_generation = 0;
         {
             std::lock_guard<std::mutex> lock(_rx_io.restart_mutex);
             restart_time = _rx_io.pending_restart_time;
             restart_frame_seq = _rx_io.pending_restart_frame_seq;
+            restart_generation = _rx_io.pending_restart_generation;
             _rx_io.pending_restart_time = radio::TimeSpec(0.0);
         }
         issue_stop();
         _rx_io.rx_frame_seq_base = restart_frame_seq;
+        _rx_io.rx_stream_generation = restart_generation;
         _rx_io.next_rx_frame_seq = restart_frame_seq;
         _rx_io.rx_state.store(RxState::ALIGNMENT, std::memory_order_release);
         const uint64_t generation =
@@ -2363,6 +2374,7 @@ void SensingChannel::_rx_loop(const radio::TimeSpec& start_time) {
 }
 
 void SensingChannel::_handle_alignment() {
+    const uint64_t frame_generation = _rx_io.rx_stream_generation;
     const int32_t discard = _rx_io.discard_samples.load();
     const int64_t frame_samples = static_cast<int64_t>(_cfg.samples_per_frame());
     if (discard > 0) {
@@ -2424,7 +2436,8 @@ void SensingChannel::_handle_alignment() {
     }
 
     if (!_running_ref.load(std::memory_order_relaxed) ||
-        _rx_io.restart_requested.load(std::memory_order_acquire)) return;
+        _rx_io.restart_requested.load(std::memory_order_acquire) ||
+        frame_generation != _rx_io.pairing_generation.load(std::memory_order_acquire)) return;
 
     AlignedVector aligned_frame = _rx_io.rx_frame_pool.acquire();
     if (discard >= 0) {
@@ -2473,7 +2486,7 @@ void SensingChannel::_handle_alignment() {
     RxSymbolsFrame rx_item;
     rx_item.samples = std::move(aligned_frame);
     rx_item.frame_seq = frame_seq;
-    rx_item.generation = _rx_io.pairing_generation.load(std::memory_order_acquire);
+    rx_item.generation = frame_generation;
     if (!_rx_io.paired_queue->push_rx(std::move(rx_item))) {
         if (!_stop_requested.load(std::memory_order_relaxed)) {
             LOG_RT_WARN_HZ_M(Sensing, 5) << "[Sensing CH " << _rx_io.logical_id
@@ -2491,6 +2504,7 @@ void SensingChannel::_handle_alignment() {
 }
 
 void SensingChannel::_handle_normal_rx() {
+    const uint64_t frame_generation = _rx_io.rx_stream_generation;
     AlignedVector rx_frame = _rx_io.rx_frame_pool.acquire();
     radio::RxMetadata md;
     size_t received = 0;
@@ -2527,7 +2541,8 @@ void SensingChannel::_handle_normal_rx() {
     }
 
     if (!_running_ref.load(std::memory_order_relaxed) ||
-        _rx_io.restart_requested.load(std::memory_order_acquire)) {
+        _rx_io.restart_requested.load(std::memory_order_acquire) ||
+        frame_generation != _rx_io.pairing_generation.load(std::memory_order_acquire)) {
         _rx_io.rx_frame_pool.release(std::move(rx_frame));
         return;
     }
@@ -2569,10 +2584,17 @@ void SensingChannel::_handle_normal_rx() {
             _rx_io.rx_tick_rate > 0.0 ? _rx_io.rx_tick_rate :
                 (_rx_io.rx_sample_rate > 0.0 ? _rx_io.rx_sample_rate : _cfg.rf_sampling.sample_rate)))
         : _rx_io.next_rx_frame_seq.load(std::memory_order_acquire);
+    // Drain pre-confirmation frames without queuing them for a future TX epoch.
+    if (!_rx_io.startup_epoch_synchronized.load(std::memory_order_acquire) ||
+        frame_seq < _rx_io.tx_accept_from_frame_seq.load(std::memory_order_acquire)) {
+        _rx_io.next_rx_frame_seq = frame_seq + 1;
+        _rx_io.rx_frame_pool.release(std::move(rx_frame));
+        return;
+    }
     RxSymbolsFrame rx_item;
     rx_item.samples = std::move(rx_frame);
     rx_item.frame_seq = frame_seq;
-    rx_item.generation = _rx_io.pairing_generation.load(std::memory_order_acquire);
+    rx_item.generation = frame_generation;
     if (!_rx_io.paired_queue->push_rx(std::move(rx_item))) {
         if (!_stop_requested.load(std::memory_order_relaxed)) {
             LOG_RT_WARN_HZ_M(Sensing, 5) << "[Sensing CH " << _rx_io.logical_id
@@ -2608,6 +2630,10 @@ void SensingChannel::_sensing_loop() {
         if (!_rx_io.paired_queue->pop_pair(
                 rx_frame_data, tx_frame, _rx_io.pairing_generation)) {
             break;
+        }
+        if (tx_frame.generation != _rx_io.pairing_generation.load(std::memory_order_acquire)) {
+            _rx_io.rx_frame_pool.release(std::move(rx_frame_data));
+            continue;
         }
         _capture_monostatic_pair(rx_frame_data, tx_frame);
         if (_rx_io.compute_reset_requested.exchange(false, std::memory_order_acq_rel)) {
@@ -3139,11 +3165,13 @@ void SensingChannel::_process_regular_compact_buffer(
         const size_t selected_range_bin = std::min(
             _compute.micro_doppler_range_bin,
             doppler_input_cols - 1);
-        extract_range_bin_trace(
+        extract_micro_doppler_trace(
             doppler_input,
             symbol_count,
             doppler_input_cols,
             selected_range_bin,
+            _compute.compact_range_window,
+            _compute.compact_doppler_window,
             _compute.micro_doppler_trace);
         _compute.micro_doppler_state.append_samples(
             _compute.micro_doppler_trace.data(),
@@ -3414,11 +3442,13 @@ void SensingChannel::_sensing_process_finalize(
             const size_t selected_range_bin = std::min(
                 _compute.micro_doppler_range_bin,
                 doppler_input_cols - 1);
-            extract_range_bin_trace(
+            extract_micro_doppler_trace(
                 doppler_input,
                 symbol_count,
                 doppler_input_cols,
                 selected_range_bin,
+                _compute.range_window,
+                _compute.doppler_window,
                 _compute.micro_doppler_trace);
             _compute.micro_doppler_state.append_samples(
                 _compute.micro_doppler_trace.data(),
@@ -3642,6 +3672,7 @@ void SensingChannel::_apply_shared_sensing_if_due(uint64_t symbol_index) {
     }
 
     const size_t previous_stride = _compute.active_stride;
+    const bool previous_enable_mti = _compute.active_enable_mti;
     _compute.active_stride = std::max<size_t>(1, snapshot.sensing_symbol_stride);
     _compute.active_enable_mti = snapshot.enable_mti;
     _compute.active_skip_sensing_fft = backend_sensing_processing_supported(_cfg)
@@ -3649,7 +3680,13 @@ void SensingChannel::_apply_shared_sensing_if_due(uint64_t symbol_index) {
         : snapshot.skip_sensing_fft;
     bool clear_micro_doppler = false;
     _prepare_backend_processing_state(snapshot, clear_micro_doppler);
-    if (clear_micro_doppler) {
+    const bool slow_time_filter_changed = previous_enable_mti != _compute.active_enable_mti ||
+        previous_stride != _compute.active_stride;
+    if (slow_time_filter_changed) {
+        _compute.sensing_core.reset_mti();
+        if (_compute.compact_sensing_core) _compute.compact_sensing_core->reset_mti();
+    }
+    if (clear_micro_doppler || slow_time_filter_changed) {
         _compute.micro_doppler_state.clear();
     }
     _compute.applied_generation = snapshot.generation;

@@ -176,6 +176,21 @@ class BackendViewerTests(unittest.TestCase):
         self.assertIn("No RD", self.window.lbl_status.toolTip())
         self.assertIsNone(self.window.rd_img.image)
 
+    def test_micro_doppler_range_controls_do_not_overwrite_each_other(self):
+        with patch.object(self.runtime, "send_control_command", return_value=True) as send:
+            self.window.txt_range_bin.setText("7")
+            self.window._set_range_bin()
+            self.assertEqual(self.window.txt_md_range.text(), "7")
+            send.assert_called_with(b"MDRB", 7)
+            # Applying CFAR settings must not restore the other field's old 0.
+            send.reset_mock()
+            self.window._apply_backend_settings()
+            send.assert_called_with(b"MDRB", 7)
+            self.window.txt_md_range.setText("11")
+            self.window._apply_backend_settings()
+            self.assertEqual(self.window.txt_range_bin.text(), "11")
+            self.assertEqual(send.call_args_list[-1].args, (b"MDRB", 11))
+
     def test_energy_changes_do_not_change_colors_until_user_requests_fit(self):
         v,p = self.viewer,self.protocol
         params = p.parse_params_packet(self.params_packet())
@@ -212,6 +227,42 @@ class BackendViewerTests(unittest.TestCase):
         self.window._apply_color_levels()
         np.testing.assert_array_equal(self.window.rd_img.getLevels(),[-100,-20])
 
+    def test_first_positive_md_spectrum_is_not_all_red_and_then_stays_fixed(self):
+        params = self.protocol.parse_params_packet(self.params_packet())
+        self.runtime._set_viewer_params(params)
+        raw = np.full((32,64), 1e-4, dtype=np.complex64)
+        md = np.linspace(10, 50, 64, dtype=np.float32).reshape(8,8)
+        for frame_id, data in ((1, md), (2, md + 90)):
+            frame = self.runtime._build_display_frame(ch_id=0, frame_id=frame_id,
+                raw_frame=raw, metadata=SimpleNamespace(md_spectrum=data), viewer_params=params)
+            self.runtime.get_channel(0).latest_frame = frame
+            self.window._refresh()
+            if frame_id == 1:
+                levels = self.window.md_img.getLevels().copy()
+                self.assertGreater(levels[1], md.max())
+                np.testing.assert_array_equal(self.window.md_img.image, md)
+            else:
+                np.testing.assert_array_equal(self.window.md_img.getLevels(), levels)
+                self.assertIn("above color maximum", self.window.md_scale_status.text())
 
+    def test_md_warmup_refits_automatic_scale_but_preserves_manual_scale(self):
+        params = self.protocol.parse_params_packet(self.params_packet())
+        self.runtime._set_viewer_params(params)
+        raw = np.full((32,64), 1e-4, dtype=np.complex64)
+        def display(frame_id, md):
+            frame = self.runtime._build_display_frame(ch_id=0, frame_id=frame_id,
+                raw_frame=raw, metadata=SimpleNamespace(md_spectrum=md), viewer_params=params)
+            self.runtime.get_channel(0).latest_frame = frame
+            self.window._refresh()
+        display(1, np.full((8,8), -40, dtype=np.float32))
+        original = self.window.md_img.getLevels().copy()
+        display(2, np.empty((0,0), dtype=np.float32))
+        display(3, np.full((8,8), 30, dtype=np.float32))
+        self.assertFalse(np.array_equal(original, self.window.md_img.getLevels()))
+        self.window._apply_color_levels()
+        manual = self.window.md_img.getLevels().copy()
+        display(4, np.empty((0,0), dtype=np.float32))
+        display(5, np.full((8,8), -80, dtype=np.float32))
+        np.testing.assert_array_equal(manual, self.window.md_img.getLevels())
 if __name__ == "__main__":
     unittest.main()

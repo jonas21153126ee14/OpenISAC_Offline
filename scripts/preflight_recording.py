@@ -20,6 +20,7 @@ class CapacityEstimate:
     ue_sensing_bytes: int
     ue_pre_sync_bytes: int
     metadata_bytes: int
+    ue_rx_stream_bytes: int = 0
 
     @property
     def total_bytes(self) -> int:
@@ -30,6 +31,7 @@ class CapacityEstimate:
             + self.ue_sensing_bytes
             + self.ue_pre_sync_bytes
             + self.metadata_bytes
+            + self.ue_rx_stream_bytes
         )
 
 
@@ -239,6 +241,9 @@ def estimate_capacity(
             _positive_int(ue_rec, "pre_sync_start_batch", allow_zero=True)
             _positive_int(ue_rec, "pre_sync_batch_stride")
     ue_pre_sync_bytes = ue_pre_sync_batches * (2 * frame_samples) * 8
+    raw_batches = 0
+    if ue is not None and ue_rec.get("capture_rx_stream_raw_iq", False):
+        raw_batches = _positive_int(ue_rec, "rx_stream_max_batches")
     committed_frames += ue_pre_sync_batches
     return CapacityEstimate(
         bs_communication_bytes=bs_communication_bytes,
@@ -250,6 +255,9 @@ def estimate_capacity(
             ue_sensing_pair_bytes + ue_sensing_batch_bytes
         ),
         ue_pre_sync_bytes=ue_pre_sync_bytes,
+        # A raw batch includes the last complete recv() call, hence at most
+        # one extra OFDM frame for the UE request sizes used by both paths.
+        ue_rx_stream_bytes=raw_batches * (2 * frame_samples * 8 + 131072),
         metadata_bytes=committed_frames * 65536,
     )
 
@@ -590,6 +598,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--safety-factor", type=float, default=1.30)
     parser.add_argument("--reserve-gib", type=float, default=2.0)
     parser.add_argument("--assume-max-frames", type=int)
+    parser.add_argument("--require-analysis-ready", action="store_true")
     return parser.parse_args(argv)
 
 
@@ -613,6 +622,9 @@ def main(argv: list[str] | None = None) -> int:
             ue_output, ue_dataset = _resolve_output(ue, launch_dir)
             errors, warnings = _recording_pair_issues(bs, ue, launch_dir)
         backend = _radio_backend(bs)
+        if args.require_analysis_ready:
+            from recording_contract import config_issues
+            errors.extend(config_issues(bs, ue))
         for output in {bs_output, ue_output} - {None}:
             errors.extend(_output_directory_issues(output))
         if ue_dataset is not None and bs_dataset == ue_dataset:
@@ -637,6 +649,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"  UE 通訊估計：{_human_size(estimate.ue_communication_bytes)}", flush=True)
         print(f"  UE 雙基地感測估計：{_human_size(estimate.ue_sensing_bytes)}", flush=True)
         print(f"  UE 同步前 raw IQ：{_human_size(estimate.ue_pre_sync_bytes)}", flush=True)
+        print(f"  UE 補償前原始收流：{_human_size(estimate.ue_rx_stream_bytes)}", flush=True)
         print(f"  Metadata 估計：{_human_size(estimate.metadata_bytes)}", flush=True)
         print(f"  加安全係數後：{_human_size(required)}", flush=True)
         print(f"  磁碟可用：{_human_size(free)}", flush=True)

@@ -7,7 +7,9 @@
 | 查詢完整 YAML 欄位 | [設定指南](Config_Setting.md) |
 | 執行模擬與錄製 | [模擬操作](Simulation_Guide.md) |
 | N310 接線、初始化與排錯 | [硬體操作](Implenment_Guide.md) |
+| 固定 QPSK 通道錄製、環境設置與資料驗收 | [通道錄製手冊](Offline/First_Channel_Capture_zh-TW.md) |
 | QPSK 與 D2 公平比較 | [RF 感測比較](RF_Sensing_Experiment_zh-TW.md) |
+| 功率與 APSK 的測試組合、預期變化及結論判讀 | [效能分析測試組合報告](Performance_Comparison_Design_zh-TW.md) |
 | CPU 分配與保留系統核心 | [CPU affinity](CPU_Affinity_zh-TW.md) |
 | 獨立時鐘與同步檢查 | [時鐘同步](Internal_Clock_Synchronization_zh-TW.md) |
 | 即時星座圖／感測圖 | [星座圖](plot_const_power_control_zh-TW.md)、[感測圖](plot_backend_sensing_zh-TW.md) |

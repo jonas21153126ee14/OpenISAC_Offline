@@ -247,6 +247,7 @@ public:
         const auto r = _usrp->get_rx_gain_range(chan);
         return GainRange{r.start(), r.stop(), r.step()};
     }
+    double get_rx_gain(size_t chan) const override { return _usrp->get_rx_gain(chan); }
     void set_rx_antenna(const std::string& ant, size_t chan) override {
         _usrp->set_rx_antenna(ant, chan);
     }

@@ -67,6 +67,7 @@ void rx_init(Fixture& f, size_t ch = 0, double hz = 2.4e9) {
     f.dev->set_rx_bandwidth(20e6, ch);
     f.dev->set_rx_freq(radio::TuneRequest(hz), ch);
     f.dev->set_rx_gain(21, ch);
+    near(f.dev->get_rx_gain(ch), 21, "RX gain backend readback");
     radio::StreamArgs args; args.channels = {ch};
     require(f.dev->get_rx_stream(args)->num_channels() == 1, "RX streamer creation");
 }

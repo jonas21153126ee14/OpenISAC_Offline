@@ -47,6 +47,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument("recording", nargs="?", type=Path)
     parser.add_argument("--output", type=Path, help="recording_check.json 輸出路徑")
+    parser.add_argument("--require-analysis-ready", action="store_true")
     return parser.parse_args(argv)
 
 
@@ -266,8 +267,14 @@ def main(argv: list[str] | None = None) -> int:
             )
         )
         report = inspect_recording(selected)
+        if args.require_analysis_ready:
+            from recording_contract import inspect_inputs
+            report["analysis_inputs"] = inspect_inputs(discover_dataset_roots(selected))
+            report["errors"].extend(report["analysis_inputs"]["errors"])
+            report["health_ok"] = report["health_ok"] and report["analysis_inputs"]["ready"]
         write_json(output, report)
-        live_message(f"檢查報告：{output}", level="OK")
+        live_message(f"檢查報告：{output} health_ok={report['health_ok']}",
+                     level="OK" if report["health_ok"] else "ERROR")
         return 0 if report["health_ok"] else 2
     except Exception as exc:
         live_message(f"錄製檢查失敗：{exc}", level="ERROR")

@@ -30,6 +30,7 @@ enum class Mode { Auto, Manual };
 struct Options {
     Mode mode = Mode::Auto;
     int reserved_physical_cores = 2;
+    bool isolate_bs_modulation = false;
 };
 
 inline Options resolve_options(const std::string& yaml_mode, int reserved,
@@ -83,6 +84,8 @@ struct Plan {
     CpuList allowed;
     CpuList reserved;
     CpuList application;
+    CpuList background;
+    CpuList modulation;
     size_t application_physical_cores = 0;
     size_t worker_count = 1;
 };
@@ -99,6 +102,7 @@ inline Plan make_plan(CpuList allowed, const std::vector<CpuList>& physical_grou
     plan.options = options;
     plan.allowed = allowed;
     plan.application = allowed;
+    plan.background = allowed;
     if (options.mode == Mode::Manual) return plan;
 
     std::vector<CpuList> groups;
@@ -133,6 +137,17 @@ inline Plan make_plan(CpuList allowed, const std::vector<CpuList>& physical_grou
     std::sort(plan.application.begin(), plan.application.end());
     plan.application_physical_cores = groups.size() - options.reserved_physical_cores;
     plan.worker_count = std::clamp<size_t>(plan.application_physical_cores / 4, 1, 4);
+    plan.background = plan.application;
+    // Keep at least two other physical cores for radio I/O, sensing and the
+    // optimizer. Reserve the entire SMT group against competing background
+    // work, but run the single modulation thread on just its first logical CPU.
+    if (options.isolate_bs_modulation && plan.application_physical_cores >= 3) {
+        const auto& group = groups[options.reserved_physical_cores];
+        plan.modulation = {group.front()};
+        plan.background.clear();
+        for (int cpu : plan.application)
+            if (!std::binary_search(group.begin(), group.end(), cpu)) plan.background.push_back(cpu);
+    }
     return plan;
 }
 
@@ -225,7 +240,9 @@ inline void initialize(Options options) {
     const auto allowed = current_affinity();
     auto plan = make_plan(allowed, options.mode == Mode::Auto ? discover_topology(allowed)
                                                            : std::vector<CpuList>{}, options);
-    set_affinity(plan.application);
+    // Libraries create workers before application thread binding; ensure they
+    // inherit the background mask rather than competing with BS modulation.
+    set_affinity(plan.background);
     state.plan = std::move(plan);
     state.initialized = true;
     std::cerr << "[CPU affinity] mode=" << (options.mode == Mode::Auto ? "auto" : "manual")
@@ -236,6 +253,8 @@ inline void initialize(Options options) {
     if (options.mode == Mode::Auto) {
         std::cerr << " reserved_physical_cores=" << options.reserved_physical_cores
                   << " application_physical_cores=" << state.plan.application_physical_cores;
+        std::cerr << " modulation=" << format(state.plan.modulation)
+                  << " background=" << format(state.plan.background);
     }
     std::cerr << '\n';
 }
@@ -250,7 +269,10 @@ inline bool bind(std::optional<size_t> core, const char* role) {
     const auto& state = runtime();
     if (!state.initialized) throw std::runtime_error("CPU affinity must be initialized before binding threads");
     const bool pin = !automatic() && core.has_value();
-    CpuList requested = state.plan.application;
+    const auto& default_mask = automatic() ? state.plan.background : state.plan.application;
+    CpuList requested = default_mask;
+    if (automatic() && role && std::strcmp(role, "bs_modulation") == 0 && !state.plan.modulation.empty())
+        requested = state.plan.modulation;
     std::string warning;
     if (pin) {
         if (*core > static_cast<size_t>(state.plan.allowed.back()) ||
@@ -264,7 +286,7 @@ inline bool bind(std::optional<size_t> core, const char* role) {
         set_affinity(requested);
     } catch (const std::exception& error) {
         warning = std::string(" ") + error.what() + "; restoring application mask";
-        set_affinity(state.plan.application); // fail closed if even the fallback is unavailable
+        set_affinity(default_mask); // fail closed if even the fallback is unavailable
     }
     static std::mutex log_mutex;
     std::lock_guard<std::mutex> lock(log_mutex);

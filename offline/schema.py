@@ -20,11 +20,13 @@ SENSING_CHANNEL_AXIS_ORDER = ("slow_time", "subcarrier_or_zero_pad")
 
 RECORD_KIND_COMMUNICATION_FRAME = "communication_frame"
 RECORD_KIND_SYNC_SEARCH_BATCH = "sync_search_batch"
+RECORD_KIND_RAW_STREAM_BATCH = "raw_stream_batch"
 RECORD_KIND_PAIRED_RADIO_FRAME = "paired_radio_frame"
 RECORD_KIND_SENSING_BATCH = "sensing_batch"
 RECORD_KINDS = (
     RECORD_KIND_COMMUNICATION_FRAME,
     RECORD_KIND_SYNC_SEARCH_BATCH,
+    RECORD_KIND_RAW_STREAM_BATCH,
     RECORD_KIND_PAIRED_RADIO_FRAME,
     RECORD_KIND_SENSING_BATCH,
 )
@@ -48,6 +50,7 @@ FRAME_STATUSES = (FRAME_STATUS_COMPLETE,)
 ROLE_BS_DOWNLINK_TX = "bs_downlink_tx"
 ROLE_UE_DOWNLINK_RX = "ue_downlink_rx"
 ROLE_UE_SYNC_SEARCH_RX = "ue_sync_search_rx"
+ROLE_UE_RAW_STREAM_RX = "ue_raw_stream_rx"
 ROLE_UE_BISTATIC = "ue_bistatic"
 ROLE_UE_UPLINK_TX = "ue_uplink_tx"
 ROLE_BS_UPLINK_RX = "bs_uplink_rx"
@@ -261,6 +264,7 @@ def is_standard_role(role: str) -> bool:
         ROLE_BS_DOWNLINK_TX,
         ROLE_UE_DOWNLINK_RX,
         ROLE_UE_SYNC_SEARCH_RX,
+        ROLE_UE_RAW_STREAM_RX,
         ROLE_UE_BISTATIC,
         ROLE_UE_UPLINK_TX,
         ROLE_BS_UPLINK_RX,
@@ -276,6 +280,7 @@ def expected_link_direction(role: str) -> str:
         ROLE_BS_DOWNLINK_TX,
         ROLE_UE_DOWNLINK_RX,
         ROLE_UE_SYNC_SEARCH_RX,
+        ROLE_UE_RAW_STREAM_RX,
     }:
         return LINK_DIRECTION_DOWNLINK
     if role in {ROLE_UE_UPLINK_TX, ROLE_BS_UPLINK_RX}:

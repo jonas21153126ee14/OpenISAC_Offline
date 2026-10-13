@@ -27,6 +27,14 @@ void planning_tests() {
     check(p.application == CpuList({2000, 3000}), "Do not assume CPU IDs are dense or below CPU_SETSIZE");
     p = make_plan({2}, {}, {Mode::Manual, 2});
     check(p.application == CpuList({2}) && p.reserved.empty(), "Manual requires no topology or reservation");
+    p = make_plan({0,1,2,3,4,8,9,10,11,12}, {{0,8},{1,9},{2,10},{3,11},{4,12}}, {Mode::Auto,2,true});
+    check(p.modulation == CpuList({2}) && p.background == CpuList({3,4,11,12}),
+          "BS modulation must exclude its entire SMT group from background work");
+    check(p.reserved == CpuList({0,1,8,9}), "BS isolation must preserve system reservation");
+    p = make_plan({0,1,2}, {{0},{1},{2}}, {Mode::Auto,1,true});
+    check(p.modulation.empty() && p.background == p.application, "Small CPU budgets must retain a shared pool");
+    p = make_plan({0,1,2}, {}, {Mode::Manual,2,true});
+    check(p.modulation.empty() && p.background == p.allowed, "BS manual mode must not reserve extra CPUs");
     for (int n : {1, 3, 4, 7, 8, 12, 16, 32}) {
         CpuList allowed;
         std::vector<CpuList> groups;
@@ -56,15 +64,16 @@ void planning_tests() {
 }
 
 #if defined(__linux__)
-void linux_test(Mode mode) {
+void linux_test(Mode mode, bool bs = false) {
     const auto original = current_affinity();
     const auto groups = discover_topology(original);
     // The pure tests cover the default two-core exhaustion error. Permit this
     // inheritance test to run even on a one-core CI runner.
     const int reserve = std::min<int>(2, static_cast<int>(groups.size()) - 1);
-    initialize({mode, reserve});
+    initialize({mode, reserve, bs});
     const auto application = runtime().plan.application;
-    check(current_affinity() == application, "Main mask was not applied before child creation");
+    const auto background = runtime().plan.background;
+    check(current_affinity() == background, "Main mask was not applied before child creation");
     CpuList inherited, grandchild_inherited, restored, explicitly_bound, invalid_fallback;
     bool dedicated = true;
     std::exception_ptr thread_error;
@@ -88,12 +97,20 @@ void linux_test(Mode mode) {
     });
     parent.join();
     if (thread_error) std::rethrow_exception(thread_error);
-    check(inherited == application, "Background thread inherited the wrong mask");
+    check(inherited == background, "Background thread inherited the wrong mask");
     check(grandchild_inherited == CpuList({application.front()}), "Negative control did not reproduce inherited single-core restriction");
-    check(!dedicated && restored == application, "Unbound worker did not restore application CPUs");
-    check(explicitly_bound == (mode == Mode::Auto ? application : CpuList({original.front()})),
+    check(!dedicated && restored == background, "Unbound worker did not restore background CPUs");
+    check(explicitly_bound == (mode == Mode::Auto ? background : CpuList({original.front()})),
           "Auto must ignore explicit IDs; manual must honor them");
-    check(invalid_fallback == application, "Invalid CPU fallback must restore allowed application CPUs");
+    check(invalid_fallback == background, "Invalid CPU fallback must restore allowed background CPUs");
+    if (bs && !runtime().plan.modulation.empty()) {
+        std::thread mod([&] {
+            openisac::cpu::bind(std::nullopt, "bs_modulation");
+            restored = current_affinity();
+        });
+        mod.join();
+        check(restored == runtime().plan.modulation, "BS modulation role was not pinned");
+    }
     for (int cpu : current_affinity()) {
         check(!std::binary_search(runtime().plan.reserved.begin(), runtime().plan.reserved.end(), cpu),
               "Auto leaked onto reserved CPU");
@@ -109,6 +126,7 @@ int main(int argc, char** argv) {
 #if defined(__linux__)
         else if (std::string(argv[1]) == "auto") linux_test(Mode::Auto);
         else if (std::string(argv[1]) == "manual") linux_test(Mode::Manual);
+        else if (std::string(argv[1]) == "bs") linux_test(Mode::Auto, true);
 #endif
         else throw std::runtime_error("Unknown test mode");
         std::cout << "CPU affinity tests PASS\n";

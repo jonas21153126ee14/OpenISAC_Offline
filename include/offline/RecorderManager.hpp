@@ -65,6 +65,7 @@ public:
     // budget; normal first_payload recording remains unchanged.
     std::optional<std::uint64_t> reserve_pre_sync(
         std::uint64_t source_batch_index) noexcept;
+    std::optional<std::uint64_t> reserve_rx_stream() noexcept;
 
     bool submit(CaptureRecord&& record) noexcept;
     // Non-realtime shutdown path used to drain bounded in-memory diagnostic
@@ -128,6 +129,7 @@ private:
     std::atomic<std::uint64_t> next_uplink_local_capture_index_{0};
     std::atomic<std::uint64_t> next_sensing_local_capture_index_{0};
     std::atomic<std::uint64_t> next_pre_sync_local_capture_index_{0};
+    std::atomic<std::uint64_t> next_rx_stream_index_{0};
     std::atomic<std::uint64_t> frames_accepted_{0};
     std::atomic<std::uint64_t> frames_committed_{0};
     std::atomic<std::uint64_t> frames_dropped_queue_full_{0};

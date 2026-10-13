@@ -734,6 +734,11 @@ int main(int argc, char** argv) {
         }
         if (comm_noise_on && enable_comm)
             noise_gen.add(out_comm.data(), comm_count, static_cast<float>(comm_noise_sigma));
+        // Independent receiver-origin impairment, after channel/CFO/noise.
+        if (enable_comm && (sim.ue_rx_dc_real != 0.0 || sim.ue_rx_dc_imag != 0.0)) {
+            const cf dc(static_cast<float>(sim.ue_rx_dc_real), static_cast<float>(sim.ue_rx_dc_imag));
+            for (size_t n = 0; n < comm_count; ++n) out_comm[n] += dc;
+        }
 
         if (sim.pacing_enabled && fs > 0.0) {
             const auto now = std::chrono::steady_clock::now();

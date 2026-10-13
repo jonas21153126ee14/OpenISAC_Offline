@@ -60,7 +60,8 @@ std::complex<float> modulate_idle_reference(
 /**
  * Stateful, balanced idle symbols. Each subcarrier visits every label once
  * per independently shuffled cycle, then continues across frame boundaries.
- * configure() is called only on a plan change; next_symbol() allocates nothing.
+ * configure() rebuilds scaled alphabets only on a plan change, computing sqrt(P)
+ * once per subcarrier. Symbol generation only looks up cached float symbols.
  * Sync/pilot RE must not consume this sequence.
  */
 class IdleConstellationSequence {
@@ -68,10 +69,13 @@ public:
     explicit IdleConstellationSequence(std::size_t subcarriers);
     void configure(const AllocationPlan& plan);
     std::complex<float> next_symbol(std::size_t subcarrier);
+    // Cache the payload layout once. Fill only idle RE, preserving exactly the
+    // per-subcarrier sequence of the scalar API (including partial payloads).
+    void configure_resources(const std::vector<int>& subcarriers);
+    void fill_symbols(std::size_t first_idle_resource, std::complex<float>* output);
 
 private:
     struct Channel {
-        std::array<std::complex<float>, 256> alphabet{};
         std::array<std::uint16_t, 256> labels{};
         std::uint64_t random_state = 0;
         std::size_t count = 0;
@@ -80,6 +84,10 @@ private:
     static std::uint64_t random_word(Channel& channel);
     static void shuffle(Channel& channel);
     std::vector<Channel> channels_;
+    // Build in double precision, then cache the final float symbols.
+    std::vector<std::array<std::complex<float>, 256>> scaled_alphabets_;
+    std::vector<std::vector<std::size_t>> resources_;
+    std::size_t resource_count_ = 0;
 };
 
 PayloadMapResult map_payload_bits(
