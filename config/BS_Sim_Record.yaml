@@ -133,6 +133,7 @@ uplink:
 
 # ===== 12. Sensing =====
 sensing:
+  receiver: RF  # Actual sensing receiver: RF = Y/X; MF = Y*conj(X). Restart to apply.
   rx_wire_format: sc16  # Sensing RX default wire format; sc16/sc8
   rx_channel_count: 4  # Number of sensing RX channels (0 disables sensing RX)
   rx_channels:

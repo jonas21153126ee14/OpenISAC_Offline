@@ -211,10 +211,11 @@ struct CaptureArtifacts {
 };
 
 struct SensingMetadata {
+    std::string receiver{"RF"}; // Actual sensing filter, independent of plan objective.
     // Paired frames retain the logical pre-IFFT TX grid; this multiplier
     // reproduces its frame-wide amplitude relative to the baseline waveform.
     double tx_reference_scale = 1.0;
-    // Sensing batches have already divided out the above TX backoff.
+    // True only for monostatic RF batches; MF retains TX amplitude weighting.
     bool tx_backoff_compensated = false;
     std::string mti_initialization{"zero"};
     std::size_t symbol_count = 0;

@@ -356,7 +356,8 @@ private:
         const AlignedVector& channel_buf,
         size_t range_stride,
         size_t symbol_count,
-        size_t fft_size
+        size_t fft_size,
+        const std::vector<AlignedVector>& tx_symbols
     );
     void _apply_system_response_calibration(
         AlignedVector& channel_buf,

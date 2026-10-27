@@ -43,7 +43,7 @@ ofdm_frame:
 power_control:
   enabled: true
   optimizer_enabled: true
-  optimizer_sensing_mode: MF
+  optimizer_sensing_mode: auto  # Follow sensing.receiver
   optimizer_sensing_csi_source: monostatic
   optimizer_standalone_monostatic: true
   optimizer_average_power: 1.0
@@ -119,6 +119,7 @@ uplink:
 
 # ===== 12. Sensing =====
 sensing:
+  receiver: RF  # Actual sensing receiver: RF = Y/X; MF = Y*conj(X). Restart to apply.
   rx_wire_format: sc16
   rx_device_args: ""
   rx_clock_source: ""

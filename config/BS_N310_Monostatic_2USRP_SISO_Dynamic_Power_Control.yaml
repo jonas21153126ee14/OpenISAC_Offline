@@ -42,7 +42,7 @@ ofdm_frame:
 power_control:
   enabled: true
   optimizer_enabled: true  # BS generates candidates from its own monostatic CSI
-  optimizer_sensing_mode: MF
+  optimizer_sensing_mode: auto  # Follow sensing.receiver
   optimizer_sensing_csi_source: monostatic  # BS monostatic CSI is the only measured optimizer input
   optimizer_monostatic_only: true  # Downlink-only optimization with a receive-only UE
   optimizer_standalone_monostatic: false  # Announce to the UE instead of BS-local activation
@@ -120,6 +120,7 @@ uplink:
 
 # ===== 12. Sensing =====
 sensing:
+  receiver: RF  # Actual sensing receiver: RF = Y/X; MF = Y*conj(X). Restart to apply.
   rx_wire_format: sc16  # Sensing RX default wire format; sc16/sc8
   rx_device_args: ""  # Default sensing RX args (empty = use device_args)
   rx_clock_source: ""  # Sensing RX clock source override (optional)

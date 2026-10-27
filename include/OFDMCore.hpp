@@ -4100,66 +4100,19 @@ public:
     void reset_mti() { _mti_filter.reset(); }
 
     /**
-     * @brief Channel estimation by safe complex division with in-place FFT shift.
-     * Supports non-constant-modulus QAM/APSK and per-subcarrier power control.
-     * Operates on internal channel buffer.
+     * Apply the selected sensing receiver, then FFT-shift and clear range padding.
+     * RF (default): Y/X. MF: Y*conj(X). TX includes the actual power/backoff.
      */
-    void channel_estimate_with_shift(const std::vector<AlignedVector>& tx_symbols, size_t symbol_count = 0) {
-        const size_t fft_size = _params.fft_size;
-        const size_t half_size = fft_size / 2;
-
+    void channel_estimate_with_shift(
+        const std::vector<AlignedVector>& tx_symbols, size_t symbol_count = 0,
+        openisac::sensing::ReceiverMode receiver = openisac::sensing::ReceiverMode::ReciprocalFilter)
+    {
         size_t num_symbols = symbol_count > 0 ? symbol_count : tx_symbols.size();
         num_symbols = std::min(num_symbols, std::min(tx_symbols.size(), _params.sensing_symbol_num));
         for (size_t i = 0; i < num_symbols; ++i) {
-            auto* __restrict__ ch_data = _channel_buffer.data() + i * _params.range_fft_size;
-            const auto* __restrict__ tx_data = tx_symbols[i].data();
-            
-            // Combined: RX/TX channel estimation with FFT shift. A zero TX RE
-            // is invalid for sensing and is mapped to zero instead of emitting
-            // NaN/Inf into the downstream MTI/RD pipeline.
-            #pragma omp simd simdlen(16) aligned(ch_data, tx_data: 64)
-            for (size_t k = 0; k < half_size; ++k) {
-                // First half
-                float ch_real = ch_data[k].real();
-                float ch_imag = ch_data[k].imag();
-                float tx_real = tx_data[k].real();
-                float tx_imag = tx_data[k].imag();
-                
-                const float denom = tx_real * tx_real + tx_imag * tx_imag;
-                const float inv_denom =
-                    (denom > 1.0e-12f && std::isfinite(denom))
-                        ? 1.0f / denom
-                        : 0.0f;
-                float est_real =
-                    (ch_real * tx_real + ch_imag * tx_imag) * inv_denom;
-                float est_imag =
-                    (ch_imag * tx_real - ch_real * tx_imag) * inv_denom;
-                
-                // Second half
-                float ch2_real = ch_data[k + half_size].real();
-                float ch2_imag = ch_data[k + half_size].imag();
-                float tx2_real = tx_data[k + half_size].real();
-                float tx2_imag = tx_data[k + half_size].imag();
-                const float denom2 =
-                    tx2_real * tx2_real + tx2_imag * tx2_imag;
-                const float inv_denom2 =
-                    (denom2 > 1.0e-12f && std::isfinite(denom2))
-                        ? 1.0f / denom2
-                        : 0.0f;
-                
-                // FFT shift: swap halves
-                ch_data[k] = std::complex<float>(
-                    (ch2_real * tx2_real + ch2_imag * tx2_imag) *
-                        inv_denom2,
-                    (ch2_imag * tx2_real - ch2_real * tx2_imag) *
-                        inv_denom2
-                );
-                ch_data[k + half_size] = std::complex<float>(est_real, est_imag);
-            }
-            if (_params.range_fft_size > fft_size) {
-                std::fill(ch_data + fft_size, ch_data + _params.range_fft_size,
-                          std::complex<float>(0.0f, 0.0f));
-            }
+            openisac::sensing::filter_row_with_shift(
+                _channel_buffer.data() + i * _params.range_fft_size,
+                tx_symbols[i].data(), _params.fft_size, _params.range_fft_size, receiver);
         }
     }
 

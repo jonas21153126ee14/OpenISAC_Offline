@@ -62,6 +62,7 @@
 #include "power_control/Phase1Modem.hpp"
 #include "power_control/Phase3BsController.hpp"
 #include "power_control/Phase4PlanProtocol.hpp"
+#include "SensingReceiver.hpp"
 
 /**
  * @brief STL-compliant Aligned Memory Allocator.
@@ -1209,6 +1210,7 @@ struct UplinkConfig {
 };
 
 struct SensingConfig {
+    openisac::sensing::ReceiverMode receiver = openisac::sensing::ReceiverMode::ReciprocalFilter;
     size_t range_fft_size = 1024;      // Range FFT size
     size_t doppler_fft_size = 100;     // Doppler FFT size
     size_t view_range_bins = 0;        // Backend RD view width (0 = full range_fft_size)
@@ -1367,6 +1369,7 @@ struct LdpcDecodeConfig {
 
 struct PowerControlConfig {
     bool enabled = false;
+    bool optimizer_sensing_mode_auto = true; // Match the actual sensing receiver by default.
     double experiment_tx_rms = 0.0; // Opt-in equal actual TX power; zero keeps legacy backoff.
     std::uint8_t plan_tag = 0;
     openisac::power_control::AllocationPlan static_plan;
@@ -2607,6 +2610,16 @@ inline void finalize_data_resource_grid_config(Config& cfg, const char* role_nam
 }
 
 inline void finalize_sensing_mask_config(Config& cfg, const char* role_name) {
+    if (cfg.power_control.optimizer_sensing_mode_auto) {
+        cfg.power_control.phase3.sensing_mode = cfg.sensing.receiver;
+    } else if (power_control_optimizer_enabled(cfg.power_control) &&
+               cfg.power_control.phase3.sensing_mode != cfg.sensing.receiver) {
+        LOG_G_WARN_M(Config) << role_name << " power_control.optimizer_sensing_mode="
+            << openisac::power_control::to_string(cfg.power_control.phase3.sensing_mode)
+            << " differs from sensing.receiver="
+            << openisac::power_control::to_string(cfg.sensing.receiver)
+            << "; use optimizer_sensing_mode: auto to match the actual receiver.";
+    }
     cfg.sensing.output_mode = normalize_sensing_output_mode_string(cfg.sensing.output_mode);
     if (cfg.sensing.symbol_offset >= cfg.sensing.symbol_stride ||
         (cfg.sensing.symbol_offset != 0 && sensing_output_mode_is_compact_mask(cfg))) {
@@ -3300,16 +3313,18 @@ inline bool load_power_control_config(
             section, "optimizer_enabled", power_control.phase3.enabled);
         if (section["optimizer_sensing_mode"]) {
             const std::string mode =
-                section["optimizer_sensing_mode"].as<std::string>();
-            if (mode == "MF" || mode == "mf") {
+                openisac::sensing::uppercase_receiver_name(
+                    section["optimizer_sensing_mode"].as<std::string>());
+            power_control.optimizer_sensing_mode_auto = (mode == "AUTO");
+            if (mode == "MF") {
                 power_control.phase3.sensing_mode =
                     openisac::power_control::SensingFilterMode::MatchedFilter;
-            } else if (mode == "RF" || mode == "rf") {
+            } else if (mode == "RF") {
                 power_control.phase3.sensing_mode =
                     openisac::power_control::SensingFilterMode::ReciprocalFilter;
-            } else {
+            } else if (mode != "AUTO") {
                 throw std::invalid_argument(
-                    "optimizer_sensing_mode must be MF or RF");
+                    "optimizer_sensing_mode must be auto, MF or RF");
             }
         }
         if (section["optimizer_sensing_csi_source"]) {
@@ -4078,6 +4093,10 @@ inline bool load_bs_config_from_yaml(Config& cfg, const std::string& filepath) {
         config_detail::load_value(
             sensing, "view_doppler_bins", cfg.sensing.view_doppler_bins);
         config_detail::load_value(sensing, "output_mode", cfg.sensing.output_mode);
+        if (sensing["receiver"]) {
+            cfg.sensing.receiver = openisac::sensing::parse_receiver_mode(
+                sensing["receiver"].as<std::string>());
+        }
         if (sensing["on_wire_format"]) {
             cfg.sensing.on_wire_format = parse_sensing_on_wire_format_string(
                 sensing["on_wire_format"].as<std::string>());
@@ -4570,6 +4589,10 @@ inline bool load_ue_config_from_yaml(Config& cfg, const std::string& filepath) {
         config_detail::load_value(sensing, "range_fft_size", cfg.sensing.range_fft_size);
         config_detail::load_value(sensing, "doppler_fft_size", cfg.sensing.doppler_fft_size);
         config_detail::load_value(sensing, "output_mode", cfg.sensing.output_mode);
+        if (sensing["receiver"]) {
+            cfg.sensing.receiver = openisac::sensing::parse_receiver_mode(
+                sensing["receiver"].as<std::string>());
+        }
         if (sensing["sensing_delay_correction_mode"]) {
             cfg.sensing.delay_correction_mode =
                 normalize_sensing_delay_correction_mode_string(

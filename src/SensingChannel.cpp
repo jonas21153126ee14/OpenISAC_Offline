@@ -1061,6 +1061,10 @@ SensingChannel::SensingChannel(
         this->_rx_io.rx_frame_pool.release(std::move(frame));
     });
 
+    LOG_G_INFO_M(Sensing) << "[Sensing " << sensing_role_label(_role)
+        << " CH " << _rx_io.logical_id << "] receiver="
+        << openisac::power_control::to_string(_cfg.sensing.receiver);
+
     if (sensing_output_mode_is_compact_mask(_cfg)) {
         if (_compute.compact_mask_local_delay_doppler_supported) {
             LOG_G_INFO_M(Sensing) << "[Sensing CH " << _rx_io.logical_id
@@ -1180,6 +1184,7 @@ void SensingChannel::_populate_sensing_record_common(
     record.rf.time_source = _cfg.clock_time.time_source;
     record.rf.duplex_mode = duplex_mode_to_string(_cfg.uplink.duplex.mode);
     record.sensing.mode = sensing_role_label(_role);
+    record.sensing.receiver = openisac::power_control::to_string(_cfg.sensing.receiver);
     record.sensing.range_reference_bin = _role == SensingRole::Bistatic
         ? static_cast<std::size_t>(std::max(0, _cfg.sync_tracking.desired_peak_pos))
         : 0U;
@@ -1335,7 +1340,8 @@ void SensingChannel::_capture_pre_mti_batch(
     openisac::offline::CaptureRecord record;
     _populate_sensing_record_common(record);
     record.kind = openisac::offline::CaptureKind::SensingBatch;
-    record.sensing.tx_backoff_compensated = !_compute.bistatic_active;
+    record.sensing.tx_backoff_compensated = !_compute.bistatic_active &&
+        _cfg.sensing.receiver == openisac::sensing::ReceiverMode::ReciprocalFilter;
     if (!_compute.bistatic_active && _compute.power_control_plan) {
         record.power_control_plan = *_compute.power_control_plan;
     }
@@ -1842,7 +1848,8 @@ void SensingChannel::_accumulate_system_response_calibration(
     const AlignedVector& channel_buf,
     size_t range_stride,
     size_t symbol_count,
-    size_t fft_size)
+    size_t fft_size,
+    const std::vector<AlignedVector>& tx_symbols)
 {
     if (fft_size != _cfg.ofdm.fft_size || range_stride < _cfg.ofdm.fft_size || symbol_count == 0) {
         return;
@@ -1867,7 +1874,9 @@ void SensingChannel::_accumulate_system_response_calibration(
         for (size_t row = 0; row < rows_to_use; ++row) {
             const auto* src = channel_buf.data() + row * range_stride;
             for (size_t bin = 0; bin < _cfg.ofdm.fft_size; ++bin) {
-                cal.accumulator[bin] += src[bin];
+                const size_t native_bin = (bin + (fft_size + 1) / 2) % fft_size;
+                cal.accumulator[bin] += openisac::sensing::channel_from_filtered(
+                    src[bin], tx_symbols[row][native_bin], _cfg.sensing.receiver);
             }
         }
 
@@ -2847,7 +2856,9 @@ void SensingChannel::_process_compact_monostatic_frame(
         const size_t end = layout.selected_symbol_offsets[row + 1];
         for (size_t idx = begin; idx < end; ++idx) {
             const size_t sc = static_cast<size_t>(layout.flat_subcarrier_indices[idx]);
-            compact_output[idx] = _compute.demod_fft_out[sc] * std::conj(tx_symbol[sc]);
+            compact_output[idx] = openisac::sensing::filter_sample(
+                _compute.demod_fft_out[sc], tx_symbol[sc] * tx_frame.tx_reference_scale,
+                _cfg.sensing.receiver);
         }
     }
 
@@ -2891,7 +2902,8 @@ void SensingChannel::_process_compact_bistatic_frame(
         const size_t end = layout.selected_symbol_offsets[row + 1];
         for (size_t idx = begin; idx < end; ++idx) {
             const size_t sc = static_cast<size_t>(layout.flat_subcarrier_indices[idx]);
-            compact_output[idx] = rx_symbol[sc] * std::conj(tx_symbol[sc]);
+            compact_output[idx] = openisac::sensing::filter_sample(
+                rx_symbol[sc], tx_symbol[sc], _cfg.sensing.receiver);
         }
     }
 
@@ -3079,12 +3091,12 @@ void SensingChannel::_process_regular_compact_buffer(
     const size_t range_stride = compact_core.params().range_fft_size;
     const bool backend_processing = backend_sensing_processing_supported(_cfg);
 
-    compact_core.channel_estimate_with_shift(tx_symbols, symbol_count);
+    compact_core.channel_estimate_with_shift(tx_symbols, symbol_count, _cfg.sensing.receiver);
     _accumulate_system_response_calibration(
         channel_buf,
         range_stride,
         symbol_count,
-        compact_core.params().fft_size);
+        compact_core.params().fft_size, tx_symbols);
     _apply_regular_compact_system_response_calibration(
         channel_buf,
         range_stride,
@@ -3329,12 +3341,12 @@ void SensingChannel::_sensing_process_finalize(
     const bool backend_processing = backend_sensing_processing_supported(_cfg);
     auto& channel_buf = _compute.sensing_core.channel_buffer();
     const auto chest_start = ProfileClock::now();
-    _compute.sensing_core.channel_estimate_with_shift(tx_symbols, symbol_count);
+    _compute.sensing_core.channel_estimate_with_shift(tx_symbols, symbol_count, _cfg.sensing.receiver);
     _accumulate_system_response_calibration(
         channel_buf,
         _compute.sensing_core.params().range_fft_size,
         symbol_count,
-        _compute.sensing_core.params().fft_size);
+        _compute.sensing_core.params().fft_size, tx_symbols);
     _apply_system_response_calibration(
         channel_buf,
         _compute.sensing_core.params().range_fft_size,
@@ -3354,7 +3366,9 @@ void SensingChannel::_sensing_process_finalize(
             for (size_t native_bin = 0; native_bin < fft_size; ++native_bin) {
                 const size_t shifted_bin =
                     (native_bin + half_size) % fft_size;
-                const double power = std::norm(shifted[shifted_bin]);
+                const auto channel = openisac::sensing::channel_from_filtered(
+                    shifted[shifted_bin], tx_symbols[row][native_bin], _cfg.sensing.receiver);
+                const double power = std::norm(channel);
                 if (std::isfinite(power)) {
                     power_gains[native_bin] += power;
                     ++valid_counts[native_bin];

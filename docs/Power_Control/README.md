@@ -28,11 +28,28 @@ Joint 流程：通訊 CSI 提供 BER／最低率限制，感測 CSI 提供感測
 |---|---|
 | `optimizer_average_power`／`optimizer_peak_power` | 數位平均／單載波功率限制 |
 | `optimizer_minimum_average_rate` | 平均 bits/RE 下限，不是實際 goodput |
-| `optimizer_sensing_mode` | RF 或 MF |
+| `optimizer_sensing_mode` | auto（預設跟隨實際接收器）、RF 或 MF；只控制最佳化目標 |
 | `optimizer_sensing_csi_source` | analytic 或 monostatic |
 | `optimizer_monostatic_only` | 單向公告使用 monostatic CSI |
 | `optimizer_standalone_monostatic` | 無 UE 的 BS 本機動態感測 |
 | `optimizer_allowed_constellations`／`optimizer_power_policy` | 候選星座與 uniform／optimized 功率政策 |
+
+## 實際感測接收器
+
+在實際啟動用的 `BS.yaml`／`UE.yaml` 設定：
+
+```yaml
+sensing:
+  receiver: RF  # RF：Y/X；MF：Y*conj(X)
+power_control:
+  optimizer_sensing_mode: auto  # 最佳化目標跟隨本機 sensing.receiver
+```
+
+首次更新需重新編譯 BS／UE；之後改 Config 並重新啟動即可。BS 控制單站感測，UE 控制雙站感測；兩端可分別選擇。預設 RF，大小寫皆可，無效值會拒絕載入。此設定套用於 dense、規則與非規則 compact_mask，以及實機／模擬接收路徑。
+
+`X` 使用含實際功率與 TX backoff 的參考符號。MF 保留符號能量權重；供最佳化與系統響應校準使用的 CSI 仍還原為 `Y/X`。啟動的 sensing info 日誌與錄製 metadata 的 `sensing.receiver` 會記錄實際選項；既有 channel／RD artifact 名稱不變，但 MF artifact 是濾波輸出，不是直接的通道估計。
+
+既有明確指定的 `optimizer_sensing_mode: MF/RF` 仍保留；與實際接收器不一致且 optimizer 啟用時會警告，不會暗中切換接收器。現有預先求解的凍結 plan 不會因 `auto` 重新求解。
 
 ## 操作入口
 

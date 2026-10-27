@@ -1762,6 +1762,7 @@ void RecorderManager::write_record(CaptureRecord& record) {
         record.kind == CaptureKind::PairedRadioFrame) {
         metadata << "  \"sensing\": {\n"
                  << "    \"mode\": " << json_quote(record.sensing.mode) << ",\n"
+                 << "    \"receiver\": " << json_quote(record.sensing.receiver) << ",\n"
                  << "    \"logical_channel_id\": "
                  << optional_integer_json(record.logical_channel_id) << ",\n"
                  << "    \"symbol_count\": " << record.sensing.symbol_count << ",\n"

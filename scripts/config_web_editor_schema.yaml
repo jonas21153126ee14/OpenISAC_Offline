@@ -1,4 +1,12 @@
 common:
+- title: Power Control
+  yaml_key: power_control
+  order: 75
+  fields:
+  - type: mapping
+    key: power_control
+    comment: Power Control settings; optimizer_sensing_mode auto follows sensing.receiver
+    optional: true
 - title: Radio backend
   yaml_key: radio
   order: 10
@@ -753,6 +761,16 @@ bs:
     comment: Doppler FFT size
     default: 100
     optional: true
+  - type: scalar
+    key: receiver
+    data_key: sensing.receiver
+    kind: string
+    comment: Actual sensing receiver; RF = Y/X, MF = Y*conj(X). Restart backend after changing.
+    default: RF
+    optional: true
+    options:
+    - RF
+    - MF
   - type: scalar
     key: output_mode
     data_key: sensing.output_mode
@@ -1587,6 +1605,16 @@ ue:
     comment: Doppler FFT size
     default: 100
     optional: true
+  - type: scalar
+    key: receiver
+    data_key: sensing.receiver
+    kind: string
+    comment: Actual sensing receiver; RF = Y/X, MF = Y*conj(X). Restart backend after changing.
+    default: RF
+    optional: true
+    options:
+    - RF
+    - MF
   - type: scalar
     key: output_mode
     data_key: sensing.output_mode
