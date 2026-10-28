@@ -50,7 +50,6 @@ power_control:
   optimizer_peak_power: 4.0
   optimizer_minimum_average_rate: 4.0  # Waveform-design rate floor; not measured UE throughput
   optimizer_ber_threshold: 0.0001  # Synthetic communication model; does not guarantee measured UE BER
-  optimizer_communication_noise: 0.000001  # Monostatic-only mode overrides this with its synthetic model
   optimizer_coherent_symbols: 16
   optimizer_bilevel_max_iterations: 100
   optimizer_dual_search_rate_samples: 31
@@ -62,7 +61,6 @@ power_control:
   csi_target_mean_gain: 1.0
   csi_channel_gain_floor: 0.000001
   optimizer_monostatic_channel: 0
-  optimizer_joint_csi_max_age_frames: 256
   optimizer_activation_lead_frames: 64
   optimizer_plan_id_base: 3000
   dynamic_enabled: true
@@ -73,71 +71,34 @@ power_control:
   dynamic_announcement_guard_frames: 64
 
 # ===== 08. CUDA =====
-cuda:
-  cuda_mod_pipeline_slots: 3  # Number of CUDA modulation pipeline slots
+# Current implementation uses CPU processing; CUDA parameters are unused.
 
 # ===== 09. Downlink =====
 downlink:
   center_freq: 3500000000  # RF center frequency (Hz)
   tx_gain: 0  # RF-safe bring-up value; raise only after connector-power verification
   tx_channel: 0  # TX channel index on USRP
-  tx_device_args: ""  # TX-specific args (empty = use device_args)
-  tx_clock_source: ""  # TX clock source override (optional)
-  tx_time_source: ""  # TX time source override (optional)
   wire_format_tx: sc16  # TX wire format; sc16/sc8
   arq_enabled: false  # Enable downlink ARQ on the BS transmitter
-  arq_window_packets: 256  # Downlink ARQ outstanding packet window [1, 32767]
-  arq_retransmit_timeout_ms: 100  # Downlink ARQ retransmit timeout in ms
-  arq_max_retries: 5  # Downlink ARQ max retransmit retries; 0 = unlimited within window
 
 # ===== 10. Uplink =====
 uplink:
   enabled: false  # Downlink-only: no uplink RX, communication CSI feedback, or UE ACK
-  duplex_mode: tdd  # No uplink window is reserved when uplink is disabled
-  symbol_start: 0  # Inactive because symbol_count is zero
-  symbol_count: 0  # No TDD uplink symbols
-  guard_symbols: 0  # No uplink guard symbols
-  bs_dl_ul_timing_diff: 50  # BS DL/UL timing difference (samples) — also adjustable at runtime via DUTI
-  ertm_to_enable: false  # Enable eRTM TO estimation payloads and UE-side TO logs
-  ertm_report_interval_frames: 32  # BS eRTM payload/report cadence in downlink frames
-  rx_channel: 0  # Uplink RX channel index on USRP
-  rx_wire_format: sc16  # Uplink RX wire format; sc16/sc8
-  rx_device_args: ""  # Uplink RX-specific args (empty = use TX/shared device)
-  rx_clock_source: ""  # Uplink RX clock source override (optional)
-  rx_time_source: ""  # Uplink RX time source override (optional)
-  rx_agc_enable: false  # Enable uplink hardware RX AGC driven by delay-spectrum peak
-  rx_agc_low_threshold_db: 14.0  # Increase uplink RX gain when filtered delay-spectrum peak falls below this threshold (dB)
-  rx_agc_high_threshold_db: 16.0  # Decrease uplink RX gain when filtered delay-spectrum peak rises above this threshold (dB)
-  rx_agc_max_step_db: 1.0  # Maximum uplink RX gain step per AGC update (dB)
-  rx_agc_update_frames: 4  # Apply uplink AGC at most once every N processed frames
-  arq_enabled: false  # Enable uplink ARQ on the BS receiver
-  arq_ordered_delivery: false  # Buffer uplink packets for in-order UDP delivery
-  arq_window_packets: 256  # Uplink ARQ receive/reorder window [1, 32767]
-  arq_feedback_interval_ms: 10  # Uplink ARQ ACK feedback interval in ms
 
 # ===== 11. Sync / Tracking =====
 # UE-only section; the BS does not read sync_tracking settings.
 
 # ===== 12. Sensing =====
 sensing:
-  receiver: RF  # Actual sensing receiver: RF = Y/X; MF = Y*conj(X). Restart to apply.
+  receiver: MF  # Actual sensing receiver: RF = Y/X; MF = Y*conj(X). Restart to apply.
   rx_wire_format: sc16  # Sensing RX default wire format; sc16/sc8
-  rx_device_args: ""  # Default sensing RX args (empty = use device_args)
-  rx_clock_source: ""  # Sensing RX clock source override (optional)
-  rx_time_source: ""  # Sensing RX time source override (optional)
   rx_channel_count: 1  # Number of sensing RX channels (0 disables sensing RX)
   rx_channels:
     - usrp_channel: 0  # USRP RX channel index for this sensing path
-      device_args: ""  # Per-channel USRP args override (optional)
-      clock_source: ""  # Per-channel clock source override (optional)
-      time_source: ""  # Per-channel time source override (optional)
-      wire_format: ""  # Per-channel wire format override (optional)
       rx_gain: 40  # Fixed bring-up RX gain; calibrate without exceeding the N310 input limit
       alignment: 67  # Per-channel timing alignment offset (samples)
       rx_antenna: RX2  # RF0 channel-0 RX2 port; not a second UHD channel
       enable_system_delay_estimation: false  # If true, this channel runs delay estimation only and disables sensing pipeline
-      rx_cpu_core: 4  # Replace with -1 if the BS PC has fewer cores
-      processing_cpu_core: 5  # Replace with -1 if the BS PC has fewer cores
   range_fft_size: 1024  # Range FFT size
   doppler_fft_size: 100  # Doppler FFT size
   output_mode: dense  # dense or compact_mask
@@ -156,28 +117,18 @@ network_output:
   mono_sensing_ip: 0.0.0.0  # Monostatic sensing ZMQ listen IP
   mono_sensing_port: 8888  # Monostatic sensing ZMQ listen port
   mono_sensing_output_enabled: true  # Publish live monostatic RD to the BS viewer on port 8888
-  uplink_channel_ip: 0.0.0.0  # Uplink channel-estimate ZMQ listen IP
-  uplink_channel_port: 12358  # Uplink channel-estimate output port
-  uplink_pdf_ip: 0.0.0.0  # Uplink delay-spectrum ZMQ listen IP
-  uplink_pdf_port: 12359  # Uplink delay-spectrum output port
-  uplink_constellation_ip: 0.0.0.0  # Uplink constellation ZMQ listen IP
-  uplink_constellation_port: 12356  # Uplink constellation output port
   control_port: 9999  # ZMQ port for runtime control commands
 
 # ===== 15. CPU Cores =====
 cpu_cores:
-  affinity_mode: auto  # auto reserves system cores; manual uses the explicit CPU IDs below
+  affinity_mode: auto  # Automatic CPU placement; manual CPU IDs are omitted
   reserved_physical_cores: 2  # auto: reserve entire physical cores, including SMT siblings
-  downlink_cpu_cores: [1, 2, 3]  # Replace unavailable cores with -1
-  uplink_cpu_cores: []  # BS uplink CPU cores: [RX sample ingest, OFDM/LLR processing, LDPC decode + UDP output]
-  main_cpu_core: 6  # Main-thread CPU core (-1 disables explicit binding)
 
 # ===== 16. Logging (hierarchical module filter) =====
 logging:
   default_level: warn  # off|error|warn|info|debug — global default; Error always prints when force_error=true
   timestamps: true  # Prefix each line with local HH:MM:SS.uuuuuu
   force_error: true  # Always emit Error (unrecoverable failures only)
-  modules: {}  # Optional overrides, e.g. demod.ldpc: debug, cuda.demod: warn, ul_rx: warn
 
 # ===== 17. Runtime / Debug =====
 # No explicit runtime overrides in this profile; program defaults apply.

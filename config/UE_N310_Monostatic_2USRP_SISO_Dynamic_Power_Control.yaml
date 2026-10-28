@@ -14,10 +14,6 @@ rf_sampling:
   sample_rate: 30720000  # Must exactly match the N310 BS
   bandwidth: 30720000  # Analog bandwidth (Hz), usually same as sample_rate
   rx_agc_enable: false  # Fixed gain is required for repeatable recording/analysis
-  rx_agc_low_threshold_db: 14.0  # Increase gain when filtered delay-spectrum peak falls below this threshold (dB)
-  rx_agc_high_threshold_db: 16.0  # Decrease gain when filtered delay-spectrum peak rises above this threshold (dB)
-  rx_agc_max_step_db: 1.0  # Maximum RX gain step per AGC update (dB)
-  rx_agc_update_frames: 4  # Apply AGC at most once every N processed frames
   rx_gain: 40  # RX gain (dB)
 
 # ===== 04. USRP Device =====
@@ -57,12 +53,7 @@ power_control:
   dynamic_announcement_guard_frames: 64
 
 # ===== 08. CUDA =====
-cuda:
-  cuda_demod_pipeline_slots: 3  # Number of CUDA demodulation pipeline slots
-  cuda_ldpc_decoder_backend: gpu  # CUDA demod LDPC decoder backend
-  cuda_ldpc_worker_buffers: 3  # Number of CUDA LDPC async worker batch buffers
-  cuda_ldpc_cross_frame_flush_frames: 2  # Max frames accumulated before CUDA LDPC batch decode
-  cuda_ldpc_cross_frame_flush_us: 1000  # Max CUDA LDPC cross-frame batch wait time in microseconds
+# Current implementation uses CPU processing; CUDA parameters are unused.
 
 # ===== 09. Downlink =====
 downlink:
@@ -74,33 +65,10 @@ downlink:
   equalizer_mag_floor: 1e-06  # Lower bound for |H|^2 during channel inversion
   channel_tracking_min_pilot_snr: 0.0001  # Minimum comb-pilot residual power accepted by per-symbol tracking
   arq_enabled: false  # Enable downlink ARQ on the UE receiver
-  arq_ordered_delivery: false  # Buffer downlink packets for in-order UDP delivery
-  arq_window_packets: 256  # Downlink ARQ receive/reorder window [1, 32767]
-  arq_feedback_interval_ms: 10  # Downlink ARQ ACK feedback interval in ms
 
 # ===== 10. Uplink =====
 uplink:
   enabled: false  # Receive-only UE: no uplink TX, communication CSI feedback, or plan ACK
-  duplex_mode: tdd  # No uplink window is reserved when uplink is disabled
-  idle_waveform: random_qpsk  # Inactive because uplink is disabled
-  symbol_start: 0  # Inactive because symbol_count is zero
-  symbol_count: 0  # No TDD uplink symbols
-  guard_symbols: 0  # No uplink guard symbols
-  ue_timing_advance: 50  # UE Timing Advance (samples) — also adjustable at runtime via TADV
-  ertm_to_enable: false  # Enable eRTM TO estimation payloads and UE-side TO logs
-  ertm_timing_metric: delay_magnitude  # Differential-TO metric: delay_magnitude or maximum_likelihood
-  ertm_delay_oversample_factor: 10  # eRTM delay-spectrum IFFT oversampling factor
-  ertm_dl_rf_delay_samples: 67.0  # Calibrated downlink RF-chain delay for eRTM TO estimation (samples)
-  ertm_ul_rf_delay_samples: 67.0  # Calibrated uplink RF-chain delay for eRTM TO estimation (samples)
-  ertm_debug_output_enabled: false  # Enable UE-side eRTM debug ZMQ output
-  ertm_report_interval_frames: 32  # BS eRTM payload/report cadence in downlink frames
-  tx_gain: 0  # RF-safe bring-up value; raise only after connector-power verification
-  tx_channel: 0  # UE RF0 TX/RX port
-  wire_format_tx: sc16  # Uplink TX wire format; sc16/sc8
-  arq_enabled: false  # Enable uplink ARQ on the UE transmitter
-  arq_window_packets: 256  # Uplink ARQ outstanding packet window [1, 32767]
-  arq_retransmit_timeout_ms: 100  # Uplink ARQ retransmit timeout in ms
-  arq_max_retries: 5  # Uplink ARQ max retransmit retries; 0 = unlimited within window
 
 # ===== 11. Sync / Tracking =====
 sync_tracking:
@@ -115,42 +83,13 @@ sync_tracking:
   software_sync: true  # Enable software sync tracking
   predictive_delay: false  # Enable CFO-based predictive delay compensation during alignment/tracking
   hardware_sync: false  # Enable hardware sync mode
-  hardware_sync_tty: /dev/ttyUSB0  # Serial device used by hardware sync controller
-  ocxo_pi_kp_fast: 30.0  # Fast-stage OCXO PI proportional gain (Kp)
-  ocxo_pi_ki_fast: 1.0  # Fast-stage OCXO PI integral gain (Ki)
-  ocxo_pi_kp_slow: 30.0  # Slow-stage OCXO PI proportional gain (Kp)
-  ocxo_pi_ki_slow: 0.05  # Slow-stage OCXO PI integral gain (Ki)
-  ocxo_pi_switch_abs_error_ppm: 0.0002  # Switch to slow stage when absolute error_ppm is below this threshold
-  ocxo_pi_switch_hold_s: 60.0  # Required continuous hold time below threshold before switching (s)
-  ocxo_pi_max_step_fast_ppm: 0.01  # Fast-stage max OCXO adjustment per update (ppm)
-  ocxo_pi_max_step_slow_ppm: 0.01  # Slow-stage max OCXO adjustment per update (ppm)
-  akf_enable: true  # Enable adaptive Kalman filter for hardware error_ppm
-  akf_bootstrap_frames: 64  # Cold-start frame count before AKF enters normal update
-  akf_innovation_window: 64  # Innovation history window used in ACF/LS adaptation
-  akf_max_lag: 4  # Maximum innovation autocorrelation lag
-  akf_adapt_interval: 64  # Frames between adaptive Q/R least-squares updates
-  akf_gate_sigma: 3.0  # Innovation gating threshold in sigma units
-  akf_tikhonov_lambda: 0.001  # Tikhonov regularization coefficient for LS
-  akf_update_smooth: 0.2  # Exponential smoothing for Q/R update
-  akf_q_wf_min: 1e-10  # Lower bound of white-frequency-noise coefficient
-  akf_q_wf_max: 1.0e2  # Upper bound of white-frequency-noise coefficient
-  akf_q_rw_min: 1e-12  # Lower bound of random-walk-frequency-noise coefficient
-  akf_q_rw_max: 1.0e1  # Upper bound of random-walk-frequency-noise coefficient
-  akf_r_min: 1e-08  # Lower bound of observation noise variance R
-  akf_r_max: 1.0e3  # Upper bound of observation noise variance R
   desired_peak_pos: 20  # Target delay-peak index for alignment
 
 # ===== 12. Sensing =====
 sensing:
-  receiver: RF  # Actual sensing receiver: RF = Y/X; MF = Y*conj(X). Restart to apply.
-  sensing_delay_correction_mode: los_tracking  # Sensing delay correction source: los_tracking or ertm_absolute
+  receiver: MF  # Actual sensing receiver: RF = Y/X; MF = Y*conj(X). Restart to apply.
   bi_enabled: false  # Sensing runs only on the BS; UE communication processing stays enabled
-  range_fft_size: 1024  # Range FFT size
-  doppler_fft_size: 100  # Doppler FFT size
-  output_mode: dense  # dense or compact_mask
   backend_processing_enabled: false  # No UE sensing backend; constellation output is independent
-  symbol_stride: 20  # Default STRD applied at startup before runtime commands
-  symbol_offset: 3  # Match BS data-symbol sampling; inactive while UE sensing is disabled
 
 # ===== 13. Measurement =====
 # No explicit measurement overrides in this profile; program defaults apply.
@@ -160,21 +99,8 @@ network_output:
   udp_output_ip: ""  # UE decoded downlink payload UDP destination IP (empty = use default_out_ip)
   udp_output_port: 50001  # UE decoded downlink payload UDP destination port
   udp_egress_pacer_enabled: false  # Enable queued pacing for decoded payload UDP output
-  udp_egress_pacer_target_mbps: 0  # UDP egress pacer target Mbps; 0 = auto-estimate
-  udp_egress_pacer_queue_packets: 10240  # UDP egress pacer queue capacity in datagrams
-  udp_egress_pacer_max_delay_ms: 0  # UDP egress pacer max queued packet age in ms; 0 disables age drops
   bi_sensing_output_enabled: false  # No UE sensing output; communication constellation output remains active
-  bi_sensing_ip: 0.0.0.0  # Bistatic sensing/control ZMQ bind IP
-  bi_sensing_port: 8889  # Bistatic sensing ZMQ output port
   control_port: 10001  # ZMQ port for runtime control commands
-  self_channel_ip: 0.0.0.0  # UE self-channel ZMQ listen IP
-  self_channel_port: 12350  # UE self-channel output port
-  self_pdf_ip: 0.0.0.0  # UE self delay-spectrum ZMQ listen IP
-  self_pdf_port: 12351  # UE self delay-spectrum output port
-  self_scan_ip: 0.0.0.0  # UE self-ZC scan-spectrum ZMQ listen IP
-  self_scan_port: 12352  # UE self-ZC scan-spectrum output port
-  ertm_debug_ip: 0.0.0.0  # eRTM debug ZMQ listen IP
-  ertm_debug_port: 12362  # eRTM debug output port
   channel_ip: 0.0.0.0  # Channel-estimate ZMQ listen IP
   channel_port: 12348  # Channel-estimate output port
   pdf_ip: 0.0.0.0  # Delay-spectrum ZMQ listen IP
@@ -184,21 +110,14 @@ network_output:
 
 # ===== 15. CPU Cores =====
 cpu_cores:
-  affinity_mode: auto  # auto reserves system cores; manual uses the explicit CPU IDs below
+  affinity_mode: auto  # Automatic CPU placement; manual CPU IDs are omitted
   reserved_physical_cores: 2  # auto: reserve entire physical cores, including SMT siblings
-  downlink_cpu_cores: [1, 2, 3]  # UE downlink CPU cores: [rx_proc, process_proc, bit_processing_proc]
-  demod_worker_cpu_cores: []  # UE CPU demod worker cores in manual mode; empty = one unbound worker
-  ldpc_worker_cpu_cores: []  # UE CPU LDPC decode worker cores in manual mode; empty = one unbound worker
-  sensing_cpu_cores: [4]  # UE bistatic sensing CPU cores: [sensing_process_proc]
-  uplink_cpu_cores: []  # UE uplink CPU cores: [UplinkTxEngine LDPC encode, modulation, TX send, UDP recv thread]
-  main_cpu_core: 5  # Main-thread CPU core (-1 disables explicit binding)
 
 # ===== 16. Logging (hierarchical module filter) =====
 logging:
   default_level: warn  # off|error|warn|info|debug — global default; Error always prints when force_error=true
   timestamps: true  # Preserve host-time evidence across the two PCs
   force_error: true  # Always emit Error (unrecoverable failures only)
-  modules: {}  # Optional overrides, e.g. demod.ldpc: debug, cuda.demod: warn, ul_rx: warn
 
 # ===== 17. Runtime / Debug =====
 runtime:
