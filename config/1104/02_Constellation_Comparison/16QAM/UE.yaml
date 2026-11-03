@@ -1,0 +1,150 @@
+# 1104/02_Constellation_Comparison\16QAM: UE.
+# Fixed 16QAM; compare with 16QAM under the same hardware and scene conditions.
+# Uniform power_linear=1; full-frame digital TX RMS=0.05; MF sensing.
+# Optimizer/dynamic control/uplink disabled; BER threshold is metadata only.
+# Use the BS.yaml and UE.yaml from this same folder.
+radio:
+  radio_backend: uhd
+rf_sampling:
+  sample_rate: 30720000
+  bandwidth: 30720000
+  rx_agc_enable: false
+  rx_gain: 40
+usrp_device:
+  device_args: type=n3xx, addr=192.168.20.2, master_clock_rate=122.88e6, num_recv_frames=2048, num_send_frames=2048
+clock_time:
+  clock_source: internal
+  time_source: internal
+ofdm_frame:
+  fft_size: 1024
+  dc_null_active_subcarriers: 896  # Common guarded band, matching validated Pilot capture.
+  cp_length: 128
+  sync_pos: 1
+  enable_sec_sync_symbol: false
+  enable_cfo_training_sequence: true
+  cfo_training_period_samples: 16
+  num_symbols: 100
+  sensing_symbol_num: 100
+  frame_queue_size: 128
+  zc_root: 29
+  pilot_positions:
+  - 604
+  - 660
+  - 716
+  - 772
+  - 828
+  - 884
+  - 940
+  - 996
+  - 28
+  - 84
+  - 140
+  - 196
+  - 252
+  - 308
+  - 364
+  - 420
+  midframe_pilot_symbols:
+  - 20
+  - 40
+  - 60
+  - 80
+  midframe_pilot_seed: 1296453708
+power_control:
+  enabled: true
+  optimizer_enabled: false
+  dynamic_enabled: false
+  experiment_tx_rms: 0.05
+  plan_id: 110420
+  activation_frame: 0
+  sensing_mode: MF
+  default_constellation: 16QAM
+  default_power_linear: 1.0
+  minimum_average_rate: 4.0
+  ber_threshold: 0.0001
+  coherent_symbols: 100
+downlink:
+  center_freq: 3500000000
+  rx_wire_format: sc16
+  rx_channel: 0
+  equalizer_mode: mmse
+  channel_tracking_mode: pilot_phase
+  equalizer_mag_floor: 1e-06
+  channel_tracking_min_pilot_snr: 0.0001
+  arq_enabled: false
+uplink:
+  enabled: false
+sync_tracking:
+  independent_clock_tracking: true
+  clock_tracking_update_frames: 1
+  clock_cfo_ema_alpha: 0.25
+  clock_sro_ema_alpha: 0.1
+  clock_max_sro_ppm: 200.0
+  sync_queue_size: 64
+  sync_cfo_alias_search_range_hz: 100000.0
+  reset_hold_s: 0.5
+  software_sync: true
+  predictive_delay: false
+  hardware_sync: false
+  desired_peak_pos: 64
+sensing:
+  receiver: MF
+  bi_enabled: false
+  backend_processing_enabled: false
+network_output:
+  udp_output_ip: ''
+  udp_output_port: 50001
+  udp_egress_pacer_enabled: false
+  bi_sensing_output_enabled: false
+  control_port: 10001
+  channel_ip: 0.0.0.0
+  channel_port: 12348
+  pdf_ip: 0.0.0.0
+  pdf_port: 12349
+  constellation_ip: 0.0.0.0
+  constellation_port: 12346
+cpu_cores:
+  affinity_mode: auto
+  reserved_physical_cores: 2
+logging:
+  default_level: warn
+  timestamps: true
+  force_error: true
+  modules:
+    config: info
+    radio: info
+    sensing: info
+    demod: info
+    mod_profiling: info
+    offline: info
+    sync: info
+runtime:
+  default_out_ip: 127.0.0.1
+  vofa_debug_ip: ''
+  vofa_debug_port: 12347
+offline_recorder:
+  enable: true
+  output_dir: ./data/1104/16qam
+  dataset_id: 1104_16qam_ue_run01
+  node_id: ue0
+  profile: isac_full
+  queue_capacity_frames: 256
+  start_trigger: first_payload
+  start_frame: 0
+  max_frames: 1000
+  frame_stride: 1
+  drop_policy: stop_recording
+  capture_pre_sync_raw_iq: true
+  pre_sync_start_batch: 0
+  pre_sync_max_batches: 32
+  pre_sync_batch_stride: 1
+  pre_sync_stop_after_normal: false
+  save_raw_iq: true
+  yaml_snapshots:
+  - BS.yaml
+  - UE.yaml
+  save_grid: true
+  save_bits: true
+  save_channel: true
+  save_llr: true
+  save_rd: true

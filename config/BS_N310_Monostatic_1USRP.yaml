@@ -41,6 +41,11 @@ ofdm_frame:
 
 # ===== 07. Power Control =====
 power_control:
+  optimizer_communication_csi_source: uplink_reciprocity  # Or downlink_feedback; same value on BS/UE, restart required
+  csi_feedback_interval_frames: 128  # BS probe cadence; UE rate limit
+  communication_csi_max_age_frames: 512  # Retain active plan if CSI is older
+  communication_csi_max_age_ms: 2000.0  # Also checked at first actual TX activation
+  csi_feedback_group_size: 16  # Conservative group minimum; 344-byte report for FFT=1024
   enabled: true
   optimizer_enabled: true
   optimizer_sensing_mode: auto  # Follow sensing.receiver
@@ -53,7 +58,9 @@ power_control:
   optimizer_minimum_average_rate: 6.0
   optimizer_ber_threshold: 0.0001  # Ignored by standalone sensing-only optimization
   optimizer_communication_noise: 0.000001  # Ignored without a UE communication link
-  optimizer_coherent_symbols: 16
+  optimizer_coherent_symbols: 100  # Dense runtime follows ofdm.sensing_symbol_num
+  optimizer_sensing_noise: 0.0094  # Sensing-model noise, independent of communication noise
+  optimizer_max_solve_ms: 200.0  # Background solve budget; keep active plan on timeout
   optimizer_bilevel_max_iterations: 100
   optimizer_dual_search_rate_samples: 31
   optimizer_dual_search_power_samples: 41

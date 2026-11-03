@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <mutex>
+#include <limits>
 #include <optional>
 #include <vector>
 
@@ -60,7 +61,11 @@ class Phase4BsPlanController {
 public:
     explicit Phase4BsPlanController(Phase4RuntimeConfig config);
 
-    bool stage_candidate(const AllocationPlan& plan);
+    bool stage_candidate(const AllocationPlan& plan,
+        std::uint64_t valid_until_frame = std::numeric_limits<std::uint64_t>::max(),
+        double valid_until_steady_ms = std::numeric_limits<double>::infinity());
+    bool expire_candidate(std::uint64_t current_air_frame);
+    bool reject_untransmitted_plan(std::uint64_t plan_id);
     bool stage_local_candidate(const AllocationPlan& plan);
     std::optional<std::vector<std::uint8_t>> announcement_if_due(
         std::uint64_t current_air_frame);
@@ -80,7 +85,10 @@ private:
     mutable std::mutex mutex_;
     std::optional<AllocationPlan> pending_plan_;
     std::optional<AllocationPlan> active_plan_;
+    std::optional<AllocationPlan> previous_active_plan_;
     bool pending_acknowledged_ = false;
+    std::uint64_t pending_valid_until_frame_ = std::numeric_limits<std::uint64_t>::max();
+    double pending_valid_until_ms_ = std::numeric_limits<double>::infinity();
     std::optional<std::uint64_t> last_announcement_frame_;
     std::size_t announcement_count_ = 0;
     std::size_t transmitted_announcements_ = 0;

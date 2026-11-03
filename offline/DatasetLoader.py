@@ -859,6 +859,23 @@ class DatasetLoader:
                 raise DatasetFormatError(
                     f"{metadata_path} power_control_candidate source is invalid"
                 )
+            if candidate_source in {schema.POWER_CONTROL_PHASE3_DOWNLINK_CSI_SOURCE,
+                                    schema.POWER_CONTROL_PHASE3_DOWNLINK_JOINT_CSI_SOURCE}:
+                if candidate.get("communication_csi_source") != "downlink_feedback" or candidate.get("communication_ber_enforced") is not True:
+                    raise DatasetFormatError(f"{metadata_path} downlink CSI source/BER provenance mismatch")
+                for key in ("communication_measurement_frame", "communication_measured_plan_id", "communication_feedback_token"):
+                    value = candidate.get(key)
+                    if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+                        raise DatasetFormatError(f"{metadata_path} invalid downlink CSI {key}")
+                if candidate["communication_feedback_token"] == 0:
+                    raise DatasetFormatError(f"{metadata_path} missing downlink CSI token")
+                for key in ("communication_measurement_noise", "communication_candidate_scale_floor",
+                            "communication_rx_gain_db", "communication_tx_gain_db"):
+                    value = candidate.get(key)
+                    if not isinstance(value, (int, float)) or isinstance(value, bool) or not math.isfinite(value):
+                        raise DatasetFormatError(f"{metadata_path} invalid downlink CSI {key}")
+                if candidate["communication_measurement_noise"] <= 0 or candidate["communication_candidate_scale_floor"] <= 0:
+                    raise DatasetFormatError(f"{metadata_path} invalid downlink CSI noise/scale")
             for key in ("source_air_frame", "csi_observations"):
                 value = candidate.get(key)
                 if not isinstance(value, int) or isinstance(value, bool) or value < 0:
@@ -887,6 +904,7 @@ class DatasetLoader:
                 )
             if candidate_source in {
                 schema.POWER_CONTROL_PHASE3_JOINT_CSI_SOURCE,
+                schema.POWER_CONTROL_PHASE3_DOWNLINK_JOINT_CSI_SOURCE,
                 schema.POWER_CONTROL_PHASE3_STANDALONE_CSI_SOURCE,
                 schema.POWER_CONTROL_PHASE3_ANNOUNCEMENT_CSI_SOURCE,
             }:
@@ -929,7 +947,8 @@ class DatasetLoader:
                         )
                 artifacts = metadata.get("artifacts", {})
                 required_artifacts = ["power_control_monostatic_csi"]
-                if candidate_source == schema.POWER_CONTROL_PHASE3_JOINT_CSI_SOURCE:
+                if candidate_source in {schema.POWER_CONTROL_PHASE3_JOINT_CSI_SOURCE,
+                                        schema.POWER_CONTROL_PHASE3_DOWNLINK_JOINT_CSI_SOURCE}:
                     age = candidate.get("joint_csi_age_frames")
                     if (
                         not isinstance(age, int)

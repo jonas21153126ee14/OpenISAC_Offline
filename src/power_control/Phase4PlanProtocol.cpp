@@ -1,4 +1,5 @@
 #include "power_control/Phase4PlanProtocol.hpp"
+#include "power_control/CsiFeedback.hpp"
 
 #include "power_control/Phase1Modem.hpp"
 
@@ -246,7 +247,7 @@ Phase4BsPlanController::Phase4BsPlanController(
 }
 
 bool Phase4BsPlanController::stage_candidate(
-    const AllocationPlan& plan)
+    const AllocationPlan& plan, std::uint64_t valid_until_frame, double valid_until_steady_ms)
 {
     require_valid_allocation_plan(plan);
     std::lock_guard<std::mutex> lock(mutex_);
@@ -254,6 +255,8 @@ bool Phase4BsPlanController::stage_candidate(
     if (active_plan_.has_value() &&
         active_plan_->plan_id == plan.plan_id) return false;
     pending_plan_ = plan;
+    pending_valid_until_frame_ = valid_until_frame;
+    pending_valid_until_ms_ = valid_until_steady_ms;
     pending_acknowledged_ = false;
     transmitted_announcements_ = 0;
     last_announcement_tx_frame_.reset();
@@ -261,6 +264,14 @@ bool Phase4BsPlanController::stage_candidate(
     last_announcement_frame_.reset();
     announcement_count_ = 0;
     return true;
+}
+
+bool Phase4BsPlanController::expire_candidate(std::uint64_t current_air_frame) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (pending_plan_ && (current_air_frame > pending_valid_until_frame_ || csi_steady_ms() > pending_valid_until_ms_)) {
+        pending_plan_.reset();pending_acknowledged_=false;return true;
+    }
+    return false;
 }
 
 bool Phase4BsPlanController::stage_local_candidate(
@@ -273,8 +284,20 @@ bool Phase4BsPlanController::stage_local_candidate(
         active_plan_->plan_id == plan.plan_id) return false;
     pending_plan_ = plan;
     pending_acknowledged_ = true;
+    pending_valid_until_frame_ = std::numeric_limits<std::uint64_t>::max();
+    pending_valid_until_ms_ = std::numeric_limits<double>::infinity();
     last_announcement_frame_.reset();
     announcement_count_ = 0;
+    return true;
+}
+
+bool Phase4BsPlanController::reject_untransmitted_plan(std::uint64_t plan_id) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (!active_plan_ || active_plan_->plan_id != plan_id) return false;
+    active_plan_ = std::move(previous_active_plan_);
+    previous_active_plan_.reset();
+    pending_plan_.reset();
+    pending_acknowledged_ = false;
     return true;
 }
 
@@ -339,11 +362,17 @@ std::optional<AllocationPlan> Phase4BsPlanController::tx_plan(
     std::uint64_t current_air_frame)
 {
     std::lock_guard<std::mutex> lock(mutex_);
+    if (pending_plan_ && (current_air_frame > pending_valid_until_frame_ ||
+        csi_steady_ms() > pending_valid_until_ms_)) {
+        pending_plan_.reset();
+        pending_acknowledged_ = false;
+    }
     const bool ready = config_.announcement_only
         ? (ready_after_frame_ && current_air_frame >= *ready_after_frame_)
         : pending_acknowledged_;
     if (pending_plan_.has_value() && ready &&
         current_air_frame >= pending_plan_->activation_frame) {
+        previous_active_plan_ = active_plan_;
         active_plan_ = std::move(pending_plan_);
         pending_plan_.reset();
         pending_acknowledged_ = false;

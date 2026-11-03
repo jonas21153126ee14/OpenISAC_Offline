@@ -2,6 +2,7 @@
 #define COMMON_HPP
 
 #include <cstdint>
+#include "PilotFrameIdentity.hpp"
 #include <vector>
 #include <algorithm>
 #include <alloca.h>
@@ -1060,6 +1061,7 @@ struct OfdmFrameConfig {
     std::vector<size_t> pilot_positions = {571, 631, 692, 752, 812, 872, 933, 993, 29, 89, 150, 210, 270, 330, 391, 451};
     std::vector<size_t> midframe_pilot_symbols; // Absolute mid-frame pilot symbols; comb pilot RE are preserved
     uint32_t midframe_pilot_seed = 0x4D46504Cu; // Deterministic BPSK pilot seed ("MFPL")
+    bool pilot_frame_id_enabled = false; // Pure-pilot recording identity on symbols 3/4.
 };
 
 inline bool ofdm_subcarrier_active(const OfdmFrameConfig& ofdm, size_t k) {
@@ -2597,10 +2599,74 @@ inline DataResourceGridLayout build_data_resource_grid_layout(
     return layout;
 }
 
+inline std::uint64_t communication_csi_waveform_id(const Config& cfg) {
+    std::uint64_t h=1469598103934665603ULL;
+    const auto add=[&h](std::uint64_t value) {for(unsigned i=0;i<8;++i){h^=(value>>(8*i))&255;h*=1099511628211ULL;}};
+    add(cfg.ofdm.fft_size);add(cfg.ofdm.cp_length);add(cfg.ofdm.num_symbols);
+    add(cfg.ofdm.sync_pos);add(cfg.ofdm.zc_root);add(cfg.ofdm.dc_null_active_subcarriers);
+    add(cfg.ofdm.enable_sec_sync_symbol);add(cfg.ofdm.enable_cfo_training_sequence);
+    add(cfg.ofdm.cfo_training_period_samples);add(cfg.ofdm.midframe_pilot_seed);
+    if (cfg.ofdm.pilot_frame_id_enabled) add(0x50494c4f54494401ULL);
+    add(static_cast<std::uint64_t>(cfg.uplink.duplex.mode));
+    add(cfg.uplink.duplex.ul_symbol_start);add(cfg.uplink.duplex.ul_symbol_count);add(cfg.uplink.duplex.ul_guard_symbols);
+    add(static_cast<std::uint64_t>(std::llround(cfg.rf_sampling.sample_rate)));
+    add(static_cast<std::uint64_t>(std::llround(cfg.downlink.center_freq)));
+    for(auto k:cfg.ofdm.pilot_positions)add(k);
+    add(0xffffffffffffffffULL);
+    for(auto k:cfg.ofdm.midframe_pilot_symbols)add(k);
+    add(cfg.resource_preview.data_resource_blocks_configured);
+    for(const auto& block:cfg.resource_preview.data_resource_blocks) {
+        add(static_cast<std::uint64_t>(block.kind));add(block.symbol_start);add(block.symbol_count);
+        add(block.subcarrier_start);add(block.subcarrier_count);
+    }
+    return h;
+}
+
 inline void finalize_data_resource_grid_config(Config& cfg, const char* role_name) {
+    if (cfg.power_control.enabled && cfg.uplink.enabled)
+        openisac::power_control::validate_csi_feedback_config(
+            cfg.power_control.phase3.communication_csi,cfg.ofdm.fft_size);
+    if (cfg.power_control.enabled && cfg.uplink.enabled &&
+        cfg.power_control.phase3.communication_csi.source == openisac::power_control::CommunicationCsiSource::DownlinkFeedback) {
+        openisac::power_control::validate_csi_feedback_config(
+            cfg.power_control.phase3.communication_csi,cfg.ofdm.fft_size);
+        if (cfg.power_control.experiment_tx_rms > 0.0)
+            throw std::invalid_argument("downlink_feedback currently requires experiment_tx_rms=0: per-candidate RMS scale is not bounded");
+        if (cfg.ofdm.pilot_positions.empty())
+            throw std::invalid_argument("downlink_feedback requires pilots for noise estimation");
+    }
     const DataResourceGridLayout layout = build_data_resource_grid_layout(cfg, true);
+    if (cfg.ofdm.pilot_frame_id_enabled) {
+        using namespace openisac::pilot_identity;
+        if (cfg.power_control.enabled || cfg.uplink.enabled || layout.payload_re_count != 0 ||
+            layout.num_non_pilot_subcarriers < carrier_count ||
+            cfg.ofdm.num_symbols <= marker_symbol) {
+            throw std::runtime_error("pilot_frame_id_enabled requires a pure-pilot downlink, disabled power control/uplink, and at least 880 non-comb carriers");
+        }
+        for (const auto symbol : {reference_symbol, marker_symbol}) {
+            const auto rank = layout.actual_symbol_to_data_symbol[symbol];
+            if (rank < 0) throw std::runtime_error("pilot frame identity symbols 3/4 cannot be sync, CFO training, or mid-frame pilots");
+            const auto start = layout.non_pilot_offsets[static_cast<size_t>(rank)];
+            for (size_t k = 0; k < layout.num_non_pilot_subcarriers; ++k)
+                if (!layout.sensing_pilot_mask[start + k])
+                    throw std::runtime_error("pilot frame identity symbols 3/4 must contain known sensing pilots on all non-comb carriers");
+        }
+    }
     cfg.resource_preview.payload_re_count = layout.payload_re_count;
     cfg.resource_preview.non_pilot_re_count = layout.non_pilot_re_count;
+    if (power_control_optimizer_enabled(cfg.power_control)) {
+        auto& carriers = cfg.power_control.phase3.allocation_subcarriers;
+        carriers.clear();
+        for (size_t j=0; j<layout.num_non_pilot_subcarriers; ++j) {
+            for (size_t row=0; row<layout.data_symbol_count; ++row) {
+                if (layout.payload_mask[layout.non_pilot_offsets[row]+j]) {
+                    carriers.push_back(static_cast<size_t>(layout.non_pilot_subcarrier_indices[j]));
+                    break;
+                }
+            }
+        }
+        if (carriers.size()<2) throw std::runtime_error("optimizer requires at least two payload carriers");
+    }
     if (cfg.measurement.measurement_enable && cfg.resource_preview.payload_re_count == 0) {
         throw std::runtime_error(
             std::string(role_name) +
@@ -2626,6 +2692,9 @@ inline void finalize_sensing_mask_config(Config& cfg, const char* role_name) {
         throw std::runtime_error("sensing.symbol_offset must be smaller than symbol_stride and is supported only for dense sensing");
     }
     if (!sensing_output_mode_is_compact_mask(cfg)) {
+        if (power_control_optimizer_enabled(cfg.power_control))
+            openisac::power_control::configure_phase3_receiver_window(
+                cfg.power_control.phase3, cfg.ofdm.fft_size, cfg.ofdm.sensing_symbol_num);
         validate_dense_sensing_stride(
             cfg,
             cfg.sensing.symbol_stride,
@@ -3344,6 +3413,14 @@ inline bool load_power_control_config(
             "optimizer_standalone_monostatic",
             power_control.phase3.standalone_monostatic);
         load_value(section, "optimizer_monostatic_only", power_control.phase3.monostatic_only);
+        auto& csi = power_control.phase3.communication_csi;
+        if (section["optimizer_communication_csi_source"])
+            csi.source = openisac::power_control::communication_csi_source_from_string(
+                section["optimizer_communication_csi_source"].as<std::string>());
+        load_value(section, "csi_feedback_interval_frames", csi.interval_frames);
+        load_value(section, "communication_csi_max_age_frames", csi.max_age_frames);
+        load_value(section, "communication_csi_max_age_ms", csi.max_age_ms);
+        load_value(section, "csi_feedback_group_size", csi.group_size);
         auto& optimizer = power_control.phase3.optimizer;
         if (section["optimizer_allowed_constellations"]) {
             const auto names = section["optimizer_allowed_constellations"].as<std::vector<std::string>>();
@@ -3379,6 +3456,9 @@ inline bool load_power_control_config(
             section,
             "optimizer_communication_noise",
             optimizer.communication_noise);
+        load_value(section, "optimizer_sensing_noise", optimizer.sensing_noise);
+        optimizer.max_solve_time_ms = 200.0;
+        load_value(section, "optimizer_max_solve_ms", optimizer.max_solve_time_ms);
         load_value(
             section,
             "optimizer_coherent_symbols",
@@ -4084,6 +4164,7 @@ inline bool load_bs_config_from_yaml(Config& cfg, const std::string& filepath) {
                 ofdm["midframe_pilot_symbols"].as<std::vector<size_t>>();
         }
         config_detail::load_value(ofdm, "midframe_pilot_seed", cfg.ofdm.midframe_pilot_seed);
+        config_detail::load_value(ofdm, "pilot_frame_id_enabled", cfg.ofdm.pilot_frame_id_enabled);
 
         config_detail::load_value(cuda, "cuda_mod_pipeline_slots", cfg.cuda.cuda_mod_pipeline_slots);
 
@@ -4244,6 +4325,19 @@ inline bool load_bs_config_from_yaml(Config& cfg, const std::string& filepath) {
         if (!config_detail::load_sensing_mask_blocks_from_yaml(
                 cfg, resource_preview, "BS config")) {
             return false;
+        }
+        if (power_control_optimizer_enabled(cfg.power_control)) {
+            try {
+                openisac::power_control::configure_phase3_feedback_mode(
+                    cfg.power_control.phase3, cfg.uplink.enabled);
+            } catch (const std::exception& error) {
+                LOG_G_ERROR_M(Config) << error.what();
+                return false;
+            }
+            if (cfg.power_control.phase4.enabled)
+                cfg.power_control.phase4.announcement_only = !cfg.uplink.enabled &&
+                    !cfg.power_control.phase3.standalone_monostatic;
+            if (radio_is_sim(cfg)) cfg.simulation.enable_uplink = cfg.uplink.enabled;
         }
         const bool standalone_monostatic =
             cfg.power_control.phase3.standalone_monostatic;
@@ -4573,6 +4667,7 @@ inline bool load_ue_config_from_yaml(Config& cfg, const std::string& filepath) {
                 ofdm["midframe_pilot_symbols"].as<std::vector<size_t>>();
         }
         config_detail::load_value(ofdm, "midframe_pilot_seed", cfg.ofdm.midframe_pilot_seed);
+        config_detail::load_value(ofdm, "pilot_frame_id_enabled", cfg.ofdm.pilot_frame_id_enabled);
 
         config_detail::load_value(cuda, "cuda_demod_pipeline_slots", cfg.cuda.cuda_demod_pipeline_slots);
         if (cuda["cuda_ldpc_decoder_backend"]) {
@@ -4780,6 +4875,10 @@ inline bool load_ue_config_from_yaml(Config& cfg, const std::string& filepath) {
         if (!config_detail::load_sensing_mask_blocks_from_yaml(
                 cfg, resource_preview, "UE config")) {
             return false;
+        }
+        if (power_control_dynamic_mode_enabled(cfg.power_control)) {
+            cfg.power_control.phase4.announcement_only = !cfg.uplink.enabled;
+            if (radio_is_sim(cfg)) cfg.simulation.enable_uplink = cfg.uplink.enabled;
         }
         if (power_control_dynamic_mode_enabled(cfg.power_control) &&
             !cfg.uplink.enabled && !cfg.power_control.phase4.announcement_only) {
@@ -4999,6 +5098,8 @@ inline int64_t metadata_time_to_ns(const uhd::rx_metadata_t& md) {
  * Contains the raw time-domain samples of a received OFDM frame and alignment information.
  */
 struct RxFrame {
+    double csi_rx_gain_db = std::numeric_limits<double>::quiet_NaN();
+    double csi_received_steady_ms = 0.0;
     double clock_cfo_hz = 0.0; // NCO removal latched for this frame
     double clock_sro_ppm = 0.0; // input samples per output sample, minus one
     double clock_advance_samples = 0.0; // integrated fractional correction

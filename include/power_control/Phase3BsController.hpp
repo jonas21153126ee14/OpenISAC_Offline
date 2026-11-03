@@ -1,6 +1,7 @@
 #pragma once
 
 #include "power_control/Phase2Optimizer.hpp"
+#include "power_control/CsiFeedback.hpp"
 
 #include <complex>
 #include <cstddef>
@@ -18,6 +19,7 @@ struct Phase3BsConfig {
     bool enabled = false;
     SensingFilterMode sensing_mode = SensingFilterMode::MatchedFilter;
     Phase2OptimizerConfig optimizer;
+    CsiFeedbackConfig communication_csi;
     double csi_ewma_alpha = 0.25;
     std::size_t csi_min_observations = 8;
     std::size_t update_interval_frames = 128;
@@ -31,7 +33,19 @@ struct Phase3BsConfig {
     std::uint64_t joint_csi_max_age_frames = 128;
     std::uint64_t activation_lead_frames = 32;
     std::uint64_t plan_id_base = 3000;
+    // Runtime resource map: optimize payload carriers only, in native FFT order.
+    // Empty preserves the standalone library's full-grid contract.
+    std::vector<std::size_t> allocation_subcarriers;
+    // Squared receiver frequency-window weights, full FFT length. These are
+    // noise/window weights, not inverse target-channel gains.
+    std::vector<double> receiver_noise_weights;
 };
+
+// Uplink is authoritative for communication CSI/BER. A local no-UE transmitter
+// is incompatible with uplink; a receive-only UE uses announcements instead.
+void configure_phase3_feedback_mode(Phase3BsConfig& config, bool uplink_enabled);
+void configure_phase3_receiver_window(Phase3BsConfig& config, std::size_t fft_size,
+                                     std::size_t coherent_symbols);
 
 inline bool uses_only_monostatic_csi(const Phase3BsConfig& config) {
     return config.standalone_monostatic || config.monostatic_only;
@@ -52,6 +66,16 @@ struct Phase3CsiSnapshot {
     double normalized_mean_gain = 0.0;
     double minimum_gain = 0.0;
     double maximum_gain = 0.0;
+    CommunicationCsiSource communication_source = CommunicationCsiSource::UplinkReciprocity;
+    std::uint64_t measured_plan_id = 0;
+    std::uint64_t measurement_frame = 0;
+    std::uint64_t feedback_token = 0;
+    double received_steady_ms = 0.0;
+    double measured_steady_ms = 0.0;
+    double measurement_noise = 0.0;
+    double measurement_rx_gain_db = 0.0;
+    double measurement_tx_gain_db = 0.0;
+    double candidate_scale_floor = 1.0;
 };
 
 /**
@@ -99,7 +123,12 @@ struct Phase3PlanCandidate {
     double channel_weighted_sensing_metric = 0.0;
     bool standalone_monostatic = false;
     std::string status{"candidate_not_applied"};
+    std::string objective_model{"legacy_inverse_channel_proxy"};
+    double metric_tx_reference_scale = 1.0;
 };
+
+void apply_phase3_tx_reference_scale(Phase3PlanCandidate& candidate,
+    const Phase3BsConfig& config, double reference_scale);
 
 struct Phase3JointCsiSnapshot {
     Phase3CsiSnapshot communication;

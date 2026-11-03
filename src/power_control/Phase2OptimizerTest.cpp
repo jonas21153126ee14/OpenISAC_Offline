@@ -1,0 +1,68 @@
+// Exercise the actual bounded-allocation and dual-search implementation against
+// independent numerical oracles. This target compiles Phase2Optimizer once here.
+#include "Phase2Optimizer.cpp"
+#include <iostream>
+#include <random>
+
+using namespace openisac::power_control;
+namespace {
+void require(bool value, const char* message) { if(!value) throw std::runtime_error(message); }
+void near(double a,double b,double tol,const char* message){require(std::abs(a-b)<=tol,message);}
+unsigned hamming(unsigned a,unsigned b){unsigned v=a^b,n=0;while(v){n+=v&1;v>>=1;}return n;}
+}
+int main(){try {
+    const auto known=allocate_with_lower_bounds(3,{1.5,.01,.01},{1,100,1},2);
+    near(known[0],1.5,1e-10,"lower clamp");near(known[1],150.0/101,1e-10,"released upper clamp");
+    near(known[2],1.5/101,1e-10,"free power");
+    std::mt19937_64 rng(20261028);std::uniform_real_distribution<double> u(0,1);
+    for(int trial=0;trial<500;++trial){
+        const int n=2+trial%29;std::vector<double> lower(n),weights(n);
+        double lower_sum=0;for(int k=0;k<n;++k){lower[k]=1.9*u(rng);weights[k]=std::exp(20*u(rng)-10);lower_sum+=lower[k];}
+        const double budget=lower_sum+u(rng)*(2*n-lower_sum);
+        const auto actual=allocate_with_lower_bounds(budget,lower,weights,2);
+        double lo=0,hi=2/(*std::min_element(weights.begin(),weights.end()));
+        for(int i=0;i<120;++i){double t=(lo+hi)/2,sum=0;for(int k=0;k<n;++k)sum+=std::clamp(t*weights[k],lower[k],2.0);if(sum<budget)lo=t;else hi=t;}
+        near(std::accumulate(actual.begin(),actual.end(),0.0),budget,1e-7,"power equality");
+        for(int k=0;k<n;++k)near(actual[k],std::clamp(hi*weights[k],lower[k],2.0),1e-7,"independent allocation oracle");
+    }
+    for(const auto& c:constellation_catalog())if(c.family==ConstellationFamily::Apsk){
+        double last=0;
+        for(double target:{.1,.01,.001,.0001,.00003,.000001,1e-9,1e-10}){
+            const double snr=required_symbol_snr(c.id,target);require(snr>=last,"BER lookup monotonicity");last=snr;
+            double bound=0;
+            for(const auto& a:c.points)for(const auto& b:c.points)if(a.bit_label!=b.bit_label)
+                bound+=hamming(a.bit_label,b.bit_label)*.5*std::erfc(std::abs(a.symbol-b.symbol)*std::sqrt(snr)/2);
+            bound/=c.points.size()*c.bits_per_symbol;
+            require(bound<=target*(1+1e-9),"APSK Hamming-weighted BER bound");
+        }
+    }
+    Phase2OptimizerConfig cfg;cfg.average_power=1;cfg.peak_power=4;cfg.minimum_average_rate=2;
+    cfg.bilevel_max_iterations=100;cfg.dual_search_power_samples=41;cfg.dual_search_rate_samples=31;
+    AllocationPlan plan;plan.plan_id=1;plan.average_power=1;plan.peak_power=4;plan.minimum_average_rate=2;
+    plan.coherent_symbols=16;plan.constellation_ids.assign(16,ConstellationId::Qpsk);plan.power_linear.assign(16,1);
+    plan.sensing_mode=SensingFilterMode::ReciprocalFilter;
+    near(evaluate_phase2_sensing_metric(cfg,plan),256/.0094,1e-8,"RF noise multiplication");
+    cfg.communication_noise=1e-12;
+    near(evaluate_phase2_sensing_metric(cfg,plan),256/.0094,1e-8,"sensing noise independent of communication");
+    plan.sensing_mode=SensingFilterMode::MatchedFilter;plan.constellation_ids.assign(16,ConstellationId::Qam16);cfg.clutter_power_other=3;
+    near(evaluate_phase2_sensing_metric(cfg,plan),256.32/(3*.32+.0094),1e-8,"MF clutter factor");
+    cfg.clutter_power_other=1;cfg.communication_noise=.0094;
+    for(int trial=0;trial<40;++trial){
+        cfg.minimum_average_rate=2+(trial%9)*.5;cfg.average_power=1+trial%3;
+        std::vector<double> h(8),g(8);for(auto& v:h)v=std::exp(2*u(rng)-1);for(auto& v:g)v=std::exp(2*u(rng)-1);
+        const auto lower=make_minimum_power_matrix(h,cfg);
+        const auto incumbent=run_projected_subgradient(cfg,SensingFilterMode::MatchedFilter,lower,g,8);
+        if(!incumbent.feasible)continue;
+        const auto result=optimize_frequency_selective_joint_allocation(h,g,SensingFilterMode::MatchedFilter,cfg);
+        require(result.objective<=incumbent.objective+1e-7,"refinement discarded a better feasible incumbent");
+    }
+    cfg.enforce_communication_ber=false;cfg.minimum_average_rate=4;cfg.average_power=1;
+    auto mono=optimize_frequency_selective_allocation(std::vector<double>(16,0),SensingFilterMode::MatchedFilter,cfg);
+    require(!mono.communication_ber_enforced,"sensing-only provenance");
+    require(std::all_of(mono.ber_minimum_power.begin(),mono.ber_minimum_power.end(),[](double p){return p==0;}),"sensing-only BER floor");
+    cfg.max_solve_time_ms=1e-9;bool timed_out=false;
+    try{(void)optimize_frequency_selective_allocation(std::vector<double>(16,0),SensingFilterMode::MatchedFilter,cfg);}catch(const std::runtime_error& e){timed_out=std::string(e.what()).find("deadline")!=std::string::npos;}
+    require(timed_out,"solve budget did not abort");
+    std::cout<<"PASS: 500 bounded-power oracles, APSK BER bounds, independent sensing noise, incumbent retention, sensing-only and deadline\n";
+    return 0;
+}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

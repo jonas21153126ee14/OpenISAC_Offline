@@ -58,12 +58,14 @@ private:
         AlignedIntVector qpsk_indices;
         std::unique_ptr<EncodedPacketGroundTruth> ground_truth;
         std::uint8_t flags = LdpcPacketFraming::kFlags;
+        bool csi_feedback = false;
     };
 
     struct QueuedUplinkPeriod {
         AlignedVector samples;
         std::unique_ptr<openisac::offline::CaptureRecord> offline_capture;
         bool contains_power_control_ack = false;
+        bool contains_csi_feedback = false;
     };
 
 public:
@@ -253,6 +255,15 @@ public:
             return false;
         }
         std::lock_guard<std::mutex> lock(_control_payload_mutex);
+        if (openisac::power_control::is_csi_feedback(payload.data(), payload.size())) {
+            for (auto& pending : _pending_control_payloads) {
+                if (openisac::power_control::is_csi_feedback(pending.bytes.data(), pending.bytes.size())) {
+                    pending = PendingControlPayload{std::move(payload), flags};
+                    if (coalesced) *coalesced = true;
+                    return true;
+                }
+            }
+        }
         const auto duplicate = std::find_if(
             _pending_control_payloads.begin(),
             _pending_control_payloads.end(),
@@ -458,9 +469,10 @@ private:
                     LdpcPacketFraming::is_power_control_update_flags(
                         control.flags)) {
                     openisac::offline::RecorderEvent event;
-                    event.event = encoded
-                        ? "power_control_plan_ack_encoded_ue"
-                        : "power_control_plan_ack_encode_failed_ue";
+                    const bool csi = openisac::power_control::is_csi_feedback(control.bytes.data(), control.bytes.size());
+                    event.event = csi
+                        ? (encoded ? "communication_csi_feedback_encoded_ue" : "communication_csi_feedback_encode_failed_ue")
+                        : (encoded ? "power_control_plan_ack_encoded_ue" : "power_control_plan_ack_encode_failed_ue");
                     event.detail =
                         "payload_bytes=" +
                         std::to_string(control.bytes.size());
@@ -742,6 +754,7 @@ private:
             payload_blocks > 0 ? &encoded_bits : nullptr);
         queued_packet.qpsk_indices = std::move(packet);
         queued_packet.flags = hdr.flags;
+        queued_packet.csi_feedback = openisac::power_control::is_csi_feedback(data, len);
         bool enqueued = false;
         SPSCBackoff backoff;
         auto& destination =
@@ -822,6 +835,7 @@ private:
         AlignedVector& period_buffer = queued_period.samples;
         queued_period.offline_capture.reset();
         queued_period.contains_power_control_ack = false;
+        queued_period.contains_csi_feedback = false;
         std::optional<std::uint64_t> local_capture_index;
         const bool capture_tx_enabled =
             _offline_recorder != nullptr &&
@@ -872,8 +886,9 @@ private:
                             slot->flags);
                     queued_period.contains_power_control_ack =
                         queued_period.contains_power_control_ack ||
-                        LdpcPacketFraming::is_power_control_update_flags(
-                            slot->flags);
+                        (LdpcPacketFraming::is_power_control_update_flags(
+                            slot->flags) && !slot->csi_feedback);
+                    queued_period.contains_csi_feedback = queued_period.contains_csi_feedback || slot->csi_feedback;
                     if (capture_tx_enabled && slot->ground_truth) {
                         packet_truth.push_back(
                             std::move(*slot->ground_truth));
@@ -1231,13 +1246,13 @@ private:
                 first = false;
             }
             if (has_frame) {
-                if (frame->contains_power_control_ack &&
+                if ((frame->contains_power_control_ack || frame->contains_csi_feedback) &&
                     _offline_recorder != nullptr &&
                     _offline_recorder->enabled()) {
                     openisac::offline::RecorderEvent event;
-                    event.event = result.complete && send_waveform_enabled
-                        ? "power_control_plan_ack_transmitted_ue"
-                        : "power_control_plan_ack_transmit_failed_ue";
+                    event.event = frame->contains_power_control_ack
+                        ? (result.complete && send_waveform_enabled ? "power_control_plan_ack_transmitted_ue" : "power_control_plan_ack_transmit_failed_ue")
+                        : (result.complete && send_waveform_enabled ? "communication_csi_feedback_transmitted_ue" : "communication_csi_feedback_transmit_failed_ue");
                     event.detail =
                         "sent_samples=" +
                         std::to_string(result.sent_samples) +

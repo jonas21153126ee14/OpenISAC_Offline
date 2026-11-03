@@ -1155,6 +1155,17 @@ private:
     std::unique_ptr<HardwareSyncController> _hw_sync;
 
     // Data processing related member variables
+    struct FeedbackMeasurement {
+        openisac::power_control::DownlinkCsiFeedback value;
+        double received_steady_ms = 0.0;
+    };
+    bool _uses_downlink_feedback() const {
+        return cfg_.uplink.enabled && power_control_dynamic_mode_enabled(cfg_.power_control) &&
+            cfg_.power_control.phase3.communication_csi.source ==
+                openisac::power_control::CommunicationCsiSource::DownlinkFeedback;
+    }
+    std::uint64_t _last_feedback_token = 0;
+    double _last_feedback_sent_ms = 0.0;
     struct LlrFrame {
         AlignedFloatVector llr;
         uint64_t generation = 0;
@@ -1162,6 +1173,7 @@ private:
         int64_t process_dequeue_time_ns = 0;
         int64_t demod_done_time_ns = 0;
         std::unique_ptr<openisac::offline::CaptureRecord> offline_capture;
+        std::shared_ptr<FeedbackMeasurement> csi_measurement;
     };
     // int16 (Q16) variant used when cfg_.ldpc.fixed_point is set. The demapper
     // quantizes LLRs directly into this so the whole pipeline runs int16.
@@ -1172,6 +1184,7 @@ private:
         int64_t process_dequeue_time_ns = 0;
         int64_t demod_done_time_ns = 0;
         std::unique_ptr<openisac::offline::CaptureRecord> offline_capture;
+        std::shared_ptr<FeedbackMeasurement> csi_measurement;
     };
     struct LatencyAccumulator {
         std::atomic<int64_t> rx_queue_total_ns{0};
@@ -1345,6 +1358,7 @@ private:
         AlignedFloatVector llr;
         LDPCCodec::AlignedShortVector llr_i16;
         CpuDemodProfile profile;
+        std::shared_ptr<FeedbackMeasurement> csi_measurement;
     };
 
     struct CpuDemodTask {
@@ -1399,6 +1413,7 @@ private:
         std::vector<CpuLdpcPacketRef> packets;
         std::vector<uint8_t> payload_bytes; // flat decoded-payload storage
         std::unique_ptr<openisac::offline::CaptureRecord> offline_capture;
+        std::shared_ptr<FeedbackMeasurement> csi_measurement;
     };
 
     struct CpuLdpcTask {
@@ -1410,6 +1425,7 @@ private:
         int64_t process_dequeue_time_ns = 0;
         int64_t demod_done_time_ns = 0;
         std::unique_ptr<openisac::offline::CaptureRecord> offline_capture;
+        std::shared_ptr<FeedbackMeasurement> csi_measurement;
     };
 
     struct CpuLdpcWorkerContext {
@@ -2431,7 +2447,8 @@ private:
         const AlignedVector& H_est,
         float global_alpha,
         float global_beta,
-        double fallback_noise_var
+        double fallback_noise_var,
+        size_t maximum_symbols = 0
     ) {
         if (symbols.empty() || cfg_.ofdm.pilot_positions.empty() ||
             _data_resource_layout.data_symbol_to_actual_symbol.size() < symbols.size()) {
@@ -2441,7 +2458,9 @@ private:
         const float mag_floor = static_cast<float>(cfg_.downlink.equalizer.equalizer_mag_floor);
         double err_acc = 0.0;
         size_t err_count = 0;
-        for (size_t sym_idx = 0; sym_idx < symbols.size(); ++sym_idx) {
+        const size_t symbol_step = maximum_symbols
+            ? std::max<size_t>(1, (symbols.size() + maximum_symbols - 1) / maximum_symbols) : 1;
+        for (size_t sym_idx = 0; sym_idx < symbols.size(); sym_idx += symbol_step) {
             const int actual_symbol = _data_resource_layout.data_symbol_to_actual_symbol[sym_idx];
             const AlignedVector& symbol_H_base =
                 _interpolated_channel_for_symbol(ctx, actual_symbol, H_est);
@@ -2473,7 +2492,10 @@ private:
         if (err_count <= 8) {
             return fallback_noise_var;
         }
-        return std::min(std::max(err_acc / static_cast<double>(err_count), 1e-6), 1e6);
+        const double measured = err_acc / static_cast<double>(err_count);
+        // Feedback must never cap large measured noise to an optimistic value.
+        if (maximum_symbols) return std::max(measured, 1e-12);
+        return std::min(std::max(measured, 1e-6), 1e6);
     }
 
     double _average_channel_power(const AlignedVector& H_est) const {
@@ -3977,6 +3999,8 @@ private:
         }
         // Acquire pre-allocated RX frame from pool
         RxFrame frame = _rx_frame_pool.acquire();
+        frame.csi_rx_gain_db = std::numeric_limits<double>::quiet_NaN();
+        frame.csi_received_steady_ms = 0.0;
         frame.Alignment = alignment_samples;
         if (_clock_rx) {
             frame.clock_cfo_hz = _clock_rx->applied_cfo();
@@ -4107,7 +4131,10 @@ private:
             LOG_MOD_ON(DemodProfiling);
         // Acquire pre-allocated RX frame from pool
         RxFrame frame = _rx_frame_pool.acquire();
+        frame.csi_rx_gain_db = std::numeric_limits<double>::quiet_NaN();
+        frame.csi_received_steady_ms = 0.0;
         frame.Alignment = 0;
+        const auto csi_gain_start = _reported_rx_gain.load(std::memory_order_acquire);
         if (_clock_rx) {
             frame.clock_cfo_hz = _clock_rx->applied_cfo();
             frame.clock_sro_ppm = _clock_rx->applied_sro();
@@ -4135,6 +4162,10 @@ private:
         }
 
         if (received == cfg_.samples_per_frame()) {
+            frame.csi_received_steady_ms = openisac::power_control::csi_steady_ms();
+            const auto gain_end = _reported_rx_gain.load(std::memory_order_acquire);
+            if (gain_end == csi_gain_start)
+                frame.csi_rx_gain_db = gain_end == kNoGainRequest ? cfg_.rf_sampling.rx_gain : gain_end / 10.0;
             uint32_t remaining =
                 _rx_boundary_log_remaining.load(std::memory_order_acquire);
             while (remaining > 0 &&
@@ -4986,6 +5017,7 @@ private:
 
     void _run_cpu_demod_task(CpuDemodWorkerContext& ctx, CpuDemodTask&& task, CpuDemodResult& result) {
         using ProfileClock = std::chrono::high_resolution_clock;
+        result.csi_measurement.reset();
         result.frame = std::move(task.frame);
         result.generation = result.frame.generation;
         result.frame_dequeue_time_ns = task.frame_dequeue_time_ns;
@@ -5253,6 +5285,11 @@ private:
             ? static_cast<float>(equalizer_noise_var_est)
             : 0.0f;
 
+        const double feedback_noise = _uses_downlink_feedback()
+            ? _estimate_equalizer_noise_var_from_pilots(ctx, ctx.symbols, result.h_est,
+                result.alpha, result.beta, std::numeric_limits<double>::quiet_NaN(), 8)
+            : 0.0;
+        bool feedback_control_frame = false;
         bool last_anchor_H_inv_valid = false;
         auto prof_eq_sub_start = eq_tick();
         _compute_channel_inverse(result.h_est, ctx.h_inv, equalizer_noise_var);
@@ -5682,6 +5719,8 @@ private:
                             control_llr_offset);
                         break;
                     }
+                    feedback_control_frame = feedback_control_frame ||
+                        LdpcPacketFraming::is_power_control_update(mini_header);
                     const size_t payload_blocks =
                         LdpcPacketFraming::
                             payload_blocks_for_len(
@@ -5921,6 +5960,24 @@ private:
                     ctx.phase1_payload_samples.data() + first, count);
                 offset = first + count;
             }
+        }
+        if (_uses_downlink_feedback() && feedback_control_frame &&
+            feedback_noise > 0.0 && std::isfinite(feedback_noise) &&
+            std::isfinite(result.frame.csi_rx_gain_db) && result.frame.usrp_time_ns >= 0) {
+            auto measured = std::make_shared<FeedbackMeasurement>();
+            auto& f = measured->value;
+            f.measurement_frame = task.display_sequence;
+            f.generation = result.generation;
+            f.rx_time_ns = result.frame.usrp_time_ns;
+            f.rx_gain_db = result.frame.csi_rx_gain_db;
+            f.noise_power = feedback_noise;
+            measured->received_steady_ms = result.frame.csi_received_steady_ms;
+            std::vector<double> gains(result.h_est.size());
+            for(std::size_t k=0;k<gains.size();++k)
+                gains[k]=ofdm_subcarrier_active(cfg_.ofdm,k) ? std::norm(result.h_est[k]) : 1e30;
+            f.group_power_gains = openisac::power_control::conservative_csi_groups(
+                gains,cfg_.power_control.phase3.communication_csi.group_size);
+            result.csi_measurement = std::move(measured);
         }
         if (task.want_debug_copies && !ctx.symbols.empty()) {
             const AlignedVector& last_symbol = ctx.symbols.back();
@@ -6589,6 +6646,7 @@ private:
                     result.frame_dequeue_time_ns,
                     demod_done_time_ns,
                     std::move(result.offline_capture),
+                    result.csi_measurement,
                 };
             if (spsc_wait_push(_data_llr_buffer_i16, std::move(queued), [this]() {
                     return !_bit_processing_running.load(std::memory_order_acquire);
@@ -6605,6 +6663,7 @@ private:
                     result.frame_dequeue_time_ns,
                     demod_done_time_ns,
                     std::move(result.offline_capture),
+                    result.csi_measurement,
                 };
             if (spsc_wait_push(_data_llr_buffer, std::move(queued), [this]() {
                     return !_bit_processing_running.load(std::memory_order_acquire);
@@ -7005,6 +7064,43 @@ private:
             {
                 if (LdpcPacketFraming::is_power_control_update(
                         mini_header)) {
+                    if (openisac::power_control::is_csi_probe(udp_data.data(),udp_data.size())) {
+                        if (!_uses_downlink_feedback()) continue;
+                        try {
+                            const auto probe = openisac::power_control::decode_csi_probe(udp_data.data(),udp_data.size());
+                            if (!_uplink_tx || !result.csi_measurement)
+                                throw std::runtime_error("csi_measurement_missing_or_gain_transition");
+                            if (probe.waveform_id != communication_csi_waveform_id(cfg_) ||
+                                probe.fft_size != cfg_.ofdm.fft_size ||
+                                probe.group_size != cfg_.power_control.phase3.communication_csi.group_size)
+                                throw std::runtime_error("csi_waveform_or_group_mismatch");
+                            const double now = openisac::power_control::csi_steady_ms();
+                            const double minimum_period = cfg_.power_control.phase3.communication_csi.interval_frames *
+                                cfg_.samples_per_frame() / cfg_.rf_sampling.sample_rate * 1000.0;
+                            if (probe.token <= _last_feedback_token || now-_last_feedback_sent_ms < minimum_period) continue;
+                            auto f = result.csi_measurement->value;
+                            f.probe = probe;
+                            f.ue_processing_ms = now-result.csi_measurement->received_steady_ms;
+                            if (f.ue_processing_ms > cfg_.power_control.phase3.communication_csi.max_age_ms)
+                                throw std::runtime_error("csi_expired_at_ue");
+                            auto bytes = openisac::power_control::encode_csi_feedback(f);
+                            const auto byte_count=bytes.size();
+                            if (!_uplink_tx->inject_control_payload(std::move(bytes),LdpcPacketFraming::kFlagPowerControlUpdate))
+                                throw std::runtime_error("csi_feedback_queue_full");
+                            _last_feedback_token=probe.token;_last_feedback_sent_ms=now;
+                            openisac::offline::RecorderEvent event;
+                            event.event="communication_csi_feedback_enqueued_ue";
+                            event.detail="token="+std::to_string(probe.token)+", measured_plan_id="+std::to_string(probe.plan_id)+
+                                ", measurement_frame="+std::to_string(f.measurement_frame)+", bytes="+std::to_string(byte_count)+
+                                ", noise="+std::to_string(f.noise_power)+", ue_processing_ms="+std::to_string(f.ue_processing_ms);
+                            _offline_recorder.emit_event(std::move(event));
+                        } catch(const std::exception& error) {
+                            openisac::offline::RecorderEvent event;event.event="communication_csi_feedback_rejected_ue";
+                            event.detail=error.what();_offline_recorder.emit_event(std::move(event));
+                            LOG_G_WARN_M(Demod) << "[CommunicationCSI] " << error.what();
+                        }
+                        continue;
+                    }
                     if (!_phase4_plan_controller ||
                         (!cfg_.power_control.phase4.announcement_only && !_uplink_tx)) {
                         LOG_G_WARN_M(Demod)
@@ -7410,6 +7506,7 @@ private:
                 result = slot.result_queue.producer_slot();
             }
             backoff.reset();
+            result->csi_measurement = std::move(task.csi_measurement);
             result->generation = task.generation;
             result->dropped = false;
             result->rx_enqueue_time_ns = task.rx_enqueue_time_ns;
@@ -7601,6 +7698,7 @@ private:
                 task.process_dequeue_time_ns = frame_llr.process_dequeue_time_ns;
                 task.demod_done_time_ns = frame_llr.demod_done_time_ns;
                 task.offline_capture = std::move(frame_llr.offline_capture);
+                task.csi_measurement = std::move(frame_llr.csi_measurement);
                 dispatch_ldpc_task(std::move(task));
             } else {
                 LlrFrame frame_llr;
@@ -7633,6 +7731,7 @@ private:
                 task.process_dequeue_time_ns = frame_llr.process_dequeue_time_ns;
                 task.demod_done_time_ns = frame_llr.demod_done_time_ns;
                 task.offline_capture = std::move(frame_llr.offline_capture);
+                task.csi_measurement = std::move(frame_llr.csi_measurement);
                 dispatch_ldpc_task(std::move(task));
             }
         }

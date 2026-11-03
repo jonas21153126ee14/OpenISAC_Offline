@@ -1,0 +1,133 @@
+# 1104/02_Constellation_Comparison\C-64APSK: BS.
+# Fixed C-64APSK; compare with 64QAM under the same hardware and scene conditions.
+# Uniform power_linear=1; full-frame digital TX RMS=0.05; MF sensing.
+# Optimizer/dynamic control/uplink disabled; BER threshold is metadata only.
+# Use the BS.yaml and UE.yaml from this same folder.
+radio:
+  radio_backend: uhd
+rf_sampling:
+  sample_rate: 30720000
+  bandwidth: 30720000
+usrp_device:
+  device_args: type=n3xx, addr=192.168.20.2, master_clock_rate=122.88e6, num_recv_frames=2048, num_send_frames=2048
+clock_time:
+  clock_source: internal
+  time_source: internal
+ofdm_frame:
+  fft_size: 1024
+  dc_null_active_subcarriers: 896  # Common guarded band, matching validated Pilot capture.
+  cp_length: 128
+  sync_pos: 1
+  enable_sec_sync_symbol: false
+  enable_cfo_training_sequence: true
+  cfo_training_period_samples: 16
+  num_symbols: 100
+  sensing_symbol_num: 100
+  zc_root: 29
+  pilot_positions:
+  - 604
+  - 660
+  - 716
+  - 772
+  - 828
+  - 884
+  - 940
+  - 996
+  - 28
+  - 84
+  - 140
+  - 196
+  - 252
+  - 308
+  - 364
+  - 420
+  midframe_pilot_symbols:
+  - 20
+  - 40
+  - 60
+  - 80
+  midframe_pilot_seed: 1296453708
+power_control:
+  enabled: true
+  optimizer_enabled: false
+  dynamic_enabled: false
+  experiment_tx_rms: 0.05
+  plan_id: 110428
+  activation_frame: 0
+  sensing_mode: MF
+  default_constellation: C-64APSK
+  default_power_linear: 1.0
+  minimum_average_rate: 6.0
+  ber_threshold: 0.0001
+  coherent_symbols: 100
+downlink:
+  center_freq: 3500000000
+  tx_gain: 0
+  tx_channel: 0
+  wire_format_tx: sc16
+  arq_enabled: false
+uplink:
+  enabled: false
+sensing:
+  receiver: MF
+  rx_wire_format: sc16
+  rx_channel_count: 1
+  rx_channels:
+  - usrp_channel: 0
+    rx_gain: 40
+    alignment: 67
+    rx_antenna: RX2
+    enable_system_delay_estimation: false
+  range_fft_size: 1024
+  doppler_fft_size: 100
+  output_mode: dense
+  backend_processing_enabled: true
+  symbol_stride: 20
+  symbol_offset: 3
+  paired_frame_queue_size: 64
+  mti_enabled: false
+  view_range_bins: 1024
+  view_doppler_bins: 100
+network_output:
+  udp_input_ip: 0.0.0.0
+  udp_input_port: 50000
+  mono_sensing_ip: 0.0.0.0
+  mono_sensing_port: 8888
+  mono_sensing_output_enabled: true
+  control_port: 9999
+cpu_cores:
+  affinity_mode: auto
+  reserved_physical_cores: 2
+logging:
+  default_level: warn
+  timestamps: true
+  force_error: true
+  modules:
+    config: info
+    radio: info
+    sensing: info
+    demod: info
+    mod_profiling: info
+    offline: info
+    sync: info
+offline_recorder:
+  enable: true
+  output_dir: ./data/1104/c-64apsk
+  dataset_id: 1104_c-64apsk_bs_run01
+  node_id: bs0
+  profile: isac_full
+  queue_capacity_frames: 256
+  start_trigger: first_payload
+  start_frame: 0
+  max_frames: 1000
+  frame_stride: 1
+  drop_policy: stop_recording
+  yaml_snapshots:
+  - BS.yaml
+  - UE.yaml
+  save_raw_iq: true
+  save_grid: true
+  save_bits: true
+  save_channel: true
+  save_llr: true
+  save_rd: true

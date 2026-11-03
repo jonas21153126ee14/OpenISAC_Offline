@@ -1,0 +1,64 @@
+{
+  "run_id": "1104_pure_pilot_channel_run01",
+  "purpose": "Pure known-pilot communication and monostatic channel capture without payload",
+  "topology": "BS monostatic + UE downlink only",
+  "baseline": "Pure pilot sounding with CRC-protected frame-identity pilot; no user payload",
+  "payload_re_per_frame": 0,
+  "sensing_pilot_re_per_frame": 82720,
+  "active_subcarriers": 896,
+  "active_signed_bins": "[-448,-1] and [1,448]",
+  "occupied_bandwidth_hz": 26880000,
+  "null_bins_are_unmeasured": true,
+  "bandwidth_reason": "DC and edge guards prevent Nyquist-edge fractional-resampler attenuation; sample rate remains 30.72 MS/s",
+  "sensing_pilot_zc_root": 31,
+  "start_trigger": "immediate",
+  "sensing_receiver": "RF",
+  "sensing_symbols_in_frame": [
+    3,
+    23,
+    43,
+    63,
+    83
+  ],
+  "sensing_reference": "Known ZC root-31 pilot RE with root-29 comb pilots; RF uses the exact TX reference",
+  "communication_reference": "ZC sync (1), BPSK mid-frame channel anchors (20/40/60/80), and comb-pilot phase tracking",
+  "source_sha256": {
+    "include/Common.hpp": "6b0367f408c35f687140748ded0fbd99c82195af0e4c789183a53a3799882f2c",
+    "include/OFDMCore.hpp": "45bb7048b1a9f75bb61e62f0e5b4b97eea105ba95a8dc40bb53fe1374e9cb029",
+    "src/power_control/Constellation.cpp": "2638fc8af47cfc5f92e1b8699a947aa0ee8633a28748f763bb1178d1e6da1c2f",
+    "src/power_control/Phase1Modem.cpp": "6d0fcedf31feec69325fc523ea49d010f8d5fbabd0714ff62689ab037190f2a1",
+    "src/LDPCCodec.cpp": "330d93054ac05fad20b3c8a7c707cf528c3656310554b07ff9ef3dffa79b97f3",
+    "LDPC_504_1008.alist": "df963e5b1d66e751cc9873781623a76352c98eb07a6fa44911cd1ea0ec68298d",
+    "LDPC_504_1008G.alist": "8405d5fd5caeda6b5fee9fde1e62a8383c9538bfaebaf7b8d7e4dd7b32534bfb",
+    "include/PilotFrameIdentity.hpp": "e6c2f06dadf0a90084af20c282f0350bfbb535b1d448146321e05687a41324a3",
+    "src/BS.cpp": "4d0e011ba3e6b98302b4100769b69c866dd2683eaaf2804ca5653d1ff6f63986",
+    "src/UE.cpp": "3a1fd534d3b854885cc8242b9c446f1b1b1474d6ad57f81c9ecdf47a09928e1f"
+  },
+  "scene": "unlabelled",
+  "target_distance_m": null,
+  "actual_rf_power_dbm": null,
+  "note": "Use rebuilt BS/UE. Staggered starts are allowed. Validate the common window using check_pilot_recording.py; unknown/repeated/CRC-invalid identities are excluded. Source files are not bundled.",
+  "pilot_identity": {
+    "enabled": true,
+    "reference_symbol": 3,
+    "marker_symbol": 4,
+    "non_comb_carriers": 880,
+    "repetitions": 5,
+    "session_bits": 64,
+    "frame_bits": 64,
+    "crc": "CRC-32/ISO-HDLC",
+    "time_reference": "over-air pilot identity; never PC clock"
+  },
+  "recording": {
+    "normal_max_frames": 0,
+    "normal_stop": "Ctrl-C, then drain writer",
+    "ue_raw_max_batches": 80000
+  },
+  "synchronization": {
+    "main_zc_symbol": 1,
+    "secondary_sync_enabled": false,
+    "ue_desired_peak_pos": 64,
+    "ue_clock_tracking_update_frames": 1,
+    "reason": "Unique sync removes the one-symbol ambiguity of repeated ZC sync in pilot-only acquisition"
+  }
+}

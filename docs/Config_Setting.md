@@ -189,6 +189,7 @@ BS、UE 的 YAML 相同：
 | `pilot_positions` | 下列 16 個索引 | 梳狀導頻所在的子載波位置。 | 有效子載波索引陣列；兩端一致。 |
 | `midframe_pilot_symbols` | `[20,40,60,80]` | frame 中額外插入的 BPSK 導頻 symbols。 | 有效 symbol 索引陣列；`[]` 表示不插入，避免與同步／上行區域重疊。 |
 | `midframe_pilot_seed` | `1296453708` | 產生固定 BPSK 導頻的亂數種子。 | 32 位元無號整數；BS、UE 必須相同。 |
+| `pilot_frame_id_enabled` | `false`（1104 Pilot 組為 `true`） | 在 symbol 4 加入 session／frame ID／CRC 的 BPSK 導頻標記，以 symbol 3 參考解碼，供跨電腦離線配對。 | 只允許零 payload、關閉 power control／Uplink、symbols 3／4 全部為 sensing pilots，且至少 880 個非 comb 子載波；兩端一致並須重編。目前由 `scripts/check_pilot_recording.py` 從錄製 grid 解碼。 |
 
 目前 `pilot_positions`：
 
@@ -221,6 +222,8 @@ BS、UE 的 YAML 相同：
 | --- | --- | --- |
 | `ofdm_frame.dc_null_active_subcarriers` | BS／UE | `0` 保留完整頻域；`fft_size-1` 僅空出 DC；其他非零值須為小於 FFT 的偶數，使用對稱正負頻帶。兩端須一致，導頻須位於有效頻帶。 |
 
+1104 純 Pilot 使用 `896`（FFT 1024），以 DC／邊緣保護頻帶降低獨立時鐘重取樣的失真；有效頻寬約 26.88 MHz。通道只在有效子載波判定，null bins 不代表量測到零通道。Pilot frame ID 解碼器亦依此 mask 選擇 880 個非 comb 子載波。
+
 
 <a id="config-07"></a>
 
@@ -249,21 +252,35 @@ BS、UE 的 YAML 相同：
 |---|---:|---|---|
 | `optimizer_sensing_mode` | `auto` | 最佳化目標跟隨實際感測接收器。 | `auto`、`RF`、`MF`。 |
 | `optimizer_sensing_csi_source` | `monostatic` | 使用 BS 單站感測 CSI。 | `monostatic`＝實測感測 CSI；`analytic`＝解析模型，須配合其他模式設定。 |
-| `optimizer_monostatic_only` | `true` | 最佳化只使用單站 CSI，並向 UE 公告。 | `true`／`false`；改成一般通訊 CSI 模式須配合上行。 |
+| `optimizer_monostatic_only` | `true` | 動態 BS 依 `uplink.enabled` 自動決定；Uplink 開啟必須使用通訊 CSI。 | 關閉上行時為單站感測；standalone 另行保留。 |
 | `optimizer_standalone_monostatic` | `false` | 目前有 UE 接收公告，不是 BS 單機運作。 | `true`＝無 UE、本機切換；需改成 standalone 的配套設定。 |
 | `optimizer_average_power` | `1.0` | 平均相對線性功率限制。 | 正數；不是瓦特或 dBm。 |
 | `optimizer_peak_power` | `4.0` | 每個子載波的相對功率上限。 | 不小於平均功率，例如平均為 1 時可設 `2`、`4`。 |
 | `optimizer_minimum_average_rate` | `4.0` | 波形設計的最低平均星座位元數。 | 非負數，不能超過候選星座上限，且須有可行解。 |
 | `optimizer_ber_threshold` | `0.0001` | 最佳化模型的 BER 門檻。 | `0 < 值 < 0.5`，例如 `1e-3`、`1e-4`。 |
-| `optimizer_communication_noise` | `0.000001` | 通訊模型中的線性雜訊功率。 | 正數；**目前模式會將其覆寫為 `1e-12`**。 |
-| `optimizer_coherent_symbols` | `16` | 最佳化感測目標中的相干 symbols 數。 | 正整數；不會把實際感測批次直接改成 16 symbols。 |
+| `optimizer_communication_noise` | `0.0094`（預設） | 上行互易性模型的線性雜訊功率。 | 下行回傳改用 UE 實測雜訊；關閉 Uplink 不施加 BER 約束。 |
+| `optimizer_sensing_noise` | `0.0094` | 感測模型中的獨立線性雜訊功率。 | 正數，須依接收訊號尺度校準。 |
+| `optimizer_coherent_symbols` | `100` | Dense 模式自動跟隨 `ofdm.sensing_symbol_num`。 | 同時採用 Hamming 窗的等效相干係數；compact mask 保留此設定。 |
+| `optimizer_max_solve_ms` | `200` | 背景求解時間預算，超時保留既有方案。 | 非負數；0 不限制；不含 waveform 準備與公告時間。 |
 | `optimizer_bilevel_max_iterations` | `100` | 雙層最佳化最大迭代次數。 | 正整數；增加通常提高計算量。 |
 | `optimizer_dual_search_rate_samples` | `31` | rate 搜尋的取樣點數。 | 整數，至少 `2`。 |
 | `optimizer_dual_search_power_samples` | `41` | power 搜尋的取樣點數。 | 整數，至少 `2`。 |
 
-**目前沒有 UE 通訊 CSI 進入最佳化器。**程式採用合成通訊增益與極低模型雜訊，因此 `4.0`、`1e-4` **不能解讀成已保證 UE 的實測速率或 BER**。[目前模型實作](../src/power_control/Phase3BsController.cpp)
+**關閉 Uplink 時完全跳過通訊 BER 約束，沒有極低假設雜訊。**開啟後由 `optimizer_communication_csi_source` 選擇互易性或下行回傳；模型 BER 不是實測 BER，最低率也不是實際吞吐量。[CSI 尺度、限制與事件](Power_Control/README.md#通訊-csi-來源重新啟動生效)
 
 **BS 的 CSI 與更新管理**
+
+兩端來源須一致，修改 YAML 後重啟；關閉 Uplink 時下列通訊來源不參與求解。
+
+| 欄位 | 預設 | 用途 |
+|---|---|---|
+| `optimizer_communication_csi_source` | `uplink_reciprocity` | 或 `downlink_feedback`；不自動混用。 |
+| `csi_feedback_interval_frames` | `128` | 下行探測間隔與 UE 回傳頻率限制。 |
+| `communication_csi_max_age_frames` | `512` | 通訊 CSI 最大空中幀年齡。 |
+| `communication_csi_max_age_ms` | `2000` | 通訊 CSI 最大時間，含求解與等待生效。 |
+| `csi_feedback_group_size` | `16` | 每組最小通道功率；FFT1024 回傳 344 bytes。 |
+
+下行回傳須 `experiment_tx_rms=0`，不套用下列通訊 CSI 正規化／EWMA；感測 CSI 仍使用原設定。配置／增益不符或逾期時保留已生效方案，詳細尺度與測試方式見 [Power Control](Power_Control/README.md)。
 
 | 欄位 | 目前值 | 代表意義 | 可改內容 |
 |---|---:|---|---|
@@ -274,7 +291,7 @@ BS、UE 的 YAML 相同：
 | `csi_target_mean_gain` | `1.0` | 正規化後的目標平均增益。 | 正數；僅在正規化開啟時有作用。 |
 | `csi_channel_gain_floor` | `0.000001` | 避免通道功率增益過小的數值下限。 | 正數。 |
 | `optimizer_monostatic_channel` | `0` | 選取第幾條設定的感測通道作為 CSI 來源。 | 有效感測通道索引；目前只有 `0`。 |
-| `optimizer_joint_csi_max_age_frames` | `256` | Joint 模式中兩種 CSI 允許的 frame 年齡差。 | 正整數；目前無通訊／感測 CSI 配對，因此不執行該配對檢查。 |
+| `optimizer_joint_csi_max_age_frames` | `128`（預設） | Joint 模式中兩種 CSI 允許的 frame 年齡差。 | 正整數；開啟 Uplink 且使用 monostatic CSI 時執行配對檢查。 |
 | `optimizer_activation_lead_frames` | `64` | 候選配置預定生效時間的提前量。 | 非負整數；實際切換還受公告次數及 guard 限制。 |
 | `optimizer_plan_id_base` | `3000` | 動態配置 ID 起點。 | 正整數。 |
 
@@ -312,7 +329,7 @@ BS、UE 的 YAML 相同：
 | `optimizer_power_policy` | `optimized` 執行功率最佳化；`uniform` 使用等功率限制。 |
 | `experiment_tx_rms` | 實驗 TX RMS 設定，範圍 `[0,1]`；具體實驗還須符合數位峰值與功率檢查。 |
 
-模式不能只更改單一開關：一般 reciprocal／joint 模式需要上行 CSI 與 ACK；目前單向公告模式需要 BS 的 `optimizer_monostatic_only=true`、兩端 `dynamic_announcement_only=true`，並關閉上行及 payload ARQ；單機 standalone 則在 BS 本地切換，不依賴 UE。
+兩端 `uplink.enabled` 必須一致：開啟採通訊 CSI 與 ACK；關閉則跳過 BER 約束並自動使用單向公告（payload ARQ 仍須關閉）。BS 自動決定 `optimizer_monostatic_only`，兩端自動決定 `dynamic_announcement_only`。單機 standalone 僅允許關閉上行，在 BS 本地切換、不依賴 UE。APSK 採 AWGN 位元聯集上界查表；這是模型限制，不能當成實測 UE BER 保證。
 
 
 <a id="config-08"></a>

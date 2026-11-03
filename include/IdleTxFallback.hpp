@@ -13,6 +13,9 @@ struct IdleTxFallback {
     std::shared_ptr<const openisac::power_control::AllocationPlan> plan;
     float reference_scale = 1.0f;
     std::uint8_t plan_tag = 0;
+    std::uint64_t csi_valid_until_frame = std::numeric_limits<std::uint64_t>::max();
+    double csi_valid_until_ms = std::numeric_limits<double>::infinity();
+    double csi_tx_gain_db = std::numeric_limits<double>::quiet_NaN();
 };
 
 struct PreparedIdlePlan {
@@ -41,11 +44,17 @@ public:
     std::shared_ptr<PreparedIdlePlan> prepare(
         const SymbolVector& templates, const std::vector<int>& carriers,
         const std::optional<openisac::power_control::AllocationPlan>& allocation,
-        double backoff) {
+        double backoff,
+        std::uint64_t valid_until_frame = std::numeric_limits<std::uint64_t>::max(),
+        double valid_until_ms = std::numeric_limits<double>::infinity(),
+        double tx_gain_db = std::numeric_limits<double>::quiet_NaN()) {
         auto prepared = std::make_shared<PreparedIdlePlan>(cfg_.ofdm.fft_size);
         prepared->backoff = backoff;
         prepared->sequence.configure_resources(carriers);
         auto fallback = std::make_shared<IdleTxFallback>();
+        fallback->csi_valid_until_frame = valid_until_frame;
+        fallback->csi_valid_until_ms = valid_until_ms;
+        fallback->csi_tx_gain_db = tx_gain_db;
         auto symbols = std::make_shared<SymbolVector>(templates);
         const auto layout = build_data_resource_grid_layout(cfg_);
         const auto duplex = build_duplex_frame_layout(cfg_);

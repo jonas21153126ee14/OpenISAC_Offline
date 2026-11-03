@@ -8,6 +8,114 @@
 #include <utility>
 
 namespace openisac::power_control {
+namespace {
+
+Phase2OptimizationResult solve_candidate(
+    const std::vector<double>& communication, const std::vector<double>& sensing,
+    const Phase3BsConfig& config, const Phase2OptimizerConfig& optimizer) {
+    if (config.allocation_subcarriers.empty() && config.receiver_noise_weights.empty())
+        return optimize_frequency_selective_joint_allocation(communication, sensing,
+            config.sensing_mode, optimizer);
+    const auto size = communication.size();
+    if (!config.receiver_noise_weights.empty() && config.receiver_noise_weights.size() != size)
+        throw std::invalid_argument("receiver weights must match CSI FFT size");
+    std::vector<std::size_t> indices = config.allocation_subcarriers;
+    if (indices.empty()) { indices.resize(size); std::iota(indices.begin(), indices.end(), 0); }
+    std::vector<bool> used(size, false);
+    std::vector<double> comm, weights;
+    for (auto index : indices) {
+        if (index >= size || used[index]) throw std::invalid_argument("invalid payload carrier map");
+        used[index] = true;
+        comm.push_back(communication[index]);
+        // Existing low-level optimizer represents a cost weight as 1/gain.
+        const double weight = config.receiver_noise_weights.empty() ? 1.0 : config.receiver_noise_weights[index];
+        if (!(weight > 0.0) || !std::isfinite(weight)) throw std::invalid_argument("invalid receiver window weight");
+        weights.push_back(1.0 / weight);
+    }
+    auto result = optimize_frequency_selective_joint_allocation(comm, weights, config.sensing_mode, optimizer);
+    if (indices.size() == size && std::is_sorted(indices.begin(), indices.end())) return result;
+    const auto subset = result.plan;
+    // Non-payload entries are wire-compatible placeholders only. They are never
+    // modulated from the allocation, and are excluded from runtime TX backoff.
+    const auto placeholder = *std::max_element(subset.constellation_ids.begin(), subset.constellation_ids.end(),
+        [](auto a, auto b) { return constellation_definition(a).bits_per_symbol < constellation_definition(b).bits_per_symbol; });
+    result.plan.constellation_ids.assign(size, placeholder);
+    result.plan.power_linear.assign(size, optimizer.average_power);
+    const auto bounds = result.ber_minimum_power;
+    result.ber_minimum_power.assign(size, 0.0);
+    for (std::size_t i=0; i<indices.size(); ++i) {
+        result.plan.constellation_ids[indices[i]] = subset.constellation_ids[i];
+        result.plan.power_linear[indices[i]] = subset.power_linear[i];
+        result.ber_minimum_power[indices[i]] = bounds[i];
+    }
+    result.total_power = optimizer.average_power * size;
+    require_valid_allocation_plan(result.plan, size, 1e-7);
+    return result;
+}
+
+void set_candidate_metrics(Phase3PlanCandidate& candidate, const Phase3BsConfig& config,
+                           const Phase2OptimizerConfig& optimizer) {
+    auto plan = candidate.optimization.plan;
+    if (!config.allocation_subcarriers.empty()) {
+        const auto full = plan;
+        plan.constellation_ids.clear(); plan.power_linear.clear();
+        for (auto index : config.allocation_subcarriers) {
+            plan.constellation_ids.push_back(full.constellation_ids[index]);
+            plan.power_linear.push_back(full.power_linear[index]);
+        }
+    }
+    plan.sensing_mode = SensingFilterMode::MatchedFilter;
+    candidate.matched_filter_metric = evaluate_phase2_sensing_metric(optimizer, plan);
+    plan.sensing_mode = SensingFilterMode::ReciprocalFilter;
+    candidate.reciprocal_filter_metric = evaluate_phase2_sensing_metric(optimizer, plan);
+    candidate.channel_weighted_sensing_metric = 1.0 / candidate.optimization.objective;
+    if (!config.receiver_noise_weights.empty()) candidate.objective_model = "receiver_window_payload_proxy";
+}
+
+} // namespace
+
+void apply_phase3_tx_reference_scale(Phase3PlanCandidate& candidate,
+    const Phase3BsConfig& config, double reference_scale) {
+    if (!(reference_scale > 0.0) || !std::isfinite(reference_scale))
+        throw std::invalid_argument("invalid TX reference scale for sensing metrics");
+    auto optimizer = config.optimizer;
+    optimizer.sensing_noise /= reference_scale * reference_scale;
+    set_candidate_metrics(candidate, config, optimizer);
+    candidate.metric_tx_reference_scale = reference_scale;
+}
+
+void configure_phase3_feedback_mode(Phase3BsConfig& config, bool uplink_enabled) {
+    if (!config.enabled) return;
+    if (uplink_enabled && config.standalone_monostatic)
+        throw std::invalid_argument("standalone_monostatic cannot enable uplink");
+    if (!uplink_enabled && !config.use_monostatic_csi)
+        throw std::invalid_argument("no uplink requires monostatic sensing CSI");
+    config.monostatic_only = !uplink_enabled && !config.standalone_monostatic;
+    config.optimizer.enforce_communication_ber = uplink_enabled;
+}
+
+void configure_phase3_receiver_window(Phase3BsConfig& config, std::size_t fft_size,
+                                     std::size_t coherent_symbols) {
+    if (fft_size < 2 || coherent_symbols == 0 ||
+        coherent_symbols > std::numeric_limits<std::uint32_t>::max())
+        throw std::invalid_argument("invalid receiver window dimensions");
+    constexpr double pi = 3.14159265358979323846;
+    const auto hamming = [](std::size_t k, std::size_t size) {
+        return size == 1 ? 1.0 : .54 - .46 * std::cos(2.0 * pi * k / (size - 1));
+    };
+    double sum=0.0, square=0.0;
+    for (std::size_t m=0; m<coherent_symbols; ++m) {
+        const auto w=hamming(m, coherent_symbols); sum+=w; square+=w*w;
+    }
+    config.optimizer.coherent_symbols = static_cast<std::uint32_t>(coherent_symbols);
+    config.optimizer.coherent_variance_factor = square/(sum*sum);
+    config.receiver_noise_weights.resize(fft_size);
+    for (std::size_t k=0; k<fft_size; ++k) {
+        // The receiver FFT-shifts native bins before applying its range window.
+        const auto w=hamming((k + fft_size/2) % fft_size, fft_size);
+        config.receiver_noise_weights[k]=w*w;
+    }
+}
 
 void require_valid_phase3_bs_config(
     const Phase3BsConfig& config,
@@ -214,21 +322,21 @@ Phase3PlanCandidate generate_phase3_plan_candidate(
     }
 
     auto optimizer = config.optimizer;
+    // Communication entry points must never inherit a sensing-only switch.
+    if (csi.communication_source != config.communication_csi.source)
+        throw std::invalid_argument("csi_unselected_source");
+    if (csi.communication_source == CommunicationCsiSource::DownlinkFeedback)
+        optimizer.communication_noise = 1.0;
+    optimizer.enforce_communication_ber = true;
     optimizer.plan_id = config.plan_id_base + csi.update_sequence;
     Phase3PlanCandidate candidate;
     candidate.csi = csi;
-    candidate.optimization = optimize_frequency_selective_allocation(
-        csi.channel_power_gains, config.sensing_mode, optimizer);
+    candidate.optimization = solve_candidate(csi.channel_power_gains,
+        std::vector<double>(csi.channel_power_gains.size(), 1.0), config, optimizer);
     candidate.optimization.plan.activation_frame =
         csi.source_air_frame + config.activation_lead_frames;
 
-    auto metric_plan = candidate.optimization.plan;
-    metric_plan.sensing_mode = SensingFilterMode::MatchedFilter;
-    candidate.matched_filter_metric = evaluate_phase2_sensing_metric(
-        optimizer, metric_plan);
-    metric_plan.sensing_mode = SensingFilterMode::ReciprocalFilter;
-    candidate.reciprocal_filter_metric = evaluate_phase2_sensing_metric(
-        optimizer, metric_plan);
+    set_candidate_metrics(candidate, config, optimizer);
     return candidate;
 }
 
@@ -267,31 +375,25 @@ Phase3PlanCandidate generate_phase3_plan_candidate(
     }
 
     auto optimizer = config.optimizer;
+    optimizer.enforce_communication_ber = true;
+    if (csi.communication.communication_source != config.communication_csi.source)
+        throw std::invalid_argument("csi_unselected_source");
+    if (csi.communication.communication_source == CommunicationCsiSource::DownlinkFeedback)
+        optimizer.communication_noise = 1.0;
     optimizer.plan_id =
         config.plan_id_base + csi.communication.update_sequence;
     Phase3PlanCandidate candidate;
     candidate.csi = csi.communication;
     candidate.sensing_csi = csi.monostatic;
-    candidate.optimization = optimize_frequency_selective_joint_allocation(
+    candidate.optimization = solve_candidate(
         csi.communication.channel_power_gains,
         csi.monostatic.channel_power_gains,
-        config.sensing_mode,
+        config,
         optimizer);
     candidate.optimization.plan.activation_frame =
         newer + config.activation_lead_frames;
 
-    auto metric_plan = candidate.optimization.plan;
-    metric_plan.sensing_mode = SensingFilterMode::MatchedFilter;
-    candidate.matched_filter_metric = evaluate_phase2_sensing_metric(
-        optimizer, metric_plan);
-    metric_plan.sensing_mode = SensingFilterMode::ReciprocalFilter;
-    candidate.reciprocal_filter_metric = evaluate_phase2_sensing_metric(
-        optimizer, metric_plan);
-    candidate.channel_weighted_sensing_metric =
-        evaluate_phase2_channel_weighted_sensing_metric(
-            optimizer,
-            candidate.optimization.plan,
-            csi.monostatic.channel_power_gains);
+    set_candidate_metrics(candidate, config, optimizer);
     return candidate;
 }
 
@@ -324,40 +426,26 @@ Phase3PlanCandidate generate_phase3_standalone_monostatic_plan_candidate(
     auto optimizer = config.optimizer;
     optimizer.plan_id =
         config.plan_id_base + monostatic_csi.update_sequence;
-    // UE communication CSI is not an optimizer input, so BER feasibility uses a deliberately
-    // non-binding synthetic communication model. Keep the configured minimum
-    // average constellation rate: it is the standalone waveform-design
-    // constraint that prevents the joint constellation/power problem from
-    // collapsing to the sensing-optimal all-QPSK solution.
-    optimizer.communication_noise = 1.0e-12;
-    const std::vector<double> unconstrained_communication_gains(
-        fft_size, 1.0);
+    // Explicitly remove communication BER constraints. No invented SNR/noise,
+    // no BER table lookup, and no positive BER power floor in this mode.
+    // The configured rate remains a waveform-design constraint, not UE goodput.
+    optimizer.enforce_communication_ber = false;
+    const std::vector<double> unused_communication_gains(fft_size, 0.0);
 
     Phase3PlanCandidate candidate;
     candidate.csi = monostatic_csi;
     candidate.sensing_csi = monostatic_csi;
     candidate.standalone_monostatic = true;
     candidate.status = config.monostatic_only ? "monostatic_announcement_pending" : "standalone_local_pending";
-    candidate.optimization = optimize_frequency_selective_joint_allocation(
-        unconstrained_communication_gains,
+    candidate.optimization = solve_candidate(
+        unused_communication_gains,
         monostatic_csi.channel_power_gains,
-        config.sensing_mode,
+        config,
         optimizer);
     candidate.optimization.plan.activation_frame =
         monostatic_csi.source_air_frame + config.activation_lead_frames;
 
-    auto metric_plan = candidate.optimization.plan;
-    metric_plan.sensing_mode = SensingFilterMode::MatchedFilter;
-    candidate.matched_filter_metric = evaluate_phase2_sensing_metric(
-        optimizer, metric_plan);
-    metric_plan.sensing_mode = SensingFilterMode::ReciprocalFilter;
-    candidate.reciprocal_filter_metric = evaluate_phase2_sensing_metric(
-        optimizer, metric_plan);
-    candidate.channel_weighted_sensing_metric =
-        evaluate_phase2_channel_weighted_sensing_metric(
-            optimizer,
-            candidate.optimization.plan,
-            monostatic_csi.channel_power_gains);
+    set_candidate_metrics(candidate, config, optimizer);
     return candidate;
 }
 

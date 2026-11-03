@@ -14,6 +14,7 @@ import json
 import math
 import sys
 from collections import defaultdict
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -30,7 +31,7 @@ from offline_analysis_common import discover_dataset_roots
 from analyze_communication_recording import CONSTELLATION_COLORS, CONSTELLATION_POINTS
 
 
-MODEL_NAME = "phase2_q_function_ideal_awgn_per_subcarrier"
+MODEL_NAME = "phase2_qam_approx_apsk_hamming_union_bound_awgn"
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -117,17 +118,17 @@ def _bits_by_name() -> dict[str, int]:
     }
 
 
-def _nearest_neighbor_parameters(name: str) -> tuple[float, float]:
+@lru_cache(maxsize=16)
+def _pairwise_parameters(name: str) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     points = np.asarray(CONSTELLATION_POINTS[name], dtype=np.complex128)
-    distances = np.abs(points[:, None] - points[None, :]) ** 2
-    np.fill_diagonal(distances, np.inf)
-    minimum_distance_squared = float(np.min(distances))
-    neighbors = float(
-        np.mean(np.count_nonzero(np.isclose(
-            distances, minimum_distance_squared, rtol=0.0, atol=1.0e-9
-        ), axis=1))
-    )
-    return minimum_distance_squared, neighbors
+    i, j = np.triu_indices(len(points), 1)
+    distances = np.abs(points[i] - points[j]) ** 2
+    # Round down only: merging near-identical distances cannot weaken the bound.
+    distance, groups = np.unique(np.floor(distances * 1e12) / 1e12, return_inverse=True)
+    hamming = np.array([int(a ^ b).bit_count() for a, b in zip(i, j)])
+    ber_weight = np.bincount(groups, weights=hamming) * 2 / (len(points) * _bits_by_name()[name])
+    ser_weight = np.bincount(groups) * 2 / len(points)
+    return distance, ber_weight, ser_weight
 
 
 def _q_function(values: np.ndarray) -> np.ndarray:
@@ -143,7 +144,7 @@ def _q_function(values: np.ndarray) -> np.ndarray:
 def constellation_error_rates(
     name: str, symbol_snr_linear: np.ndarray
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Return Phase2-compatible uncoded BER and ideal-AWGN SER."""
+    """Return QAM approximations or APSK all-pair AWGN BER/SER upper bounds."""
     gamma = np.maximum(np.asarray(symbol_snr_linear, dtype=np.float64), 0.0)
     bits = _bits_by_name()[name]
     point_count = int(CONSTELLATION_POINTS[name].size)
@@ -157,11 +158,13 @@ def constellation_error_rates(
         ber = (2.0 / bits) * axis
         ser = 1.0 - (1.0 - axis) ** 2
     else:
-        minimum_distance_squared, neighbors = _nearest_neighbor_parameters(name)
-        q = _q_function(np.sqrt(minimum_distance_squared * gamma / 2.0))
-        ber = neighbors / bits * q
-        ser = neighbors * q
-    return np.clip(ber, 0.0, 0.5), np.clip(ser, 0.0, 1.0)
+        distances, bit_weights, symbol_weights = _pairwise_parameters(name)
+        ber = np.zeros_like(gamma); ser = np.zeros_like(gamma)
+        for distance, bit_weight, symbol_weight in zip(distances, bit_weights, symbol_weights):
+            q = _q_function(np.sqrt(distance * gamma / 2.0))
+            ber += bit_weight * q
+            ser += symbol_weight * q
+    return np.clip(ber, 0.0, 1.0), np.clip(ser, 0.0, 1.0)
 
 
 def _uniform_sample(items: list[Any], count: int) -> list[Any]:
@@ -357,7 +360,7 @@ def analyze(
             "complex AWGN after the recorded frequency-selective channel",
             "ChannelSimulator target SNR normalizes aggregate clean received power",
             "recorded activated plans are reused because target_snr_db is not an optimizer input",
-            "BER uses the same Q-function/nearest-neighbor approximations as Phase2Optimizer",
+            "QAM BER is approximate; APSK uses the Hamming-weighted all-pair bound behind the Phase2 lookup table",
             "LDPC decoding, payload BER, BLER, and PER are intentionally excluded",
         ],
         "plans": [

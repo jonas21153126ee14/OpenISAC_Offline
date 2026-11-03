@@ -44,6 +44,7 @@ option(
 find_package(Threads REQUIRED)
 
 add_library(OpenISACPowerControl STATIC
+    src/power_control/CsiFeedback.cpp
     src/power_control/Constellation.cpp
     src/power_control/AllocationPlan.cpp
     src/power_control/Phase1Modem.cpp
@@ -81,6 +82,11 @@ endif()
 
 if(OPENISAC_BUILD_OFFLINE_TESTS)
     enable_testing()
+    add_executable(CsiFeedbackUnit src/power_control/CsiFeedbackTest.cpp)
+    add_executable(CsiSelectionBenchmark src/power_control/CsiSelectionBenchmark.cpp)
+    target_link_libraries(CsiSelectionBenchmark PRIVATE OpenISACPowerControl)
+    target_link_libraries(CsiFeedbackUnit PRIVATE OpenISACPowerControl)
+    add_test(NAME CsiFeedbackUnit COMMAND CsiFeedbackUnit)
     add_executable(SensingReceiverUnit src/SensingReceiverTest.cpp)
     target_include_directories(SensingReceiverUnit PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
     if(NOT MSVC)
@@ -137,6 +143,12 @@ if(OPENISAC_BUILD_OFFLINE_TESTS)
     )
     target_link_libraries(PowerControlRuntimeUnit PRIVATE OpenISACPowerControl)
     add_test(NAME PowerControlRuntimeUnit COMMAND PowerControlRuntimeUnit)
+    add_executable(PowerControlOptimizerUnit
+        src/power_control/Phase2OptimizerTest.cpp
+        src/power_control/Constellation.cpp
+        src/power_control/AllocationPlan.cpp)
+    target_include_directories(PowerControlOptimizerUnit PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+    add_test(NAME PowerControlOptimizerUnit COMMAND PowerControlOptimizerUnit)
 
     add_executable(AnnouncementOnlyUnit src/power_control/AnnouncementOnlyTest.cpp)
     target_link_libraries(AnnouncementOnlyUnit PRIVATE OpenISACPowerControl)

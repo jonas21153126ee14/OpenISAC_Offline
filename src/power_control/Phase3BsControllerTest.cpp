@@ -71,7 +71,9 @@ int main() {
         config.optimizer.peak_power = 4.0;
         config.optimizer.minimum_average_rate = 2.0;
         config.optimizer.ber_threshold = 1.0e-2;
-        config.optimizer.communication_noise = 1.0e-4;
+        // Keep QPSK feasible even at the floored deep-fade carrier. The old
+        // fixture depended on an underestimated APSK BER threshold.
+        config.optimizer.communication_noise = 1.0e-5;
         config.optimizer.bilevel_max_iterations = 40;
         config.optimizer.dual_search_rate_samples = 9;
         config.optimizer.dual_search_power_samples = 11;
@@ -161,6 +163,37 @@ int main() {
         require(
             local_controller.tx_plan(21).has_value(),
             "standalone plan did not activate locally");
+        auto switched=config;
+        switched.monostatic_only=true;
+        openisac::power_control::configure_phase3_feedback_mode(switched,true);
+        require(!openisac::power_control::uses_only_monostatic_csi(switched) &&
+                switched.optimizer.enforce_communication_ber,"uplink must select communication CSI/BER");
+        switched.optimizer.allowed_constellations={openisac::power_control::ConstellationId::Qpsk};
+        switched.optimizer.minimum_average_rate=2;
+        auto strong=joint;strong.communication.channel_power_gains.assign(4,1);
+        const auto linked=openisac::power_control::generate_phase3_plan_candidate(strong,switched);
+        require(linked.optimization.communication_ber_enforced,"joint BER disabled");
+        auto deep=strong;deep.communication.channel_power_gains[0]=0;
+        bool rejected=false;
+        try{(void)openisac::power_control::generate_phase3_plan_candidate(deep,switched);}
+        catch(const std::runtime_error&){rejected=true;}
+        require(rejected,"joint mode ignored communication CSI deep fade");
+        openisac::power_control::configure_phase3_feedback_mode(switched,false);
+        const auto no_feedback=openisac::power_control::generate_phase3_standalone_monostatic_plan_candidate(strong.monostatic,switched);
+        require(!no_feedback.optimization.communication_ber_enforced,"no-uplink mode still enforces BER");
+        openisac::power_control::configure_phase3_receiver_window(switched,4,100);
+        require(switched.optimizer.coherent_symbols==100,"receiver symbol count not propagated");
+        require(switched.optimizer.coherent_variance_factor>.01 && switched.optimizer.coherent_variance_factor<.02,"Hamming effective coherent count");
+        require(switched.receiver_noise_weights[0]>switched.receiver_noise_weights[2],"native FFT window alignment");
+        switched.allocation_subcarriers={1,3};
+        openisac::power_control::configure_phase3_feedback_mode(switched,true);
+        strong.communication.channel_power_gains={0,1,0,1};
+        auto mapped=openisac::power_control::generate_phase3_plan_candidate(strong,switched);
+        require(mapped.optimization.plan.power_linear.size()==4,"payload plan not expanded for wire format");
+        require(mapped.optimization.ber_minimum_power[0]==0 && mapped.optimization.ber_minimum_power[2]==0,"non-payload carriers consume BER budget");
+        const double rf_before=mapped.reciprocal_filter_metric;
+        openisac::power_control::apply_phase3_tx_reference_scale(mapped,switched,.5);
+        require(close_to(mapped.reciprocal_filter_metric,rf_before*.25,1e-8),"TX backoff not reflected in sensing metric");
         std::cout << "PowerControlRuntimeUnit passed\n";
         return 0;
     } catch (const std::exception& error) {

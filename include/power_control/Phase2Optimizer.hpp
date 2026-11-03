@@ -17,7 +17,14 @@ struct Phase2OptimizerConfig {
     double minimum_average_rate = 6.0;
     double ber_threshold = 1.0e-4;
     double communication_noise = 0.0094;
+    // Disabled only for sensing-only designs; never substitute fictitious CSI/noise.
+    bool enforce_communication_ber = true;
+    double sensing_noise = 0.0094;
+    // Zero disables the wall-clock budget for offline/reproducible experiments.
+    double max_solve_time_ms = 0.0;
     std::uint32_t coherent_symbols = 16;
+    // sum(w_m^2)/sum(w_m)^2; zero uses 1/coherent_symbols (rectangular window).
+    double coherent_variance_factor = 0.0;
     double clutter_power_other = 1.0;
     std::size_t bilevel_max_iterations = 5000;
     double bilevel_step_power = 0.02;
@@ -48,6 +55,7 @@ struct Phase2OptimizationResult {
     double objective = 0.0;
     double sensing_metric = 0.0;
     Phase2OptimizerDiagnostics diagnostics;
+    bool communication_ber_enforced = true;
 };
 
 double required_symbol_snr(

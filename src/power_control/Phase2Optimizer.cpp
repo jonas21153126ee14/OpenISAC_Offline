@@ -1,9 +1,11 @@
 #include "power_control/Phase2Optimizer.hpp"
 
 #include "power_control/Constellation.hpp"
+#include "power_control/ApskBerTable.hpp"
 
 #include <algorithm>
 #include <cmath>
+#include <chrono>
 #include <limits>
 #include <numeric>
 #include <stdexcept>
@@ -14,6 +16,26 @@ namespace openisac::power_control {
 namespace {
 
 constexpr double kFeasibilityTolerance = 1.0e-9;
+
+class SolveBudget {
+public:
+    explicit SolveBudget(double milliseconds)
+        : enabled_(milliseconds > 0.0), deadline_(std::chrono::steady_clock::now() +
+            std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+                std::chrono::duration<double, std::milli>(milliseconds))) {}
+    void check() const {
+        if (enabled_ && std::chrono::steady_clock::now() >= deadline_)
+            throw std::runtime_error("power-control solve deadline exceeded; retain active plan");
+    }
+private:
+    bool enabled_;
+    std::chrono::steady_clock::time_point deadline_;
+};
+
+double coherent_variance(const Phase2OptimizerConfig& config) {
+    return config.coherent_variance_factor > 0.0
+        ? config.coherent_variance_factor : 1.0 / config.coherent_symbols;
+}
 
 struct CandidateSolution {
     std::vector<std::size_t> selection;
@@ -72,29 +94,6 @@ double constellation_minimum_distance_squared(
     return minimum;
 }
 
-double average_nearest_neighbor_count(
-    const ConstellationDefinition& constellation,
-    double minimum_distance_squared)
-{
-    double total = 0.0;
-    for (std::size_t first = 0; first < constellation.points.size(); ++first) {
-        std::size_t count = 0;
-        for (std::size_t second = 0;
-             second < constellation.points.size();
-             ++second) {
-            if (first == second) continue;
-            const double distance = std::norm(
-                constellation.points[first].symbol -
-                constellation.points[second].symbol);
-            if (std::abs(distance - minimum_distance_squared) <= 1.0e-9) {
-                ++count;
-            }
-        }
-        total += static_cast<double>(count);
-    }
-    return total / static_cast<double>(constellation.points.size());
-}
-
 void validate_config(
     const Phase2OptimizerConfig& config,
     std::size_t subcarrier_count,
@@ -134,6 +133,12 @@ void validate_config(
     }
     if (config.coherent_symbols == 0) {
         throw std::invalid_argument("coherent_symbols must be positive");
+    }
+    if (!(config.sensing_noise > 0.0) || !std::isfinite(config.sensing_noise) ||
+        !std::isfinite(config.max_solve_time_ms) || config.max_solve_time_ms < 0.0 ||
+        !std::isfinite(config.coherent_variance_factor) ||
+        config.coherent_variance_factor < 0.0 || config.coherent_variance_factor > 1.0) {
+        throw std::invalid_argument("invalid sensing noise, coherent weighting, or solve budget");
     }
     if (!(config.clutter_power_other > 0.0) ||
         !std::isfinite(config.clutter_power_other)) {
@@ -189,8 +194,8 @@ std::vector<double> make_minimum_power_matrix(
     for (std::size_t constellation = 0;
          constellation < constellation_count;
          ++constellation) {
-        thresholds[constellation] = required_symbol_snr(
-            catalog[constellation].id, config.ber_threshold);
+        thresholds[constellation] = config.enforce_communication_ber
+            ? required_symbol_snr(catalog[constellation].id, config.ber_threshold) : 0.0;
     }
     for (std::size_t subcarrier = 0;
          subcarrier < channel_power_gains.size();
@@ -204,9 +209,8 @@ std::vector<double> make_minimum_power_matrix(
         for (std::size_t constellation = 0;
              constellation < constellation_count;
              ++constellation) {
-            result[subcarrier * constellation_count + constellation] =
-                thresholds[constellation] * config.communication_noise /
-                effective_gain;
+            result[subcarrier * constellation_count + constellation] = config.enforce_communication_ber
+                ? thresholds[constellation] * config.communication_noise / effective_gain : 0.0;
             if (!config.allowed_constellations.empty() &&
                 std::find(config.allowed_constellations.begin(),
                           config.allowed_constellations.end(), catalog[constellation].id) ==
@@ -219,17 +223,24 @@ std::vector<double> make_minimum_power_matrix(
     return result;
 }
 
-std::vector<double> mf_coefficients(
+const std::vector<double>& mf_coefficients(
     const Phase2OptimizerConfig& config,
     std::size_t subcarrier_count)
 {
-    std::vector<double> result;
-    result.reserve(constellation_catalog().size());
+    // One tiny cache per optimizer worker; no locks or per-iteration allocations.
+    thread_local std::vector<double> result;
+    thread_local std::size_t cached_count = 0;
+    thread_local double cached_variance = -1.0, cached_clutter = -1.0;
+    const double variance = coherent_variance(config);
+    if (cached_count == subcarrier_count && cached_variance == variance &&
+        cached_clutter == config.clutter_power_other) return result;
+    cached_count = subcarrier_count; cached_variance = variance;
+    cached_clutter = config.clutter_power_other;
+    result.clear(); result.reserve(constellation_catalog().size());
     const double count = static_cast<double>(subcarrier_count);
     for (const auto& constellation : constellation_catalog()) {
         result.push_back(
-            config.clutter_power_other * count /
-                static_cast<double>(config.coherent_symbols) *
+            config.clutter_power_other * count * variance *
                 (constellation.fourth_moment - 1.0) +
             config.clutter_power_other * count * count / (count - 1.0));
     }
@@ -287,6 +298,21 @@ std::vector<double> allocate_with_lower_bounds(
             }
         }
         const double remaining = total_power - fixed_power;
+        // Evaluate the clipped total BEFORE locking either bound. If clipping
+        // increases the sum, only lower-bound violations are permanent; if it
+        // decreases it, only upper-bound violations are permanent. Locking both
+        // sides simultaneously can discard a feasible solution. With zero lower
+        // bounds this is the original fast upper-cap redistribution algorithm.
+        double clipped_total = fixed_power;
+        for (std::size_t index = 0; index < count; ++index) {
+            if (!free[index]) continue;
+            const double candidate = remaining * std::max(weights[index],
+                std::numeric_limits<double>::epsilon()) / free_weight;
+            power[index] = std::clamp(candidate, lower[index], upper);
+            clipped_total += power[index];
+        }
+        if (std::abs(clipped_total - total_power) <= 1.0e-10) break;
+        const bool lock_lower = clipped_total > total_power;
         bool clamped = false;
         for (std::size_t index = 0; index < count; ++index) {
             if (!free[index]) continue;
@@ -294,16 +320,14 @@ std::vector<double> allocate_with_lower_bounds(
                 std::max(
                     weights[index], std::numeric_limits<double>::epsilon()) /
                 free_weight;
-            if (candidate < lower[index] - 1.0e-12) {
+            if (lock_lower && candidate < lower[index]) {
                 power[index] = lower[index];
                 free[index] = false;
                 clamped = true;
-            } else if (candidate > upper + 1.0e-12) {
+            } else if (!lock_lower && candidate > upper) {
                 power[index] = upper;
                 free[index] = false;
                 clamped = true;
-            } else {
-                power[index] = candidate;
             }
         }
         if (!clamped) break;
@@ -329,7 +353,7 @@ double candidate_objective(
 {
     double objective = 0.0;
     if (mode == SensingFilterMode::MatchedFilter) {
-        const auto coefficients = mf_coefficients(config, selection.size());
+        const auto& coefficients = mf_coefficients(config, selection.size());
         for (std::size_t index = 0; index < selection.size(); ++index) {
             objective += coefficients[selection[index]] /
                 sensing_power_gains[index] *
@@ -377,8 +401,8 @@ CandidateSolution project_selection(
         const double count = static_cast<double>(selection.size());
         for (std::size_t index = 0; index < selection.size(); ++index) {
             const double coefficient =
-                (catalog[selection[index]].fourth_moment - 1.0) /
-                    static_cast<double>(config.coherent_symbols) +
+                (catalog[selection[index]].fourth_moment - 1.0) *
+                    coherent_variance(config) +
                 count / (count - 1.0);
             weights[index] = sensing_power_gains[index] / coefficient;
         }
@@ -422,7 +446,7 @@ CandidateSolution project_selection(
 CandidateSolution uniform_solution(
     const Phase2OptimizerConfig& config, SensingFilterMode mode,
     const std::vector<double>& minimum_power,
-    const std::vector<double>& sensing_power_gains)
+    const std::vector<double>& sensing_power_gains, const SolveBudget* budget = nullptr)
 {
     const auto& catalog = constellation_catalog();
     const std::size_t count = sensing_power_gains.size();
@@ -432,9 +456,10 @@ CandidateSolution uniform_solution(
     const double inf = std::numeric_limits<double>::infinity();
     std::vector<double> costs(width, inf), next(width, inf);
     std::vector<int> previous(count * width, -1), choice(count * width, -1);
-    const auto mf = mf_coefficients(config, count);
+    const auto& mf = mf_coefficients(config, count);
     costs[0] = 0.0;
     for (std::size_t n = 0; n < count; ++n) {
+        if (budget) budget->check();
         std::fill(next.begin(), next.end(), inf);
         for (std::size_t rate = 0; rate <= target; ++rate) {
             if (!std::isfinite(costs[rate])) continue;
@@ -517,7 +542,7 @@ std::pair<std::vector<std::size_t>, std::vector<double>> inner_update(
 {
     const auto& catalog = constellation_catalog();
     const std::size_t constellation_count = catalog.size();
-    const auto mf = mf_coefficients(config, subcarrier_count);
+    const auto& mf = mf_coefficients(config, subcarrier_count);
     std::vector<std::size_t> selection(subcarrier_count);
     std::vector<double> power(subcarrier_count);
     for (std::size_t subcarrier = 0;
@@ -578,9 +603,9 @@ CandidateSolution run_projected_subgradient(
     SensingFilterMode mode,
     const std::vector<double>& minimum_power,
     const std::vector<double>& sensing_power_gains,
-    std::size_t subcarrier_count)
+    std::size_t subcarrier_count, const SolveBudget* budget = nullptr)
 {
-    const auto mf = mf_coefficients(config, subcarrier_count);
+    const auto& mf = mf_coefficients(config, subcarrier_count);
     std::vector<double> weighted_mf;
     std::vector<double> weighted_moment;
     weighted_mf.reserve(subcarrier_count * constellation_catalog().size());
@@ -609,6 +634,7 @@ CandidateSolution run_projected_subgradient(
     for (std::size_t iteration = 1;
          iteration <= config.bilevel_max_iterations;
          ++iteration) {
+        if (budget) budget->check();
         auto [selection, power] = inner_update(
             config,
             mode,
@@ -654,13 +680,13 @@ CandidateSolution refine_dual_solution(
     const std::vector<double>& minimum_power,
     const std::vector<double>& sensing_power_gains,
     std::size_t subcarrier_count,
-    Phase2OptimizerDiagnostics& diagnostics)
+    Phase2OptimizerDiagnostics& diagnostics, const SolveBudget* budget = nullptr)
 {
     const auto& catalog = constellation_catalog();
     const std::size_t constellation_count = catalog.size();
     std::vector<double> power_grid;
     std::vector<double> rate_grid;
-    const auto mf = mf_coefficients(config, subcarrier_count);
+    const auto& mf = mf_coefficients(config, subcarrier_count);
     if (mode == SensingFilterMode::MatchedFilter) {
         std::vector<double> weighted_mf;
         weighted_mf.reserve(subcarrier_count * constellation_count);
@@ -691,7 +717,15 @@ CandidateSolution refine_dual_solution(
     CandidateSolution best;
     std::vector<double> base_cost(
         subcarrier_count * constellation_count);
+    // A fixed rate price cannot distinguish alphabets with the same bit count:
+    // retain their cheapest feasible base cost once per power price. This is
+    // algebraically identical to scanning all 16 alphabets for every rate price.
+    constexpr std::size_t rate_slots = 9;
+    std::vector<double> rate_cost(subcarrier_count * rate_slots);
+    std::vector<std::size_t> rate_choice(subcarrier_count * rate_slots);
     for (const double power_dual : power_grid) {
+        if (budget) budget->check();
+        std::fill(rate_cost.begin(), rate_cost.end(), std::numeric_limits<double>::infinity());
         for (std::size_t subcarrier = 0;
              subcarrier < subcarrier_count;
              ++subcarrier) {
@@ -735,24 +769,29 @@ CandidateSolution refine_dual_solution(
                                 std::numeric_limits<double>::epsilon()) +
                         power_dual * power;
                 }
+                const auto rate_offset = subcarrier * rate_slots + catalog[constellation].bits_per_symbol;
+                if (base_cost[offset] < rate_cost[rate_offset]) {
+                    rate_cost[rate_offset] = base_cost[offset];
+                    rate_choice[rate_offset] = constellation;
+                }
             }
         }
 
         std::vector<std::size_t> last_selection;
         for (const double rate_dual : rate_grid) {
+            if (budget) budget->check();
             std::vector<std::size_t> selection(subcarrier_count);
             bool valid = true;
             for (std::size_t subcarrier = 0;
                  subcarrier < subcarrier_count;
                  ++subcarrier) {
                 double best_cost = std::numeric_limits<double>::infinity();
-                for (std::size_t constellation = 0;
-                     constellation < constellation_count;
-                     ++constellation) {
-                    const double cost = base_cost[
-                        subcarrier * constellation_count + constellation] -
-                        rate_dual * catalog[constellation].bits_per_symbol;
-                    if (cost < best_cost) {
+                for (std::size_t bits = 2; bits < rate_slots; ++bits) {
+                    const auto offset = subcarrier * rate_slots + bits;
+                    const double cost = rate_cost[offset] - rate_dual * bits;
+                    const auto constellation = rate_choice[offset];
+                    if (cost < best_cost || (std::isfinite(cost) && cost == best_cost &&
+                                            constellation < selection[subcarrier])) {
                         best_cost = cost;
                         selection[subcarrier] = constellation;
                     }
@@ -816,15 +855,20 @@ double required_symbol_snr(
         return (point_count - 1.0) / 3.0 * value * value;
     }
     case ConstellationFamily::Apsk: {
-        const double minimum_distance =
-            constellation_minimum_distance_squared(definition);
-        const double neighbors = average_nearest_neighbor_count(
-            definition, minimum_distance);
-        const double coefficient = std::max(
-            neighbors / bits, std::numeric_limits<double>::epsilon());
-        const double argument = std::min(ber_threshold / coefficient, 0.49);
-        const double value = inverse_q(argument);
-        return 2.0 * value * value / minimum_distance;
+        // Offline inversion of the full pairwise, Hamming-weighted AWGN bound.
+        // Round toward a STRICTER BER table row; no runtime BER integration.
+        const double exponent = -std::log10(ber_threshold);
+        if (exponent <= 9.0) {
+            const auto row = static_cast<std::size_t>(constellation) -
+                static_cast<std::size_t>(ConstellationId::Apsk8);
+            const auto column = static_cast<std::size_t>(std::max(0.0,
+                std::ceil((exponent - 1.0) * 25.0 - 1.0e-12)));
+            return detail::kApskBerSnr.at(row).at(column);
+        }
+        // Outside the table, a looser but valid all-pairs minimum-distance
+        // bound: sum Hamming/(M*bits) = M/2 for a complete binary alphabet.
+        const double value = inverse_q(ber_threshold / (point_count / 2.0));
+        return 2.0 * value * value / constellation_minimum_distance_squared(definition);
     }
     }
     throw std::invalid_argument("unsupported Phase 2 constellation family");
@@ -855,7 +899,7 @@ double evaluate_phase2_sensing_metric(
 {
     require_valid_allocation_plan(plan);
     const double count = static_cast<double>(plan.power_linear.size());
-    const double coherent = static_cast<double>(config.coherent_symbols);
+    const double variance_factor = coherent_variance(config);
     double power_sum = 0.0;
     double power_square_sum = 0.0;
     double moment_square_sum = 0.0;
@@ -874,18 +918,18 @@ double evaluate_phase2_sensing_metric(
     }
     if (plan.sensing_mode == SensingFilterMode::MatchedFilter) {
         const double peak = power_sum * power_sum +
-            moment_square_sum / coherent;
+            moment_square_sum * variance_factor;
         const double sidelobe_sum =
-            (count - 1.0) / coherent * moment_square_sum +
+            (count - 1.0) * variance_factor * moment_square_sum +
             count * power_square_sum - power_sum * power_sum;
-        const double denominator = sidelobe_sum / (count - 1.0) +
-            config.communication_noise / coherent * power_sum;
+        const double denominator = config.clutter_power_other * sidelobe_sum / (count - 1.0) +
+            config.sensing_noise * variance_factor * power_sum;
         return peak /
             std::max(denominator, std::numeric_limits<double>::epsilon());
     }
-    return coherent * count * count /
+    return count * count /
         std::max(
-            inverse_sum + config.communication_noise,
+            config.sensing_noise * variance_factor * inverse_sum,
             std::numeric_limits<double>::epsilon());
 }
 
@@ -936,6 +980,7 @@ Phase2OptimizationResult optimize_frequency_selective_joint_allocation(
     const Phase2OptimizerConfig& config)
 {
     validate_config(config, communication_power_gains.size(), mode);
+    const SolveBudget budget(config.max_solve_time_ms);
     if (sensing_power_gains.size() != communication_power_gains.size()) {
         throw std::invalid_argument(
             "communication and sensing CSI lengths must match");
@@ -951,21 +996,30 @@ Phase2OptimizationResult optimize_frequency_selective_joint_allocation(
     CandidateSolution best;
     Phase2OptimizerDiagnostics diagnostics;
     if (config.uniform_power) {
-        best = uniform_solution(config, mode, minimum_power, sensing_power_gains);
+        best = uniform_solution(config, mode, minimum_power, sensing_power_gains, &budget);
     } else {
         best = run_projected_subgradient(
             config, mode, minimum_power, sensing_power_gains,
-            communication_power_gains.size());
+            communication_power_gains.size(), &budget);
+        // Cheap feasible incumbents: a changed BER table must not make an
+        // available single-alphabet plan disappear between dual grid points.
+        for (std::size_t j = 0; j < constellation_catalog().size(); ++j) {
+            budget.check();
+            if (constellation_catalog()[j].bits_per_symbol < config.minimum_average_rate) continue;
+            const auto constant = project_selection(config, mode, minimum_power,
+                std::vector<std::size_t>(communication_power_gains.size(), j), sensing_power_gains);
+            if (improves(constant, best)) best = constant;
+        }
         const auto refined = refine_dual_solution(
             config, mode, minimum_power, sensing_power_gains,
-            communication_power_gains.size(), diagnostics);
-        if (config.allowed_constellations.empty() ? refined.feasible : improves(refined, best)) {
+            communication_power_gains.size(), diagnostics, &budget);
+        if (improves(refined, best)) {
             best = refined;
         }
         // Restricted experiments must never lose a feasible uniform reference
         // solely because the dual search failed to recover it.
         if (!config.allowed_constellations.empty()) {
-            const auto uniform = uniform_solution(config, mode, minimum_power, sensing_power_gains);
+            const auto uniform = uniform_solution(config, mode, minimum_power, sensing_power_gains, &budget);
             if (uniform.feasible) {
                 const auto projected = project_selection(config, mode, minimum_power,
                     uniform.selection, sensing_power_gains);
@@ -980,6 +1034,8 @@ Phase2OptimizationResult optimize_frequency_selective_joint_allocation(
     }
 
     Phase2OptimizationResult result;
+    budget.check();
+    result.communication_ber_enforced = config.enforce_communication_ber;
     result.plan.plan_id = config.plan_id;
     result.plan.activation_frame = 0;
     result.plan.sensing_mode = mode;

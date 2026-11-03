@@ -32,7 +32,8 @@ class SensingReceiverConfigTests(unittest.TestCase):
         for path in paths:
             with self.subTest(path=path.name):
                 config = yaml.safe_load(path.read_text(encoding="utf-8"))
-                self.assertEqual(config["sensing"]["receiver"], "RF")
+                # Live YAML is user-selectable; do not force it back to RF.
+                self.assertIn(config["sensing"]["receiver"], ("RF", "MF"))
                 if config.get("power_control", {}).get("optimizer_enabled"):
                     self.assertEqual(config["power_control"]["optimizer_sensing_mode"], "auto")
 
