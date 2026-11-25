@@ -1,0 +1,138 @@
+# 1124config: BS monostatic CSI only; no uplink. Pair with UE.yaml.
+# N310 at 2 GHz IF; TMYTEK UD Box/BBox 28 GHz settings are external.
+radio:
+  radio_backend: uhd
+rf_sampling:
+  sample_rate: 125000000
+  bandwidth: 100000000
+usrp_device:
+  device_args: type=n3xx, addr=192.168.20.2, master_clock_rate=125e6, num_recv_frames=2048, num_send_frames=2048
+clock_time:
+  clock_source: internal
+  time_source: internal
+ofdm_frame:
+  fft_size: 1024
+  dc_null_active_subcarriers: 800  # 97.65625 MHz occupied within 100 MHz analog bandwidth.
+  cp_length: 128
+  sync_pos: 1
+  enable_sec_sync_symbol: true
+  enable_cfo_training_sequence: true
+  cfo_training_period_samples: 16
+  num_symbols: 100
+  sensing_symbol_num: 100
+  zc_root: 29
+  pilot_positions:
+  - 649
+  - 699
+  - 749
+  - 799
+  - 849
+  - 899
+  - 949
+  - 999
+  - 25
+  - 75
+  - 125
+  - 175
+  - 225
+  - 275
+  - 325
+  - 375
+  midframe_pilot_symbols:
+  - 20
+  - 40
+  - 60
+  - 80
+  midframe_pilot_seed: 1296453708
+power_control:
+  enabled: true
+  optimizer_enabled: true
+  optimizer_sensing_mode: auto
+  optimizer_sensing_csi_source: monostatic
+  optimizer_monostatic_only: true
+  optimizer_standalone_monostatic: false
+  optimizer_average_power: 1.0
+  optimizer_peak_power: 4.0
+  optimizer_minimum_average_rate: 4.0
+  optimizer_coherent_symbols: 100
+  optimizer_sensing_noise: 0.0094
+  optimizer_max_solve_ms: 200.0
+  optimizer_bilevel_max_iterations: 100
+  optimizer_dual_search_rate_samples: 31
+  optimizer_dual_search_power_samples: 41
+  csi_ewma_alpha: 0.25
+  csi_min_observations: 8
+  optimizer_update_interval_frames: 512  # About 472 ms at 125 MS/s; allows the 200 ms solver budget.
+  csi_normalize_mean_gain: true
+  csi_target_mean_gain: 1.0
+  csi_channel_gain_floor: 1.0e-06
+  optimizer_monostatic_channel: 0
+  optimizer_activation_lead_frames: 256
+  optimizer_plan_id_base: 112400
+  dynamic_enabled: true
+  dynamic_announcement_only: true
+  dynamic_announcement_interval_frames: 32
+  dynamic_maximum_announcement_retries: 0
+  dynamic_minimum_announcements: 3
+  dynamic_announcement_guard_frames: 128
+  experiment_tx_rms: 0.0
+downlink:
+  center_freq: 2000000000  # N310 IF; UD Box must be set separately to 28 GHz RF.
+  tx_gain: 0
+  tx_channel: 0
+  wire_format_tx: sc16
+  arq_enabled: false
+uplink:
+  enabled: false
+sensing:
+  receiver: RF
+  rx_wire_format: sc16
+  rx_channel_count: 1
+  rx_channels:
+  - usrp_channel: 0
+    rx_gain: 0  # Conservative initial IF gain; calibrate from measured level.
+    alignment: 0  # Recalibrate for UD Box/BBox/cable delay before interpreting range.
+    rx_antenna: RX2
+    enable_system_delay_estimation: false
+  range_fft_size: 1024
+  doppler_fft_size: 100
+  output_mode: dense
+  backend_processing_enabled: true
+  symbol_stride: 20
+  symbol_offset: 3
+  paired_frame_queue_size: 64
+network_output:
+  udp_input_ip: 0.0.0.0
+  udp_input_port: 50000
+  mono_sensing_ip: 0.0.0.0
+  mono_sensing_port: 8888
+  mono_sensing_output_enabled: true
+  control_port: 9999
+cpu_cores:
+  affinity_mode: auto
+  reserved_physical_cores: 2
+logging:
+  default_level: warn
+  timestamps: true
+  force_error: true
+  modules:
+    config: info
+    radio: info
+    sensing: info
+    demod: info
+    mod_profiling: info
+offline_recorder:
+  enable: true
+  output_dir: ./data/1124/monostatic
+  dataset_id: 1124_monostatic_bs_run01
+  node_id: bs0
+  profile: isac_full
+  queue_capacity_frames: 1024
+  start_trigger: first_payload
+  start_frame: 0
+  max_frames: 1000
+  frame_stride: 1
+  drop_policy: drop_newest
+  yaml_snapshots:
+  - BS.yaml
+  - UE.yaml

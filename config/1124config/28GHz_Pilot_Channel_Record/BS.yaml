@@ -1,0 +1,142 @@
+# 1124/28GHz_Pilot_Channel_Record: BS, pure-pilot 28 GHz OTA capture.
+# Pure known-pilot capture: zero payload RE; no QPSK data or UDP sender required.
+# Keep ZC sync/CFO training and BPSK mid-frame pilots; other RE use known ZC pilots.
+# BS RF sensing: stride 20, offset 3 selects pilot symbols 3/23/43/63/83.
+# Immediate recording; UE saves channel anchors, grid/IQ and pre-clock-tracking raw stream.
+# Copy BS.yaml, UE.yaml and capture_manifest.json together to the run directory.
+radio:
+  radio_backend: uhd
+rf_sampling:
+  sample_rate: 125000000  # N310 host IQ rate; UD Box IF is 2 GHz.
+  bandwidth: 100000000
+usrp_device:
+  device_args: type=n3xx, addr=192.168.20.2, master_clock_rate=125e6, num_recv_frames=2048, num_send_frames=2048
+clock_time:
+  clock_source: internal
+  time_source: internal
+ofdm_frame:
+  fft_size: 2048  # 1600 active bins leave enough carriers for the 880-carrier frame ID.
+  dc_null_active_subcarriers: 1600  # 97.65625 MHz occupied inside 100 MHz analog BW.
+  cp_length: 256
+  sync_pos: 1
+  enable_sec_sync_symbol: false  # A unique main ZC avoids a one-symbol ambiguity in pilot-only acquisition.
+  enable_cfo_training_sequence: true
+  cfo_training_period_samples: 16
+  num_symbols: 100
+  sensing_symbol_num: 100
+  zc_root: 29
+  pilot_positions:
+  - 1298
+  - 1398
+  - 1498
+  - 1598
+  - 1698
+  - 1798
+  - 1898
+  - 1998
+  - 50
+  - 150
+  - 250
+  - 350
+  - 450
+  - 550
+  - 650
+  - 750
+  midframe_pilot_symbols:
+  - 20
+  - 40
+  - 60
+  - 80
+  midframe_pilot_seed: 1296453708
+  pilot_frame_id_enabled: true  # Requires updated BS/UE; symbol 4 identifies each emitted pilot frame.
+power_control:
+  enabled: false
+  optimizer_enabled: false
+  dynamic_enabled: false
+  experiment_tx_rms: 0.05
+resource_preview:
+  data_resource_blocks:
+  - kind: sensing_pilot
+    symbol_start: 0
+    symbol_count: 1
+    subcarrier_start: 0
+    subcarrier_count: 2048
+  - kind: sensing_pilot
+    symbol_start: 3
+    symbol_count: 97
+    subcarrier_start: 0
+    subcarrier_count: 2048
+measurement:
+  measurement_enable: false
+downlink:
+  center_freq: 2000000000  # N310 IF. Set UD Box RF=28 GHz in TMYTEK control software.
+  tx_gain: 0
+  tx_channel: 0
+  wire_format_tx: sc16
+  arq_enabled: false
+uplink:
+  enabled: false
+sensing:
+  receiver: RF
+  rx_wire_format: sc16
+  rx_channel_count: 1
+  rx_channels:
+  - usrp_channel: 0
+    rx_gain: 0  # Initial value; calibrate IF receive level.
+    alignment: 0  # Initial value; calibrate end-to-end TX/RX delay.
+    rx_antenna: RX2
+    enable_system_delay_estimation: false
+  range_fft_size: 2048
+  doppler_fft_size: 100
+  output_mode: dense
+  backend_processing_enabled: true
+  symbol_stride: 20
+  symbol_offset: 3
+  paired_frame_queue_size: 64
+  mti_enabled: false
+  view_range_bins: 2048
+  view_doppler_bins: 100
+network_output:
+  udp_input_ip: 0.0.0.0
+  udp_input_port: 50000
+  mono_sensing_ip: 0.0.0.0
+  mono_sensing_port: 8888
+  mono_sensing_output_enabled: true
+  control_port: 9999
+cpu_cores:
+  affinity_mode: auto
+  reserved_physical_cores: 2
+logging:
+  default_level: warn
+  timestamps: true
+  force_error: true
+  modules:
+    config: info
+    radio: info
+    sensing: info
+    demod: info
+    mod_profiling: info
+    offline: info
+    sync: info
+offline_recorder:
+  enable: true
+  output_dir: ./data/1124/pilot_channel_28ghz
+  dataset_id: 1124_pilot_channel_28ghz_bs_run01
+  node_id: bs0
+  profile: isac_full
+  queue_capacity_frames: 256
+  start_trigger: immediate
+  start_frame: 0
+  max_frames: 0  # Record until Ctrl-C; asynchronous startup must not exhaust a short frame budget.
+  frame_stride: 1
+  drop_policy: stop_recording
+  yaml_snapshots:
+  - BS.yaml
+  - UE.yaml
+  - capture_manifest.json
+  save_raw_iq: true
+  save_grid: true
+  save_bits: false
+  save_channel: true
+  save_llr: false
+  save_rd: true
