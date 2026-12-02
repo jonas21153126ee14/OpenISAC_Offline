@@ -1234,6 +1234,7 @@ struct SensingConfig {
     std::string output_mode = kSensingOutputModeDense;
     SensingOnWireFormat on_wire_format = SensingOnWireFormat::ComplexFloat32;
     bool backend_processing_enabled = false;
+    bool continuous_tx_during_tdd = false; // BS sends sensing-only reference in communication UL/guard slots.
     bool mti_enabled = true; // Initial runtime state; control commands may still change it.
     std::vector<DataResourceBlock> mask_blocks;
     std::string rx_device_args = "";
@@ -4234,6 +4235,8 @@ inline bool load_bs_config_from_yaml(Config& cfg, const std::string& filepath) {
         }
         config_detail::load_value(
             sensing, "backend_processing_enabled", cfg.sensing.backend_processing_enabled);
+        config_detail::load_value(
+            sensing, "continuous_tx_during_tdd", cfg.sensing.continuous_tx_during_tdd);
         config_detail::load_value(sensing, "rx_device_args", cfg.sensing.rx_device_args);
         config_detail::load_value(sensing, "mti_enabled", cfg.sensing.mti_enabled);
         config_detail::load_value(sensing, "rx_clock_source", cfg.sensing.rx_clock_source);
@@ -4753,6 +4756,8 @@ inline bool load_ue_config_from_yaml(Config& cfg, const std::string& filepath) {
         }
         config_detail::load_value(
             sensing, "backend_processing_enabled", cfg.sensing.backend_processing_enabled);
+        config_detail::load_value(
+            sensing, "continuous_tx_during_tdd", cfg.sensing.continuous_tx_during_tdd);
         config_detail::load_value(sensing, "view_range_bins", cfg.sensing.view_range_bins);
         config_detail::load_value(sensing, "mti_enabled", cfg.sensing.mti_enabled);
         config_detail::load_value(

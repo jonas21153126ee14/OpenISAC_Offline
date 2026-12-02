@@ -80,7 +80,7 @@ public:
         float scale = static_cast<float>(static_cast<double>(base) / backoff);
         for (size_t sym = 0; sym < cfg_.ofdm.num_symbols; ++sym) {
             auto* out = fallback->samples.data() + sym * (cfg_.ofdm.fft_size + cfg_.ofdm.cp_length);
-            if (!duplex.is_downlink(sym)) {
+            if (!duplex.is_downlink(sym) && !cfg_.sensing.continuous_tx_during_tdd) {
                 std::fill((*symbols)[sym].begin(), (*symbols)[sym].end(), std::complex<float>{});
                 std::fill_n(out, cfg_.ofdm.fft_size + cfg_.ofdm.cp_length, std::complex<float>{});
                 continue;

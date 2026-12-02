@@ -83,7 +83,7 @@ uplink:
     enabled: true
     bridge_host: 127.0.0.1
     bridge_port: 19028
-    switch_timeout_ms: 8
+    switch_timeout_ms: 10
     settle_ms: 3
     tx_warmup_ms: 1
   idle_waveform: random_qpsk

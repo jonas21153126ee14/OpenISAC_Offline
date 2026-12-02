@@ -35,10 +35,24 @@ class Controller:
             if args.serial not in scan:
                 raise RuntimeError(f"BBox Lite serial {args.serial!r} not found on LAN")
             check_result(self.service.initDev(args.serial), "initDev")
-        check_result(
-            self.service.setOperatingFreq(args.serial, args.frequency_ghz),
-            "setOperatingFreq",
-        )
+        if args.skip_frequency:
+            print(
+                "BBox Lite frequency setup skipped; verify the external "
+                "frequency setting remains active after initDev",
+                flush=True,
+            )
+        else:
+            available = self.service.getFrequencyList(args.serial).RetData or []
+            if args.frequency_ghz not in available:
+                raise RuntimeError(
+                    f"{args.frequency_ghz} GHz is unavailable; calibration CSV "
+                    f"for {args.serial} is missing or not loaded "
+                    f"(available frequencies: {available})"
+                )
+            check_result(
+                self.service.setOperatingFreq(args.serial, args.frequency_ghz),
+                "setOperatingFreq",
+            )
         self.set_mode("RX")
 
     def set_mode(self, mode):
@@ -79,6 +93,11 @@ def main():
     parser.add_argument("--device-ip", help="BBox Lite LAN IP; otherwise scan LAN")
     parser.add_argument("--device-type", type=int, help="TLKCore device type from scan")
     parser.add_argument("--frequency-ghz", type=float, default=28.0)
+    parser.add_argument(
+        "--skip-frequency",
+        action="store_true",
+        help="only switch TX/RX; frequency must already be configured externally",
+    )
     parser.add_argument("--listen-port", type=int, default=19028)
     parser.add_argument("--mock", action="store_true", help="VMware test without TLKCore")
     args = parser.parse_args()

@@ -387,6 +387,12 @@ public:
             x = _qpsk_symbol_from_int(_dist(_gen));
         }
         _build_symbol_templates();
+        if (_cfg.sensing.continuous_tx_during_tdd &&
+            _duplex_layout.mode == DuplexMode::TDD && _duplex_layout.uplink_enabled) {
+            LOG_G_INFO_M(Sensing)
+                << "BS sensing TX remains active in TDD guard/UL symbols; "
+                   "communication payload remains DL-only.";
+        }
         _idle_builder = std::make_unique<IdleTxFallbackBuilder>(_cfg);
         _phase3_idle_builder = std::make_unique<IdleTxFallbackBuilder>(_cfg);
         std::optional<openisac::power_control::AllocationPlan> initial_plan;
@@ -2486,6 +2492,12 @@ private:
                     ? _data_resource_layout.actual_symbol_to_data_symbol[sym]
                     : -1;
             if (data_symbol_idx_int < 0) {
+                if (_cfg.sensing.continuous_tx_during_tdd &&
+                    _duplex_layout.mode == DuplexMode::TDD &&
+                    !_duplex_layout.is_downlink(sym)) {
+                    std::copy(_sensing_pilot_seq.begin(), _sensing_pilot_seq.end(),
+                              template_symbol.begin());
+                }
                 continue;
             }
             const size_t data_symbol_idx = static_cast<size_t>(data_symbol_idx_int);
@@ -3741,21 +3753,24 @@ private:
         Clock::time_point frame_start, frame_end;
         double total_processing_time = 0.0;
         int frame_count = 0;
-        constexpr int REPORT_INTERVAL = 434;  // Report average time every 434 frames (approx 1s)
-        std::array<double, REPORT_INTERVAL> frame_times{};
-        std::uint64_t generated_frames = 0, budget_overruns = 0;
-        double worst_processing_ms = 0.0;
         const double frame_budget_ms = _cfg.samples_per_frame() /
             _cfg.rf_sampling.sample_rate * 1000.0;
+        const int REPORT_INTERVAL = std::max(1, static_cast<int>(
+            std::ceil(1000.0 / std::max(frame_budget_ms, 0.001))));
+        std::vector<double> frame_times(static_cast<size_t>(REPORT_INTERVAL));
+        std::uint64_t generated_frames = 0, budget_overruns = 0;
+        double worst_processing_ms = 0.0;
 
         // ============== Profiling variables ==============
         using ProfileClock = std::chrono::high_resolution_clock;
-        static double prof_data_fetch_total = 0.0;
-        static double prof_symbol_gen_total = 0.0;
-        static double prof_ifft_total = 0.0;
-        static double prof_cp_write_total = 0.0;
-        static int prof_frame_count = 0;
-        constexpr int PROF_REPORT_INTERVAL = 434;
+        double prof_data_fetch_total = 0.0;
+        double prof_symbol_gen_total = 0.0;
+        double prof_ifft_total = 0.0;
+        double prof_cp_write_total = 0.0;
+        double prof_tdd_blanking_total = 0.0;
+        double prof_full_frame_total = 0.0;
+        int prof_frame_count = 0;
+        const int PROF_REPORT_INTERVAL = REPORT_INTERVAL;
         static uint64_t oversize_head_warn_count = 0;
         
         auto prof_step_start = ProfileClock::now();
@@ -4043,6 +4058,7 @@ private:
             }
             double ifft_time = 0.0;
             double cp_write_time = 0.0;
+            double tdd_blanking_time = 0.0;
             float frame_scale = static_cast<float>(
                 static_cast<double>(base_scale) /
                 (frame_power_control_plan.has_value() ? idle_plan_backoff : 1.0));
@@ -4054,11 +4070,15 @@ private:
             for (size_t i = 0; i < _cfg.ofdm.num_symbols; ++i) {
                 const size_t pos = _symbol_positions[i];
                 auto* buf_ptr = current_frame.data() + pos;
-                if (!_duplex_layout.is_downlink(i)) {
+                if (!_duplex_layout.is_downlink(i) &&
+                    !_cfg.sensing.continuous_tx_during_tdd) {
+                    const auto blank_start = ProfileClock::now();
                     std::fill_n(buf_ptr, _cfg.ofdm.fft_size + _cfg.ofdm.cp_length,
                                 std::complex<float>(0.0f, 0.0f));
                     std::fill(current_symbols_ref[i].begin(), current_symbols_ref[i].end(),
                               std::complex<float>(0.0f, 0.0f));
+                    tdd_blanking_time += std::chrono::duration<double, std::micro>(
+                        ProfileClock::now() - blank_start).count();
                     continue;
                 }
 
@@ -4137,6 +4157,7 @@ private:
             prof_symbol_gen_total += symbol_gen_time;
             prof_ifft_total += ifft_time;
             prof_cp_write_total += cp_write_time;
+            prof_tdd_blanking_total += tdd_blanking_time;
 
             {
                 QueuedTxFrame queued_frame;
@@ -4184,6 +4205,7 @@ private:
                 // Include recorder preparation, exclude intentional queue-full waits.
                 frame_end = Clock::now();
                 double frame_time = std::chrono::duration<double, std::milli>(frame_end - frame_start).count();
+                prof_full_frame_total += frame_time * 1000.0;
                 ++generated_frames;
                 budget_overruns += frame_time > frame_budget_ms;
                 worst_processing_ms = std::max(worst_processing_ms, frame_time);
@@ -4203,7 +4225,8 @@ private:
                     oss << std::fixed << std::setprecision(2)
                         << "Average processing time: " << avg_time
                         << " ms, Load: " << load * 100.0 << "%"
-                        << ", p99: " << sorted_times[429] << " ms, max: " << sorted_times.back()
+                        << ", p99: " << sorted_times[static_cast<size_t>(
+                            std::ceil(0.99 * frame_count) - 1)] << " ms, max: " << sorted_times.back()
                         << " ms, Deadline misses: " << misses << "/" << frame_count;
                     LOG_RT_INFO_M(ModProfiling) << oss.str();
                     // Reset statistics
@@ -4226,14 +4249,17 @@ private:
             // ============== Profiling report ==============
             prof_frame_count++;
             if (prof_frame_count >= PROF_REPORT_INTERVAL && LOG_MOD_ON(ModProfiling)) {
-                double total = prof_data_fetch_total + prof_symbol_gen_total + prof_ifft_total + prof_cp_write_total;
+                const double timed_stages = prof_data_fetch_total + prof_symbol_gen_total +
+                    prof_ifft_total + prof_cp_write_total + prof_tdd_blanking_total;
                 std::ostringstream oss;
                 oss << "\n========== _modulation_proc Profiling (avg per frame, us) ==========\n"
                     << "Data Fetch:           " << prof_data_fetch_total / prof_frame_count << " us\n"
                     << "Symbol Generation:    " << prof_symbol_gen_total / prof_frame_count << " us\n"
                     << "IFFT (all symbols):   " << prof_ifft_total / prof_frame_count << " us\n"
                     << "CP & Write:           " << prof_cp_write_total / prof_frame_count << " us\n"
-                    << "TOTAL:                " << total / prof_frame_count << " us\n";
+                    << "TDD blanking:         " << prof_tdd_blanking_total / prof_frame_count << " us\n"
+                    << "Other frame work:     " << (prof_full_frame_total - timed_stages) / prof_frame_count << " us\n"
+                    << "TOTAL (full frame):   " << prof_full_frame_total / prof_frame_count << " us\n";
                 if (do_latency_profile) {
                     const LatencySnapshot latency = _take_latency_snapshot_and_reset();
                     if (latency.count > 0) {
@@ -4246,7 +4272,7 @@ private:
                             << "Latency sample count:         " << latency.count << "\n";
                     } else {
                         oss << "\n---------- Latency (avg per valid frame, ms) ----------\n"
-                            << "No valid latency samples in this interval.\n";
+                            << "No packet-backed latency samples in this interval.\n";
                     }
                 }
                 oss << "===================================================================\n";
@@ -4257,6 +4283,8 @@ private:
                 prof_symbol_gen_total = 0.0;
                 prof_ifft_total = 0.0;
                 prof_cp_write_total = 0.0;
+                prof_tdd_blanking_total = 0.0;
+                prof_full_frame_total = 0.0;
                 prof_frame_count = 0;
             }
         }

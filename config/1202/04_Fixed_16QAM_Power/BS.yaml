@@ -106,6 +106,7 @@ sensing:
   doppler_fft_size: 80
   output_mode: dense
   backend_processing_enabled: false
+  continuous_tx_during_tdd: true
   symbol_stride: 20
   symbol_offset: 3
   paired_frame_queue_size: 64
