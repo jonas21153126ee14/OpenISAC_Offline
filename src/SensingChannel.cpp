@@ -177,7 +177,10 @@ SystemResponseCalibrationFileHeader make_system_response_header(
     header.logical_id = logical_id;
     header.fft_size = static_cast<uint32_t>(cfg.ofdm.fft_size);
     header.sample_rate = cfg.rf_sampling.sample_rate;
-    header.center_freq = cfg.downlink.center_freq;
+    header.center_freq = (role == SensingChannel::SensingRole::Monostatic &&
+                          logical_id < cfg.sensing.rx_channels.size())
+        ? bs_sensing_rx_center_freq(cfg, cfg.sensing.rx_channels[logical_id])
+        : cfg.downlink.center_freq;
     header.bandwidth = cfg.rf_sampling.bandwidth;
     header.captured_symbols = static_cast<uint64_t>(captured_symbols);
     return header;
@@ -1175,7 +1178,9 @@ void SensingChannel::_populate_sensing_record_common(
     record.ofdm.sync_pos = _cfg.ofdm.sync_pos;
     record.ofdm.sample_rate_hz = _cfg.rf_sampling.sample_rate;
     record.ofdm.bandwidth_hz = _cfg.rf_sampling.bandwidth;
-    record.rf.center_frequency_hz = _cfg.downlink.center_freq;
+    record.rf.center_frequency_hz = _role == SensingRole::Monostatic
+        ? bs_sensing_rx_center_freq(_cfg, _rx_io.channel_cfg)
+        : _cfg.downlink.center_freq;
     record.rf.tx_gain_db = _cfg.downlink.tx_gain;
     record.rf.rx_gain_db = _role == SensingRole::Monostatic
         ? _rx_io.channel_cfg.rx_gain
@@ -1785,7 +1790,10 @@ void SensingChannel::_load_system_response_calibration() {
         header.logical_id != _rx_io.logical_id ||
         header.fft_size != _cfg.ofdm.fft_size ||
         !nearly_equal_config_value(header.sample_rate, _cfg.rf_sampling.sample_rate) ||
-        !nearly_equal_config_value(header.center_freq, _cfg.downlink.center_freq) ||
+        !nearly_equal_config_value(header.center_freq,
+            _role == SensingRole::Monostatic
+                ? bs_sensing_rx_center_freq(_cfg, _rx_io.channel_cfg)
+                : _cfg.downlink.center_freq) ||
         !nearly_equal_config_value(header.bandwidth, _cfg.rf_sampling.bandwidth)) {
         LOG_G_WARN_M(Sensing) << "[Sensing Hsys " << sensing_role_label(_role)
                      << " CH " << _rx_io.logical_id
@@ -2118,20 +2126,27 @@ const SensingRxChannelConfig& SensingChannel::channel_cfg() const {
 
 void SensingChannel::initialize_rx_and_sync(
     const Config& cfg,
-    const radio::TuneRequest& tune_req,
     radio::IDevicePtr tx_device,
     const std::string& tx_device_args,
     std::vector<std::unique_ptr<SensingChannel>>& channels
 ) {
     // Simulation backend: each sensing channel consumes its own hub ring
-    // ("rx.sens<id>"); there is no tuning, gain, or PPS time-sync to apply.
+    // ("rx.sens<id>"); the configured tune is recorded without RF hardware.
     if (radio_is_sim(cfg)) {
         for (auto& ch : channels) {
             auto& io = ch->_rx_io;
+            const double center_freq = bs_sensing_rx_center_freq(cfg, io.channel_cfg);
+            if (!std::isfinite(center_freq) || center_freq <= 0.0) {
+                throw std::runtime_error("Invalid sensing RX center frequency");
+            }
             radio::StreamArgs args("fc32", cfg.sensing.rx_wire_format);
             args.args["sim_suffix"] = "rx.sens" + std::to_string(io.logical_id);
             args.channels = {io.channel_cfg.usrp_channel};
             io.rx_device = tx_device;
+            io.rx_device->set_rx_freq(
+                radio::TuneRequest(center_freq), io.channel_cfg.usrp_channel);
+            LOG_G_INFO_M(Radio) << "Sensing RX channel " << io.channel_cfg.usrp_channel
+                                << " center=" << center_freq << " Hz (simulation)";
             io.rx_stream = tx_device->get_rx_stream(args);
             io.rx_sample_rate = cfg.rf_sampling.sample_rate;
             io.rx_tick_rate = cfg.rf_sampling.sample_rate;
@@ -2199,7 +2214,15 @@ void SensingChannel::initialize_rx_and_sync(
 
         io.rx_device->set_rx_rate(cfg.rf_sampling.sample_rate);
         io.rx_device->set_rx_bandwidth(cfg.rf_sampling.bandwidth, io.channel_cfg.usrp_channel);
-        io.rx_device->set_rx_freq(tune_req, io.channel_cfg.usrp_channel);
+        const double center_freq = bs_sensing_rx_center_freq(cfg, io.channel_cfg);
+        if (!std::isfinite(center_freq) || center_freq <= 0.0) {
+            throw std::runtime_error("Invalid sensing RX center frequency");
+        }
+        const radio::TuneResult rx_tune = io.rx_device->set_rx_freq(
+            radio::TuneRequest(center_freq), io.channel_cfg.usrp_channel);
+        LOG_G_INFO_M(Radio) << "Sensing RX channel " << io.channel_cfg.usrp_channel
+                            << " center=" << center_freq
+                            << " Hz, actual RF=" << rx_tune.actual_rf_freq << " Hz";
         io.rx_device->set_rx_gain(io.channel_cfg.rx_gain, io.channel_cfg.usrp_channel);
         const double actual_rx_rate = io.rx_device->get_rx_rate(io.channel_cfg.usrp_channel);
         io.rx_sample_rate = (actual_rx_rate > 0.0) ? actual_rx_rate : cfg.rf_sampling.sample_rate;

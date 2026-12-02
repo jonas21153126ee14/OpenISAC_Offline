@@ -489,7 +489,9 @@ int main(int argc, char** argv) {
     LOG_G_INFO_M(ChannelSim) << "[ChannelSim] Shared memory ready. Waiting for transmit samples... (Ctrl-C to stop)";
 
     // --- Processing buffers ---
-    const size_t max_chunk = std::max<size_t>(cfg.samples_per_frame(), 4096);
+    const size_t max_chunk = sim.max_chunk_samples > 0
+        ? std::min(cfg.samples_per_frame(), sim.max_chunk_samples)
+        : std::max<size_t>(cfg.samples_per_frame(), 4096);
     const size_t max_ul_input_chunk = static_cast<size_t>(
         std::ceil(static_cast<double>(max_chunk) * std::max(1.001, ue_to_bs_sample_rate_ratio))) + 64;
     std::vector<sample_t> in_chunk(max_chunk);
@@ -519,6 +521,8 @@ int main(int argc, char** argv) {
     std::vector<cf> target_base(targets.size() * max_chunk);
 
     uint64_t total_produced = 0;
+    uint64_t ul_read_samples = 0;
+    uint64_t ul_nonzero_samples = 0;
     long double integrated_ue_samples = 0.0L;
     double next_clock_log_s = 0.0;
     const int64_t ue_epoch_samples = sim.independent_clocks ?
@@ -825,11 +829,15 @@ int main(int argc, char** argv) {
             }
 
             if (ul_aligned_for_read && ul_insert_offset < desired_ul_input) {
-                (void)ul_tx_ring.pop_block(
+                const size_t read_count = ul_tx_ring.pop_block(
                     ul_in.data() + ul_insert_offset,
                     desired_ul_input - ul_insert_offset,
                     running,
                     0.0);
+                ul_read_samples += read_count;
+                for (size_t i = ul_insert_offset; i < ul_insert_offset + read_count; ++i) {
+                    ul_nonzero_samples += std::norm(ul_in[i]) > 1.0e-12f;
+                }
             }
 
             std::copy(
@@ -921,6 +929,8 @@ int main(int argc, char** argv) {
         }
     }
 
+    LOG_G_INFO_M(ChannelSim) << "[ChannelSim] uplink read samples=" << ul_read_samples
+                             << ", nonzero samples=" << ul_nonzero_samples;
     LOG_G_INFO_M(ChannelSim) << "[ChannelSim] Stopping. Cleaning up shared memory.";
     if (control_handler) {
         control_handler->stop();

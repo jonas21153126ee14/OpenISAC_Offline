@@ -106,7 +106,6 @@ public:
     // `tx_device_args` is its registry key.
     static void initialize_rx_and_sync(
         const Config& cfg,
-        const radio::TuneRequest& tune_req,
         radio::IDevicePtr tx_device,
         const std::string& tx_device_args,
         std::vector<std::unique_ptr<SensingChannel>>& channels

@@ -234,6 +234,9 @@ public:
         _usrp->set_tx_gain(gain, chan);
         _rf_state.remember_tx_gain(chan, _usrp->get_tx_gain(chan));
     }
+    void set_tx_antenna(const std::string& ant, size_t chan) override {
+        _usrp->set_tx_antenna(ant, chan);
+    }
     void set_rx_gain(double gain, size_t chan) override {
         std::lock_guard<std::mutex> lock(_rf_config_mutex);
         _usrp->set_rx_gain(gain, chan);

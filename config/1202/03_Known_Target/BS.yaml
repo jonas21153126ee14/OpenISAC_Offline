@@ -1,0 +1,168 @@
+# 1202/03_Known_Target: BS. 已知距離靜態目標：至少兩個距離，檢查 range bin.
+# BS RF0 TX/RX + RF0 RX2 = 3.5 GHz IF; BS RF2 RX2 = 5 GHz IF.
+# UE RF0 TX/RX = 3.5 GHz IF. BBox Lite uses LAN TDD control.
+radio:
+  radio_backend: uhd
+rf_sampling:
+  sample_rate: 125000000
+  bandwidth: 100000000
+usrp_device:
+  device_args: type=n3xx, addr=192.168.20.2, master_clock_rate=125e6, num_recv_frames=2048,
+    num_send_frames=2048
+clock_time:
+  clock_source: internal
+  time_source: internal
+ofdm_frame:
+  fft_size: 1024
+  cp_length: 128
+  sync_pos: 1
+  enable_sec_sync_symbol: true
+  enable_cfo_training_sequence: true
+  cfo_training_period_samples: 16
+  num_symbols: 6512
+  sensing_symbol_num: 80
+  zc_root: 29
+  pilot_positions:
+  - 649
+  - 699
+  - 749
+  - 799
+  - 849
+  - 899
+  - 949
+  - 999
+  - 25
+  - 75
+  - 125
+  - 175
+  - 225
+  - 275
+  - 325
+  - 375
+  midframe_pilot_symbols:
+  - 20
+  - 40
+  - 60
+  - 80
+  midframe_pilot_seed: 1296453708
+  dc_null_active_subcarriers: 800
+power_control:
+  enabled: true
+  optimizer_enabled: false
+  dynamic_enabled: false
+  experiment_tx_rms: 0.0
+  plan_id: 120204
+  activation_frame: 0
+  sensing_mode: MF
+  default_constellation: 16QAM
+  default_power_linear: 1.0
+  minimum_average_rate: 4.0
+  ber_threshold: 0.0001
+  coherent_symbols: 80
+downlink:
+  center_freq: 3500000000
+  tx_gain: 0
+  tx_channel: 0
+  wire_format_tx: sc16
+  arq_enabled: false
+  tx_antenna: TX/RX
+uplink:
+  enabled: true
+  duplex_mode: tdd
+  symbol_start: 1628
+  symbol_count: 3256
+  guard_symbols: 1628
+  dl_guard_symbols: 1628
+  idle_waveform: random_qpsk
+  ertm_to_enable: false
+  arq_enabled: false
+  bs_dl_ul_timing_diff: 63
+  rx_channel: 2
+  rx_center_freq: 5000000000
+  rx_antenna: RX2
+  rx_gain: 40.0
+  rx_wire_format: sc16
+  rx_device_args: ''
+  rx_clock_source: ''
+  rx_time_source: ''
+  rx_agc_enable: false
+  equalizer_mode: mmse
+  channel_tracking_mode: pilot_phase
+  equalizer_mag_floor: 1.0e-06
+  channel_tracking_min_pilot_snr: 0.0001
+sensing:
+  receiver: MF
+  rx_wire_format: sc16
+  rx_channel_count: 1
+  rx_channels:
+  - usrp_channel: 0
+    center_freq: 3500000000
+    rx_gain: 30.0
+    alignment: 0
+    rx_antenna: RX2
+    enable_system_delay_estimation: false
+    enable_sensing_output: true
+  range_fft_size: 1024
+  doppler_fft_size: 80
+  output_mode: dense
+  backend_processing_enabled: false
+  symbol_stride: 20
+  symbol_offset: 3
+  paired_frame_queue_size: 64
+  mti_enabled: false
+  view_range_bins: 1024
+  view_doppler_bins: 80
+network_output:
+  udp_input_ip: 0.0.0.0
+  udp_input_port: 50000
+  mono_sensing_ip: 0.0.0.0
+  mono_sensing_port: 8888
+  mono_sensing_output_enabled: true
+  control_port: 9999
+  udp_output_ip: 127.0.0.1
+  udp_output_port: 50003
+cpu_cores:
+  affinity_mode: auto
+  reserved_physical_cores: 2
+logging:
+  default_level: warn
+  timestamps: true
+  force_error: true
+  modules:
+    config: info
+    radio: info
+    sensing: info
+    demod: info
+    mod_profiling: info
+    ul_rx: info
+    ul_tx: info
+offline_recorder:
+  enable: true
+  output_dir: ./data/1202/03_Known_Target/bs
+  dataset_id: 1202_03_known_target_bs_run01
+  node_id: bs0
+  profile: isac_full
+  queue_capacity_frames: 1024
+  start_trigger: immediate
+  start_frame: 0
+  max_frames: 100
+  frame_stride: 1
+  drop_policy: stop_recording
+  yaml_snapshots:
+  - BS.yaml
+  - UE.yaml
+  save_raw_iq: true
+  save_grid: true
+  save_bits: false
+  save_channel: true
+  save_llr: false
+  save_rd: false
+measurement:
+  measurement_enable: false
+  measurement_mode: internal_prbs
+  measurement_run_id: 1202_03_known_target_run01
+  measurement_output_dir: ./data/1202/03_Known_Target/bs_measure
+  measurement_payload_bytes: 256
+  measurement_prbs_seed: 90
+  measurement_packets_per_point: 200
+  measurement_max_packets_per_frame: 4

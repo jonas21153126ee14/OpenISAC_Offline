@@ -2107,6 +2107,9 @@ private:
 
         // N310 bandwidth changes can reinitialize the RFIC. Tune afterwards.
         _tx_dev->set_tx_bandwidth(_cfg.rf_sampling.bandwidth, _cfg.downlink.tx_channel);
+        if (!_cfg.downlink.tx_antenna.empty()) {
+            _tx_dev->set_tx_antenna(_cfg.downlink.tx_antenna, _cfg.downlink.tx_channel);
+        }
         const radio::TuneRequest tune_req(_cfg.downlink.center_freq);
         const radio::TuneResult tx_tune = _tx_dev->set_tx_freq(tune_req, _cfg.downlink.tx_channel);
         LOG_G_INFO_M(Radio) << "Actual TX RF Freq: " << format_freq_hz(tx_tune.actual_rf_freq)
@@ -2133,7 +2136,7 @@ private:
         }
 
         SensingChannel::initialize_rx_and_sync(
-            _cfg, tune_req, _tx_dev, tx_device_args, _sensing_channels);
+            _cfg, _tx_dev, tx_device_args, _sensing_channels);
 
         if (uplink_enabled(_cfg)) {
             _init_uplink_rx(tx_device_args, tx_clock_source, tx_time_source);
@@ -2172,11 +2175,12 @@ private:
             }
         }
 
-        // Full-duplex uplink RX on the BS device. TDD: same carrier as TX.
-        // FDD: the uplink carrier (duplex.ul_center_freq).
-        const double ul_freq = (_cfg.uplink.duplex.mode == DuplexMode::FDD &&
-                                _cfg.uplink.duplex.ul_center_freq > 0.0)
-            ? _cfg.uplink.duplex.ul_center_freq : _cfg.downlink.center_freq;
+        // The BS IF can differ from the UE IF when the external boxes perform
+        // frequency conversion. An unset override keeps the legacy duplex tune.
+        const double ul_freq = bs_uplink_rx_center_freq(_cfg);
+        if (!std::isfinite(ul_freq) || ul_freq <= 0.0) {
+            throw std::runtime_error("Invalid BS uplink RX center frequency");
+        }
         const size_t ul_rx_ch = _cfg.uplink.rx_channel;
         if (!is_sim) {
             const size_t usrp_rx_channels = ul_rx_dev->get_rx_num_channels();
@@ -2189,7 +2193,14 @@ private:
         }
         ul_rx_dev->set_rx_rate(_cfg.rf_sampling.sample_rate);
         ul_rx_dev->set_rx_bandwidth(_cfg.rf_sampling.bandwidth, ul_rx_ch);
-        ul_rx_dev->set_rx_freq(radio::TuneRequest(ul_freq), ul_rx_ch);
+        if (!_cfg.uplink.rx_antenna.empty()) {
+            ul_rx_dev->set_rx_antenna(_cfg.uplink.rx_antenna, ul_rx_ch);
+        }
+        const radio::TuneResult ul_tune = ul_rx_dev->set_rx_freq(
+            radio::TuneRequest(ul_freq), ul_rx_ch);
+        LOG_G_INFO_M(Radio) << "Uplink RX channel " << ul_rx_ch
+                            << " center=" << ul_freq
+                            << " Hz, actual RF=" << ul_tune.actual_rf_freq << " Hz";
         ul_rx_dev->set_rx_gain(_cfg.uplink.rx_gain, ul_rx_ch);
 
         radio::StreamArgs ul_rx_args("fc32", _cfg.uplink.rx_wire_format);

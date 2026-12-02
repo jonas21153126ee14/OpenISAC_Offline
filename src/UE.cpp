@@ -2799,6 +2799,9 @@ private:
         dev_ = _make_device();
         dev_->set_rx_rate(cfg_.rf_sampling.sample_rate);
         dev_->set_rx_bandwidth(cfg_.rf_sampling.bandwidth, cfg_.downlink.rx_channel);
+        if (!cfg_.downlink.rx_antenna.empty()) {
+            dev_->set_rx_antenna(cfg_.downlink.rx_antenna, cfg_.downlink.rx_channel);
+        }
         current_rx_tune_ = dev_->set_rx_freq(radio::TuneRequest(cfg_.downlink.center_freq), cfg_.downlink.rx_channel);
         tune_initialized_ = true;
         dev_->set_rx_freq_correction(0.0);  // reset comm correction (sim); no-op on real
@@ -2867,6 +2870,9 @@ private:
                          << "', no USRP).";
         }
 
+        if (cfg_.uplink.bbox_lite_enabled && !uplink_enabled(cfg_)) {
+            throw std::runtime_error("BBox Lite mode requires an enabled uplink window.");
+        }
         if (uplink_enabled(cfg_)) {
             _init_uplink_tx();
         }
@@ -2874,6 +2880,36 @@ private:
 
     void _init_uplink_tx() {
         const bool is_sim = radio_is_sim(cfg_);
+        if (cfg_.uplink.bbox_lite_enabled) {
+            if (cfg_.uplink.duplex.mode != DuplexMode::TDD ||
+                cfg_.uplink.tx_channel != cfg_.downlink.rx_channel ||
+                cfg_.downlink.rx_antenna != "TX/RX" ||
+                !dev_->supports(radio::Capability::TimedTx)) {
+                throw std::runtime_error(
+                    "BBox Lite mode requires TDD, shared UE TX/RX channel, "
+                    "rx_antenna=TX/RX, and timed TX.");
+            }
+            const double symbol_ms = 1000.0 *
+                static_cast<double>(cfg_.ofdm.fft_size + cfg_.ofdm.cp_length) /
+                cfg_.rf_sampling.sample_rate;
+            const auto& d = cfg_.uplink.duplex;
+            const size_t trailing = cfg_.ofdm.num_symbols -
+                _duplex_layout.ul_start - _duplex_layout.ul_count;
+            const double dl_to_ul_ms =
+                static_cast<double>(cfg_.uplink.bbox_lite_switch_timeout_ms +
+                                    cfg_.uplink.bbox_lite_settle_ms +
+                                    cfg_.uplink.bbox_lite_tx_warmup_ms);
+            const double ul_to_dl_ms =
+                static_cast<double>(cfg_.uplink.bbox_lite_switch_timeout_ms +
+                                    cfg_.uplink.bbox_lite_settle_ms);
+            if (d.ul_guard_symbols * symbol_ms <= dl_to_ul_ms ||
+                trailing * symbol_ms <= ul_to_dl_ms ||
+                d.dl_guard_symbols != trailing ||
+                cfg_.uplink.bbox_lite_switch_timeout_ms == 0) {
+                throw std::runtime_error(
+                    "BBox Lite TDD guards are shorter than switch/settle/warmup time.");
+            }
+        }
         // Full-duplex uplink TX on the UE device. TDD: same carrier as RX.
         // FDD: the uplink carrier (duplex.ul_center_freq).
         const double ul_freq = (cfg_.uplink.duplex.mode == DuplexMode::FDD &&
@@ -2881,6 +2917,9 @@ private:
             ? cfg_.uplink.duplex.ul_center_freq : cfg_.downlink.center_freq;
         dev_->set_tx_rate(cfg_.rf_sampling.sample_rate);
         dev_->set_tx_bandwidth(cfg_.rf_sampling.bandwidth, cfg_.uplink.tx_channel);
+        if (!cfg_.uplink.tx_antenna.empty()) {
+            dev_->set_tx_antenna(cfg_.uplink.tx_antenna, cfg_.uplink.tx_channel);
+        }
         current_ul_tx_tune_ = dev_->set_tx_freq(radio::TuneRequest(ul_freq), cfg_.uplink.tx_channel);
         if (dev_->supports(radio::Capability::HardwareGain)) {
             const radio::GainRange tx_gain_range = dev_->get_tx_gain_range(cfg_.uplink.tx_channel);
@@ -2906,6 +2945,16 @@ private:
         tx_args.args["sim_suffix"] = "ul.tx";
         tx_args.channels = {cfg_.uplink.tx_channel};
         _uplink_tx = std::make_unique<UplinkTxEngine>(cfg_);
+        if (cfg_.uplink.bbox_lite_enabled) {
+            auto bridge = std::make_shared<BBoxLiteBridge>(
+                cfg_.uplink.bbox_lite_bridge_host,
+                cfg_.uplink.bbox_lite_bridge_port,
+                cfg_.uplink.bbox_lite_switch_timeout_ms);
+            if (!bridge->set_mode(false)) {
+                throw std::runtime_error("BBox Lite bridge failed to confirm initial RX mode.");
+            }
+            _uplink_tx->set_bbox_bridge(dev_, std::move(bridge));
+        }
         _uplink_tx->set_offline_recorder(&_offline_recorder);
         auto uplink_stream = dev_->get_tx_stream(tx_args);
         if (_clock_rx) {

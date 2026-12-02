@@ -181,6 +181,7 @@ private:
  */
 struct SensingRxChannelConfig {
     uint32_t usrp_channel = 0;          // USRP RX channel index
+    double center_freq = 0.0;           // Hz; 0 inherits downlink.center_freq
     std::string device_args = "";       // Optional per-channel USRP args
     std::string clock_source = "";      // Optional per-channel USRP clock/REF source override
     std::string time_source = "";       // Optional per-channel USRP time/PPS source override
@@ -271,6 +272,7 @@ struct SimConfig {
     std::vector<SimTarget> bistatic_targets;   // Scatterers for the bistatic (comm) channel; empty => reuse `targets`
     std::string steering_override_file = "";   // Optional [num_targets x num_rx_channels] complex<float> matrix
     size_t ring_capacity_samples = 1u << 22;   // Per-stream shm ring capacity (complex<float> samples)
+    size_t max_chunk_samples = 0; // 0 uses one frame; smaller chunks expose finer simulated radio time
 };
 
 /**
@@ -386,6 +388,7 @@ struct DuplexConfig {
     size_t ul_symbol_start = 90;    // TDD: first uplink OFDM symbol within a frame
     size_t ul_symbol_count = 10;    // TDD: number of uplink symbols (0 => uplink disabled)
     size_t ul_guard_symbols = 1;    // TDD: guard symbols at the DL->UL boundary (within the UL range)
+    size_t dl_guard_symbols = 0;    // TDD: blank symbols after UL, before the next DL frame
     double ul_center_freq = 2.5e9;  // FDD: uplink carrier frequency in Hz; TDD ignored
 };
 
@@ -1169,11 +1172,13 @@ struct DownlinkConfig {
     double center_freq = 2.4e9;        // Downlink RF center frequency
     double tx_gain = 0.0;              // BS downlink TX gain
     uint32_t tx_channel = 0;           // BS downlink TX channel index
+    std::string tx_antenna = "";       // BS TX port; empty keeps the UHD default
     std::string tx_device_args = "";
     std::string tx_clock_source = "";
     std::string tx_time_source = "";
     std::string wire_format_tx = "sc16";
     size_t rx_channel = 0;             // UE downlink RX channel index
+    std::string rx_antenna = "";       // UE RX port, e.g. TX/RX on N310
     std::string rx_wire_format = "sc16"; // UE downlink RX wire format
     EqualizerConfig equalizer;
 };
@@ -1186,6 +1191,12 @@ struct DownlinkPipelineConfig {
 struct UplinkConfig {
     bool enabled = false;               // UE->BS uplink master switch
     DuplexConfig duplex;                // Duplexing (TDD/FDD) + uplink frame structure
+    bool bbox_lite_enabled = false;     // UE LAN bridge controls external T/R switch
+    std::string bbox_lite_bridge_host = "127.0.0.1";
+    uint16_t bbox_lite_bridge_port = 19028;
+    uint32_t bbox_lite_switch_timeout_ms = 1000;
+    uint32_t bbox_lite_settle_ms = 0;
+    uint32_t bbox_lite_tx_warmup_ms = 0;
     int32_t bs_dl_ul_timing_diff = 63; // BS: uplink-RX window offset relative to the TX frame anchor (samples)
     int32_t ue_timing_advance = 63;    // UE: uplink-TX window advance relative to the RX frame anchor (samples)
     std::string idle_waveform = kUplinkIdleWaveformRandomQpsk; // UE idle UL payload RE: zero or random_qpsk
@@ -1201,12 +1212,15 @@ struct UplinkConfig {
     size_t ertm_report_interval_frames = 32; // BS eRTM payload cadence in TX frames
     double rx_gain = 0.0;              // BS uplink RX gain
     size_t rx_channel = 0;             // BS uplink RX channel index
+    double rx_center_freq = 0.0;       // BS RX IF in Hz; 0 inherits duplex/downlink frequency
+    std::string rx_antenna = "";       // BS UL RX port, e.g. RX2 on N310
     std::string rx_wire_format = "sc16"; // BS uplink RX wire format
     std::string rx_device_args = "";   // BS uplink RX device args override (empty = shared TX device)
     std::string rx_clock_source = "";  // BS uplink RX clock source override (empty = TX clock source)
     std::string rx_time_source = "";   // BS uplink RX time source override (empty = TX time source)
     double tx_gain = 0.0;              // UE uplink TX gain
     uint32_t tx_channel = 0;           // UE uplink TX channel index
+    std::string tx_antenna = "";       // UE TX port; empty keeps the UHD default
     std::string wire_format_tx = "sc16"; // UE uplink TX wire format
     EqualizerConfig equalizer;         // BS uplink equalizer/tracking
 };
@@ -1438,6 +1452,20 @@ struct Config {
     }
 };
 
+inline double bs_uplink_rx_center_freq(const Config& cfg) {
+    if (cfg.uplink.rx_center_freq != 0.0) return cfg.uplink.rx_center_freq;
+    if (cfg.uplink.duplex.mode == DuplexMode::FDD &&
+        cfg.uplink.duplex.ul_center_freq > 0.0) {
+        return cfg.uplink.duplex.ul_center_freq;
+    }
+    return cfg.downlink.center_freq;
+}
+
+inline double bs_sensing_rx_center_freq(
+    const Config& cfg, const SensingRxChannelConfig& channel) {
+    return channel.center_freq != 0.0 ? channel.center_freq : cfg.downlink.center_freq;
+}
+
 inline bool uplink_self_channel_debug_enabled(const Config& cfg) {
     return cfg.uplink.debug_self_channel && cfg.uplink.duplex.mode != DuplexMode::FDD;
 }
@@ -1524,6 +1552,7 @@ struct DuplexFrameLayout {
     size_t ul_start = 0;     // TDD: first symbol of the uplink range
     size_t ul_count = 0;     // TDD: uplink range length (includes guard)
     size_t ul_guard = 0;     // TDD: leading guard symbols within the uplink range
+    size_t dl_guard = 0;     // TDD: trailing guard symbols after the uplink range
     bool uplink_enabled = false;
     std::vector<uint8_t> symbol_is_uplink; // TDD per-symbol UL-data mask (size num_symbols)
     std::vector<uint8_t> symbol_is_guard;  // TDD per-symbol guard mask (size num_symbols)
@@ -1578,6 +1607,7 @@ inline DuplexFrameLayout build_duplex_frame_layout(const Config& cfg) {
     size_t ul_start = cfg.uplink.duplex.ul_symbol_start;
     size_t ul_count = cfg.uplink.duplex.ul_symbol_count;
     size_t ul_guard = cfg.uplink.duplex.ul_guard_symbols;
+    const size_t dl_guard = cfg.uplink.duplex.dl_guard_symbols;
 
     if (ul_count == 0) {
         layout.uplink_enabled = false;   // uplink disabled
@@ -1601,10 +1631,14 @@ inline DuplexFrameLayout build_duplex_frame_layout(const Config& cfg) {
         layout.warning = "uplink guard exceeds uplink range; clamped";
         ul_guard = ul_count;
     }
+    if (dl_guard > cfg.ofdm.num_symbols - (ul_start + ul_count)) {
+        throw std::runtime_error("TDD dl_guard_symbols overlaps the uplink range.");
+    }
 
     layout.ul_start = ul_start;
     layout.ul_count = ul_count;
     layout.ul_guard = ul_guard;
+    layout.dl_guard = dl_guard;
     layout.uplink_enabled = (ul_count > ul_guard);
 
     layout.symbol_is_uplink.assign(cfg.ofdm.num_symbols, 0);
@@ -1621,6 +1655,9 @@ inline DuplexFrameLayout build_duplex_frame_layout(const Config& cfg) {
             }
             layout.symbol_is_uplink[s] = 1;         // uplink data symbols
         }
+    }
+    for (size_t s = cfg.ofdm.num_symbols - dl_guard; s < cfg.ofdm.num_symbols; ++s) {
+        layout.symbol_is_guard[s] = 1;
     }
     return layout;
 }
@@ -2608,7 +2645,7 @@ inline std::uint64_t communication_csi_waveform_id(const Config& cfg) {
     add(cfg.ofdm.cfo_training_period_samples);add(cfg.ofdm.midframe_pilot_seed);
     if (cfg.ofdm.pilot_frame_id_enabled) add(0x50494c4f54494401ULL);
     add(static_cast<std::uint64_t>(cfg.uplink.duplex.mode));
-    add(cfg.uplink.duplex.ul_symbol_start);add(cfg.uplink.duplex.ul_symbol_count);add(cfg.uplink.duplex.ul_guard_symbols);
+    add(cfg.uplink.duplex.ul_symbol_start);add(cfg.uplink.duplex.ul_symbol_count);add(cfg.uplink.duplex.ul_guard_symbols);add(cfg.uplink.duplex.dl_guard_symbols);
     add(static_cast<std::uint64_t>(std::llround(cfg.rf_sampling.sample_rate)));
     add(static_cast<std::uint64_t>(std::llround(cfg.downlink.center_freq)));
     for(auto k:cfg.ofdm.pilot_positions)add(k);
@@ -2795,6 +2832,7 @@ inline void emit_simulation_config(YAML::Emitter& out, const Config& cfg) {
     out << YAML::Key << "array_spacing_m" << YAML::Value << sim.array_spacing_m;
     out << YAML::Key << "array_spacing_lambda" << YAML::Value << sim.array_spacing_lambda;
     out << YAML::Key << "ring_capacity_samples" << YAML::Value << sim.ring_capacity_samples;
+    out << YAML::Key << "max_chunk_samples" << YAML::Value << sim.max_chunk_samples;
     out << YAML::Key << "steering_override_file" << YAML::Value << sim.steering_override_file;
     out << YAML::Key << "comm_multipath_taps" << YAML::Value << YAML::BeginSeq;
     for (const auto& tap : sim.comm_multipath_taps) {
@@ -2875,6 +2913,7 @@ inline void load_simulation_config(const YAML::Node& config, Config& cfg) {
         if (sim_node["array_spacing_m"]) sim.array_spacing_m = sim_node["array_spacing_m"].as<double>();
         if (sim_node["array_spacing_lambda"]) sim.array_spacing_lambda = sim_node["array_spacing_lambda"].as<double>();
         if (sim_node["ring_capacity_samples"]) sim.ring_capacity_samples = sim_node["ring_capacity_samples"].as<size_t>();
+        if (sim_node["max_chunk_samples"]) sim.max_chunk_samples = sim_node["max_chunk_samples"].as<size_t>();
         if (sim_node["steering_override_file"]) sim.steering_override_file = sim_node["steering_override_file"].as<std::string>();
         auto load_tap_seq = [](const YAML::Node& seq, std::vector<SimMultipathTap>& out_list) {
             out_list.clear();
@@ -2917,6 +2956,7 @@ inline void load_simulation_config(const YAML::Node& config, Config& cfg) {
 //     symbol_start: <size_t>     # TDD: first uplink OFDM symbol
 //     symbol_count: <size_t>     # TDD: uplink symbol count (0 => uplink off)
 //     guard_symbols: <size_t>    # TDD: guard symbols at the DL->UL boundary
+//     dl_guard_symbols: <size_t> # TDD: guard symbols at the UL->DL boundary
 //     center_freq: <double>      # FDD only: uplink carrier (Hz)
 //   bs_dl_ul_timing_diff: <int>  # BS startup default (samples)
 //   ue_timing_advance: <int>     # UE startup default (samples)
@@ -2938,6 +2978,16 @@ inline void load_duplex_config(const YAML::Node& config, Config& cfg) {
         if (ul["symbol_start"]) cfg.uplink.duplex.ul_symbol_start = ul["symbol_start"].as<size_t>();
         if (ul["symbol_count"]) cfg.uplink.duplex.ul_symbol_count = ul["symbol_count"].as<size_t>();
         if (ul["guard_symbols"]) cfg.uplink.duplex.ul_guard_symbols = ul["guard_symbols"].as<size_t>();
+        if (ul["dl_guard_symbols"]) cfg.uplink.duplex.dl_guard_symbols = ul["dl_guard_symbols"].as<size_t>();
+        const YAML::Node bbox = ul["bbox_lite"];
+        if (bbox && bbox.IsMap()) {
+            if (bbox["enabled"]) cfg.uplink.bbox_lite_enabled = bbox["enabled"].as<bool>();
+            if (bbox["bridge_host"]) cfg.uplink.bbox_lite_bridge_host = bbox["bridge_host"].as<std::string>();
+            if (bbox["bridge_port"]) cfg.uplink.bbox_lite_bridge_port = bbox["bridge_port"].as<uint16_t>();
+            if (bbox["switch_timeout_ms"]) cfg.uplink.bbox_lite_switch_timeout_ms = bbox["switch_timeout_ms"].as<uint32_t>();
+            if (bbox["settle_ms"]) cfg.uplink.bbox_lite_settle_ms = bbox["settle_ms"].as<uint32_t>();
+            if (bbox["tx_warmup_ms"]) cfg.uplink.bbox_lite_tx_warmup_ms = bbox["tx_warmup_ms"].as<uint32_t>();
+        }
         if (cfg.uplink.duplex.mode == DuplexMode::FDD && ul["center_freq"]) {
             cfg.uplink.duplex.ul_center_freq = ul["center_freq"].as<double>();
         }
@@ -4201,6 +4251,7 @@ inline bool load_bs_config_from_yaml(Config& cfg, const std::string& filepath) {
             for (const auto& node : sensing["rx_channels"]) {
                 SensingRxChannelConfig ch;
                 if (node["usrp_channel"]) ch.usrp_channel = node["usrp_channel"].as<uint32_t>();
+                if (node["center_freq"]) ch.center_freq = node["center_freq"].as<double>();
                 if (node["device_args"]) ch.device_args = node["device_args"].as<std::string>();
                 if (node["clock_source"]) ch.clock_source = node["clock_source"].as<std::string>();
                 if (node["time_source"]) ch.time_source = node["time_source"].as<std::string>();
@@ -4236,6 +4287,7 @@ inline bool load_bs_config_from_yaml(Config& cfg, const std::string& filepath) {
         config_detail::load_value(downlink, "center_freq", cfg.downlink.center_freq);
         config_detail::load_value(downlink, "tx_gain", cfg.downlink.tx_gain);
         config_detail::load_value(downlink, "tx_channel", cfg.downlink.tx_channel);
+        config_detail::load_value(downlink, "tx_antenna", cfg.downlink.tx_antenna);
         config_detail::load_value(downlink, "tx_device_args", cfg.downlink.tx_device_args);
         config_detail::load_value(downlink, "tx_clock_source", cfg.downlink.tx_clock_source);
         config_detail::load_value(downlink, "tx_time_source", cfg.downlink.tx_time_source);
@@ -4247,6 +4299,8 @@ inline bool load_bs_config_from_yaml(Config& cfg, const std::string& filepath) {
 
         config_detail::load_value(uplink, "rx_gain", cfg.uplink.rx_gain);
         config_detail::load_value(uplink, "rx_channel", cfg.uplink.rx_channel);
+        config_detail::load_value(uplink, "rx_center_freq", cfg.uplink.rx_center_freq);
+        config_detail::load_value(uplink, "rx_antenna", cfg.uplink.rx_antenna);
         config_detail::load_value(uplink, "rx_wire_format", cfg.uplink.rx_wire_format);
         config_detail::load_value(uplink, "rx_device_args", cfg.uplink.rx_device_args);
         config_detail::load_value(uplink, "rx_clock_source", cfg.uplink.rx_clock_source);
@@ -4725,6 +4779,7 @@ inline bool load_ue_config_from_yaml(Config& cfg, const std::string& filepath) {
         config_detail::load_value(downlink, "center_freq", cfg.downlink.center_freq);
         config_detail::load_value(downlink, "rx_wire_format", cfg.downlink.rx_wire_format);
         config_detail::load_value(downlink, "rx_channel", cfg.downlink.rx_channel);
+        config_detail::load_value(downlink, "rx_antenna", cfg.downlink.rx_antenna);
         config_detail::load_value(downlink, "equalizer_mode", cfg.downlink.equalizer.equalizer_mode);
         if (downlink["channel_tracking_mode"]) {
             cfg.downlink.equalizer.channel_tracking_mode = normalize_channel_tracking_mode_string(
@@ -4736,6 +4791,7 @@ inline bool load_ue_config_from_yaml(Config& cfg, const std::string& filepath) {
 
         config_detail::load_value(uplink, "tx_gain", cfg.uplink.tx_gain);
         config_detail::load_value(uplink, "tx_channel", cfg.uplink.tx_channel);
+        config_detail::load_value(uplink, "tx_antenna", cfg.uplink.tx_antenna);
         config_detail::load_value(uplink, "wire_format_tx", cfg.uplink.wire_format_tx);
 
         config_detail::load_value(sync, "sync_queue_size", cfg.sync_tracking.sync_queue_size);

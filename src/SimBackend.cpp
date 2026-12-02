@@ -289,7 +289,8 @@ TuneResult SimDevice::set_rx_freq(const TuneRequest& req, size_t /*chan*/) {
     }
     TuneResult r;
     r.target_rf_freq = req.target_freq != 0.0 ? req.target_freq : _center_freq;
-    r.actual_rf_freq = _center_freq;
+    r.actual_rf_freq = (req.rf_freq_policy == TunePolicy::Manual)
+        ? req.rf_freq : r.target_rf_freq;
     r.target_dsp_freq = req.dsp_freq;
     r.actual_dsp_freq = dsp;
     return r;

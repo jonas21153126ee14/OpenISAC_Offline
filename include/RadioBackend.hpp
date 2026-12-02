@@ -111,6 +111,7 @@ public:
 
     // Gain. No-ops on backends without HardwareGain.
     virtual void set_tx_gain(double /*gain*/, size_t /*chan*/ = 0) {}
+    virtual void set_tx_antenna(const std::string& /*ant*/, size_t /*chan*/ = 0) {}
     virtual void set_rx_gain(double /*gain*/, size_t /*chan*/ = 0) {}
     virtual double get_rx_gain(size_t /*chan*/ = 0) const { return 0.0; }
     virtual GainRange get_tx_gain_range(size_t /*chan*/ = 0) const { return GainRange{}; }
