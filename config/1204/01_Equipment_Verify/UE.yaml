@@ -1,0 +1,185 @@
+# 1204/01_Equipment_Verify: UE. 設備驗證：同步、雙向封包、BER/PER 與 DL CSI 回傳.
+# BS RF0 TX/RX + RF0 RX2 = 3.5 GHz IF; BS RF2 RX2 = 5 GHz IF.
+# UE RF0 TX/RX = 3.5 GHz IF. BBox Lite uses LAN TDD control.
+radio:
+  radio_backend: uhd
+rf_sampling:
+  sample_rate: 125000000
+  bandwidth: 100000000
+  rx_agc_enable: false
+  rx_gain: 40
+usrp_device:
+  device_args: type=n3xx, addr=192.168.20.2, master_clock_rate=125e6, num_recv_frames=2048,
+    num_send_frames=2048
+clock_time:
+  clock_source: internal
+  time_source: internal
+ofdm_frame:
+  fft_size: 1250
+  cp_length: 128
+  sync_pos: 1
+  enable_sec_sync_symbol: false
+  enable_cfo_training_sequence: true
+  cfo_training_period_samples: 25
+  num_symbols: 5440
+  sensing_symbol_num: 80
+  frame_queue_size: 2
+  zc_root: 29
+  pilot_positions:
+  - 875
+  - 925
+  - 975
+  - 1025
+  - 1075
+  - 1125
+  - 1175
+  - 1225
+  - 25
+  - 75
+  - 125
+  - 175
+  - 225
+  - 275
+  - 325
+  - 375
+  midframe_pilot_symbols:
+  - 20
+  - 40
+  - 60
+  - 80
+  midframe_pilot_seed: 1296453708
+  dc_null_active_subcarriers: 1000
+power_control:
+  optimizer_communication_csi_source: downlink_feedback
+  csi_feedback_interval_frames: 128
+  communication_csi_max_age_frames: 512
+  communication_csi_max_age_ms: 2000.0
+  csi_feedback_group_size: 16
+  enabled: true
+  optimizer_enabled: false
+  dynamic_enabled: true
+  dynamic_announcement_only: false
+  dynamic_announcement_interval_frames: 16
+  dynamic_maximum_announcement_retries: 0
+  dynamic_minimum_announcements: 3
+  dynamic_announcement_guard_frames: 64
+  experiment_tx_rms: 0.0
+downlink:
+  center_freq: 3500000000
+  rx_wire_format: sc16
+  rx_channel: 0
+  rx_antenna: TX/RX
+  equalizer_mode: mmse
+  channel_tracking_mode: pilot_phase
+  equalizer_mag_floor: 1e-06
+  channel_tracking_min_pilot_snr: 0.0001
+  arq_enabled: false
+uplink:
+  enabled: true
+  duplex_mode: tdd
+  symbol_start: 1360
+  symbol_count: 2720
+  guard_symbols: 1360
+  dl_guard_symbols: 1360
+  bbox_lite:
+    enabled: true
+    bridge_host: 127.0.0.1
+    bridge_port: 19028
+    switch_timeout_ms: 10
+    settle_ms: 3
+    tx_warmup_ms: 1
+  idle_waveform: random_qpsk
+  ertm_to_enable: false
+  arq_enabled: false
+  ue_timing_advance: 63
+  tx_channel: 0
+  tx_gain: 40
+  wire_format_tx: sc16
+  tx_antenna: TX/RX
+sync_tracking:
+  independent_clock_tracking: true
+  clock_tracking_update_frames: 8
+  clock_cfo_ema_alpha: 0.25
+  clock_sro_ema_alpha: 0.1
+  clock_max_sro_ppm: 200.0
+  sync_queue_size: 8
+  sync_cfo_alias_search_range_hz: 100000.0
+  reset_hold_s: 0.5
+  software_sync: true
+  predictive_delay: false
+  hardware_sync: false
+  desired_peak_pos: 20
+sensing:
+  receiver: MF
+  bi_enabled: false
+  backend_processing_enabled: false
+  range_fft_size: 1250
+  doppler_fft_size: 80
+network_output:
+  udp_output_ip: 127.0.0.1
+  udp_output_port: 50001
+  udp_egress_pacer_enabled: false
+  bi_sensing_output_enabled: false
+  control_port: 10001
+  channel_ip: 0.0.0.0
+  channel_port: 12348
+  pdf_ip: 0.0.0.0
+  pdf_port: 12349
+  constellation_ip: 0.0.0.0
+  constellation_port: 12346
+  udp_input_ip: 0.0.0.0
+  udp_input_port: 50002
+cpu_cores:
+  affinity_mode: auto
+  reserved_physical_cores: 2
+logging:
+  default_level: warn
+  timestamps: true
+  force_error: true
+  modules:
+    config: info
+    radio: info
+    sensing: info
+    demod: info
+    mod_profiling: info
+    ul_rx: info
+    ul_tx: info
+runtime:
+  default_out_ip: 127.0.0.1
+  vofa_debug_ip: ''
+  vofa_debug_port: 12347
+offline_recorder:
+  enable: true
+  output_dir: ./data/1204/01_Equipment_Verify/ue
+  dataset_id: 1204_01_equipment_verify_ue_run01
+  node_id: ue0
+  profile: isac_full
+  queue_capacity_frames: 8
+  start_trigger: first_payload
+  start_frame: 0
+  max_frames: 4
+  frame_stride: 1
+  drop_policy: stop_recording
+  capture_pre_sync_raw_iq: false
+  pre_sync_start_batch: 0
+  pre_sync_max_batches: 32
+  pre_sync_batch_stride: 1
+  pre_sync_stop_after_normal: false
+  save_raw_iq: false
+  yaml_snapshots:
+  - config/1204/01_Equipment_Verify/BS.yaml
+  - config/1204/01_Equipment_Verify/UE.yaml
+  save_grid: false
+  save_bits: true
+  save_channel: true
+  save_llr: true
+  save_rd: false
+measurement:
+  measurement_enable: true
+  measurement_mode: internal_prbs
+  measurement_run_id: 1204_01_equipment_verify_run01
+  measurement_output_dir: ./data/1204/01_Equipment_Verify/ue_measure
+  measurement_payload_bytes: 256
+  measurement_prbs_seed: 90
+  measurement_packets_per_point: 2004
+  measurement_max_packets_per_frame: 4

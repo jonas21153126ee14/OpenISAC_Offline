@@ -240,7 +240,8 @@ openisac::offline::RecorderSessionInfo make_ue_recorder_session_info(const Confi
  */
 class UEEngine {
 public:
-    explicit UEEngine(const Config& cfg)
+    explicit UEEngine(const Config& cfg,
+                      std::chrono::steady_clock::time_point startup_begin = std::chrono::steady_clock::now())
         : cfg_(cfg),
           _offline_recorder(cfg.offline_recorder, make_ue_recorder_session_info(cfg)),
           _measurement_enabled(measurement_mode_enabled(cfg)),
@@ -317,21 +318,21 @@ public:
               frame.Alignment = 0;
               return frame;
           }),
-          _llr_pool(32, [&cfg]() {
+          _llr_pool(cfg.ldpc.fixed_point ? 0 : 32, [&cfg]() {
               const DataResourceGridLayout layout = build_data_resource_grid_layout(cfg);
               const size_t bits_per_re =
                   power_control_modem_enabled(cfg.power_control) ? 8U : 2U;
               return AlignedFloatVector(
                   layout.payload_re_count * bits_per_re);
           }),
-          _llr_pool_i16(32, [&cfg]() {
+          _llr_pool_i16(cfg.ldpc.fixed_point ? 32 : 0, [&cfg]() {
               const DataResourceGridLayout layout = build_data_resource_grid_layout(cfg);
               const size_t bits_per_re =
                   power_control_modem_enabled(cfg.power_control) ? 8U : 2U;
               return LDPCCodec::AlignedShortVector(
                   layout.payload_re_count * bits_per_re);
           }),
-          _sensing_frame_pool(32, [&cfg]() {
+          _sensing_frame_pool(cfg.sensing.bi_enabled ? 32 : 0, [&cfg]() {
               SensingFrame frame;
               frame.rx_symbols.resize(cfg.ofdm.num_symbols);
               frame.tx_symbols.resize(cfg.ofdm.num_symbols);
@@ -353,6 +354,9 @@ public:
           _sync_search_gain_sweep(cfg),
           _reset_hold_frames(reset_hold_frames_from_cfg(cfg)),
           _akf(make_akf_params(cfg), frame_duration_from_cfg(cfg)) {
+        const auto member_init_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now() - startup_begin).count();
+        std::cerr << "[UE startup] member initialization: " << member_init_ms << " ms\n";
         if (power_control_dynamic_mode_enabled(cfg_.power_control)) {
             _phase4_plan_controller = std::make_unique<
                 openisac::power_control::Phase4UePlanController>(
@@ -360,7 +364,11 @@ public:
             LOG_G_INFO_M(Config)
                 << "[Power_Control_Phase4] dynamic UE plan receiver enabled";
         }
+        const auto ldpc_begin = std::chrono::steady_clock::now();
         _init_cpu_ldpc_workers();
+        const auto ldpc_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now() - ldpc_begin).count();
+        std::cerr << "[UE startup] LDPC workers: " << ldpc_ms << " ms\n";
         _bit_interleaver = std::make_unique<BitBlockInterleaver>(
             _cpu_ldpc_contexts.front()->decoder.get_N(), 21);
         _measurement_active_epoch_id.store(0, std::memory_order_relaxed);
@@ -381,8 +389,12 @@ public:
 
         init_radio();
         init_filter();
+        const auto fftw_begin = std::chrono::steady_clock::now();
         prepare_fftw();
         _init_cpu_demod_workers();
+        const auto fftw_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now() - fftw_begin).count();
+        std::cerr << "[UE startup] FFTW and demod workers: " << fftw_ms << " ms\n";
         init_zmq_publishers();
         if (cfg_.sync_tracking.hardware_sync) {
             _hw_sync = std::make_unique<HardwareSyncController>(cfg_.sync_tracking.hardware_sync_tty);
@@ -401,7 +413,11 @@ public:
         init_sensing();
         // Initialize data processing
         init_data_processing();
+        const auto prefill_begin = std::chrono::steady_clock::now();
         _prefill_pools_for_topology();
+        const auto prefill_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now() - prefill_begin).count();
+        std::cerr << "[UE startup] pool prefill: " << prefill_ms << " ms\n";
         _register_commands();
     }
 
@@ -2796,7 +2812,13 @@ private:
     // Hardware-only behavior is gated on IDevice capability queries.
     void init_radio() {
         const bool is_sim = radio_is_sim(cfg_);
+        const auto radio_init_start = std::chrono::steady_clock::now();
         dev_ = _make_device();
+        if (!is_sim) {
+            const auto device_make_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::steady_clock::now() - radio_init_start).count();
+            std::cerr << "[UE startup] UHD device creation: " << device_make_ms << " ms\n";
+        }
         dev_->set_rx_rate(cfg_.rf_sampling.sample_rate);
         dev_->set_rx_bandwidth(cfg_.rf_sampling.bandwidth, cfg_.downlink.rx_channel);
         if (!cfg_.downlink.rx_antenna.empty()) {
@@ -2876,6 +2898,9 @@ private:
         if (uplink_enabled(cfg_)) {
             _init_uplink_tx();
         }
+        const auto radio_init_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now() - radio_init_start).count();
+        std::cerr << "[UE startup] radio initialization: " << radio_init_ms << " ms\n";
     }
 
     void _init_uplink_tx() {
@@ -7855,8 +7880,15 @@ int UHD_SAFE_MAIN(int argc, char*[]) {
     // Load FFTW wisdom
     FFTWManager::import_wisdom();
 
+    const auto startup_begin = std::chrono::steady_clock::now();
     UEEngine receiver(cfg);
+    const auto constructor_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now() - startup_begin).count();
+    std::cerr << "[UE startup] engine construction: " << constructor_ms << " ms\n";
     receiver.start();
+    const auto stream_start_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now() - startup_begin).count();
+    std::cerr << "[UE startup] stream start total: " << stream_start_ms << " ms\n";
     bind_current_thread_to_main_core(cfg);
     
     while (!stop_signal.load()) {
