@@ -1,0 +1,226 @@
+# 1204_01 ChannelSimulator profile for BS.
+# Start ChannelSimulator, UE, and BS with both YAMLs in their shared working directory.
+# ChannelSimulator reads BS.yaml for the simulated channel. No BBox bridge is needed.
+radio:
+  radio_backend: sim
+rf_sampling:
+  sample_rate: 125000000
+  bandwidth: 100000000
+usrp_device: {}
+clock_time:
+  clock_source: internal
+  time_source: internal
+ofdm_frame:
+  fft_size: 1250
+  cp_length: 128
+  sync_pos: 1
+  enable_sec_sync_symbol: false
+  enable_cfo_training_sequence: true
+  cfo_training_period_samples: 25
+  num_symbols: 5440
+  sensing_symbol_num: 80
+  zc_root: 29
+  pilot_positions:
+  - 875
+  - 925
+  - 975
+  - 1025
+  - 1075
+  - 1125
+  - 1175
+  - 1225
+  - 25
+  - 75
+  - 125
+  - 175
+  - 225
+  - 275
+  - 325
+  - 375
+  midframe_pilot_symbols:
+  - 20
+  - 40
+  - 60
+  - 80
+  midframe_pilot_seed: 1296453708
+  dc_null_active_subcarriers: 1000
+power_control:
+  optimizer_communication_csi_source: downlink_feedback
+  csi_feedback_interval_frames: 128
+  communication_csi_max_age_frames: 512
+  communication_csi_max_age_ms: 2000.0
+  csi_feedback_group_size: 16
+  enabled: true
+  optimizer_enabled: true
+  optimizer_sensing_mode: MF
+  optimizer_sensing_csi_source: analytic
+  optimizer_monostatic_only: false
+  optimizer_standalone_monostatic: false
+  optimizer_average_power: 1.0
+  optimizer_peak_power: 1.0
+  optimizer_minimum_average_rate: 1.0
+  optimizer_ber_threshold: 0.0001
+  optimizer_coherent_symbols: 80
+  optimizer_sensing_noise: 0.0094
+  optimizer_max_solve_ms: 200.0
+  optimizer_bilevel_max_iterations: 100
+  optimizer_dual_search_rate_samples: 31
+  optimizer_dual_search_power_samples: 41
+  csi_ewma_alpha: 0.25
+  csi_min_observations: 8
+  optimizer_update_interval_frames: 128
+  csi_normalize_mean_gain: true
+  csi_target_mean_gain: 1.0
+  csi_channel_gain_floor: 1.0e-06
+  optimizer_monostatic_channel: 0
+  optimizer_activation_lead_frames: 64
+  optimizer_plan_id_base: 3000
+  dynamic_enabled: true
+  dynamic_announcement_only: false
+  dynamic_announcement_interval_frames: 16
+  dynamic_maximum_announcement_retries: 0
+  dynamic_minimum_announcements: 3
+  dynamic_announcement_guard_frames: 64
+  experiment_tx_rms: 0.0
+  optimizer_communication_noise: 0.0094
+  optimizer_joint_csi_max_age_frames: 128
+  optimizer_allowed_constellations:
+  - QPSK
+  optimizer_power_policy: uniform
+downlink:
+  center_freq: 3500000000
+  tx_gain: 40
+  tx_channel: 0
+  wire_format_tx: sc16
+  arq_enabled: false
+  tx_antenna: TX/RX
+uplink:
+  enabled: true
+  duplex_mode: tdd
+  symbol_start: 1360
+  symbol_count: 2720
+  guard_symbols: 1360
+  dl_guard_symbols: 1360
+  idle_waveform: random_qpsk
+  ertm_to_enable: false
+  arq_enabled: false
+  bs_dl_ul_timing_diff: 0
+  rx_channel: 2
+  rx_center_freq: 5000000000
+  rx_antenna: RX2
+  rx_gain: 40.0
+  rx_wire_format: sc16
+  rx_device_args: ''
+  rx_clock_source: ''
+  rx_time_source: ''
+  rx_agc_enable: false
+  equalizer_mode: mmse
+  channel_tracking_mode: pilot_phase
+  equalizer_mag_floor: 1.0e-06
+  channel_tracking_min_pilot_snr: 0.0001
+sensing:
+  receiver: MF
+  rx_wire_format: sc16
+  rx_channel_count: 1
+  rx_channels:
+  - usrp_channel: 0
+    center_freq: 3500000000
+    rx_gain: 40.0
+    alignment: 0
+    rx_antenna: RX2
+    enable_system_delay_estimation: false
+    enable_sensing_output: false
+  range_fft_size: 1250
+  doppler_fft_size: 80
+  output_mode: dense
+  backend_processing_enabled: false
+  continuous_tx_during_tdd: true
+  symbol_stride: 20
+  symbol_offset: 3
+  paired_frame_queue_size: 4
+  mti_enabled: false
+  view_range_bins: 1250
+  view_doppler_bins: 80
+network_output:
+  udp_input_ip: 0.0.0.0
+  udp_input_port: 50000
+  mono_sensing_ip: 0.0.0.0
+  mono_sensing_port: 8888
+  mono_sensing_output_enabled: false
+  control_port: 9999
+  udp_output_ip: 127.0.0.1
+  udp_output_port: 50003
+cpu_cores:
+  affinity_mode: auto
+  reserved_physical_cores: 2
+logging:
+  default_level: warn
+  timestamps: true
+  force_error: true
+  modules:
+    config: info
+    radio: info
+    sensing: info
+    demod: info
+    mod_profiling: info
+    ul_rx: info
+    ul_tx: info
+    channelsim: info
+offline_recorder:
+  enable: true
+  output_dir: ./data/1204_01_equipment_verify_sim
+  dataset_id: 1204_01_equipment_verify_sim_run01_bs
+  node_id: bs0
+  profile: isac_full
+  queue_capacity_frames: 8
+  start_trigger: immediate
+  start_frame: 0
+  max_frames: 4
+  frame_stride: 1
+  drop_policy: stop_recording
+  yaml_snapshots:
+  - BS.yaml
+  - UE.yaml
+  save_raw_iq: false
+  save_grid: false
+  save_bits: true
+  save_channel: true
+  save_llr: true
+  save_rd: false
+measurement:
+  measurement_enable: true
+  measurement_mode: internal_prbs
+  measurement_run_id: 1204_01_equipment_verify_sim_run01
+  measurement_output_dir: ./data/1204_01_equipment_verify_sim/bs_measure
+  measurement_payload_bytes: 256
+  measurement_prbs_seed: 90
+  measurement_packets_per_point: 2004
+  measurement_max_packets_per_frame: 4
+simulation:
+  session: 1204_01_equipment_verify_sim
+  enable_comm_rx: true
+  enable_sensing_rx: true
+  enable_uplink: true
+  pacing_enabled: true
+  noise_power_dbfs: -80.0
+  cfo_hz: 0.0
+  sample_rate_offset_ppm: 0.0
+  timing_offset_samples: 0
+  independent_clocks: false
+  ring_capacity_samples: 4194304
+  max_chunk_samples: 8192
+  control_port: 0
+  comm_multipath_taps:
+  - delay_samples: 0
+    gain_db: 0.0
+    phase_deg: 0.0
+  targets:
+  - range_m: 3.0
+    velocity_mps: 3.0
+    gain_db: -15.0
+    angle_deg: 0.0
+  bistatic_targets:
+  - range_m: 3.0
+    velocity_mps: 3.0
+    gain_db: -50.0
+    angle_deg: 0.0

@@ -1841,8 +1841,10 @@ public:
      * @param fft_size FFT size
      * @param cp_length Cyclic prefix length
      * @param zc_freq Pre-generated ZC sequence in frequency domain
+     * @param fftw_flags Planning flags for the full-window correlation FFTs
      */
-    explicit SyncProcessor(size_t data_len, size_t fft_size, size_t cp_length, const AlignedVector& zc_freq)
+    explicit SyncProcessor(size_t data_len, size_t fft_size, size_t cp_length,
+                           const AlignedVector& zc_freq, unsigned fftw_flags = FFTW_MEASURE)
         : _symbol_len(fft_size + cp_length),
           _data_len(data_len),
           _fft_size(fft_size),
@@ -1860,29 +1862,29 @@ public:
         _H.resize(_fft_len);
         _corr_result.resize(_fft_len);
         
-        // Generate sync sequence and prepare _h_padded using provided zc_freq
-        prepare_sync_sequence(zc_freq);
-        
-        // Create FFT plans (use FFTW_MEASURE for optimal performance)
+        // Measuring plans may overwrite their input buffers.
         _fft_x = fftwf_plan_dft_1d(
             static_cast<int>(_fft_len),
             reinterpret_cast<fftwf_complex*>(_x_padded.data()),
             reinterpret_cast<fftwf_complex*>(_X.data()),
-            FFTW_FORWARD, FFTW_MEASURE);
+            FFTW_FORWARD, fftw_flags);
         
         _fft_h = fftwf_plan_dft_1d(
             static_cast<int>(_fft_len),
             reinterpret_cast<fftwf_complex*>(_h_padded.data()),
             reinterpret_cast<fftwf_complex*>(_H.data()),
-            FFTW_FORWARD, FFTW_MEASURE);
+            FFTW_FORWARD, fftw_flags);
         
         _ifft_corr = fftwf_plan_dft_1d(
             static_cast<int>(_fft_len),
             reinterpret_cast<fftwf_complex*>(_X.data()),
             reinterpret_cast<fftwf_complex*>(_corr_result.data()),
-            FFTW_BACKWARD, FFTW_MEASURE);
-        
-        // Pre-compute FFT of _h_padded
+            FFTW_BACKWARD, fftw_flags);
+
+        if ((fftw_flags & FFTW_ESTIMATE) == 0) {
+            std::fill(_h_padded.begin(), _h_padded.end(), std::complex<float>{});
+        }
+        prepare_sync_sequence(zc_freq);
         fftwf_execute(_fft_h);
     }
 

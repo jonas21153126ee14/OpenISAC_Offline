@@ -31,6 +31,7 @@ struct Options {
     Mode mode = Mode::Auto;
     int reserved_physical_cores = 2;
     bool isolate_bs_modulation = false;
+    bool log_default_thread_bindings = true;
 };
 
 inline Options resolve_options(const std::string& yaml_mode, int reserved,
@@ -287,6 +288,10 @@ inline bool bind(std::optional<size_t> core, const char* role) {
     } catch (const std::exception& error) {
         warning = std::string(" ") + error.what() + "; restoring application mask";
         set_affinity(default_mask); // fail closed if even the fallback is unavailable
+    }
+    if (!state.plan.options.log_default_thread_bindings &&
+        !pin && warning.empty() && requested == default_mask) {
+        return false;
     }
     static std::mutex log_mutex;
     std::lock_guard<std::mutex> lock(log_mutex);

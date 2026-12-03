@@ -44,6 +44,9 @@ public:
     LDPCCodec(LDPCCodec&&) = delete;
     LDPCCodec& operator=(LDPCCodec&&) = delete;
 
+    // Copy the configured codec with independent encoder and decoder state.
+    LDPCCodec clone() const;
+
     void encode_frame(const AlignedByteVector& input, AlignedIntVector& encoded_bits);
     void decode_frame(const AlignedFloatVector& llr_input, AlignedByteVector& decoded_bytes);
     // int16 (Q16) decode path. Requires LDPCConfig::fixed_point = true at
@@ -62,6 +65,7 @@ public:
 
 private:
     struct Impl;
+    explicit LDPCCodec(std::unique_ptr<Impl> impl);
     std::unique_ptr<Impl> impl_;
 
     static void unpack_bits(const AlignedByteVector& input_data, AlignedIntVector& unpacked_bits);

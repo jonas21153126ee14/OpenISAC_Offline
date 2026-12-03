@@ -13,6 +13,7 @@
 #include <fstream>
 #include <iomanip>
 #include <sstream>
+#include <string_view>
 #include <limits>
 #include <cstdint>
 #include <cstring>
@@ -262,9 +263,9 @@ public:
               batch.rx_calls.reserve(256);
               return batch;
           }),
-          _channel_estimator(cfg.ofdm.fft_size),
           _delay_processor(cfg.ofdm.fft_size),
-          _sync_processor(cfg.sync_samples(), cfg.ofdm.fft_size, cfg.ofdm.cp_length, zc_freq_),
+          _sync_processor(cfg.sync_samples(), cfg.ofdm.fft_size, cfg.ofdm.cp_length,
+                          zc_freq_, FFTW_ESTIMATE),
           _uplink_self_zc_freq(generate_zc_freq(cfg, make_uplink_config(cfg).ofdm.zc_root)),
           _uplink_self_debug_estimator(cfg.ofdm.fft_size, cfg.ofdm.cp_length),
           _control_handler(cfg.network_output.bi_sensing_ip, cfg.network_output.control_port),
@@ -311,42 +312,34 @@ public:
           }, std::chrono::milliseconds(50),
              DataSender<ErtmDebugFrameData>::DeliveryMode::LatestOnly,
              "UE eRTM debug sender"),
-          // Initialize object pools for memory reuse
-          _rx_frame_pool(32, [&cfg]() {
+          // Allocate the pools once the worker topology is known.
+          _rx_frame_pool(0, [this]() {
               RxFrame frame;
-              frame.frame_data.resize(cfg.samples_per_frame());
+              frame.frame_data.resize(cfg_.samples_per_frame());
               frame.Alignment = 0;
               return frame;
           }),
-          _llr_pool(cfg.ldpc.fixed_point ? 0 : 32, [&cfg]() {
-              const DataResourceGridLayout layout = build_data_resource_grid_layout(cfg);
-              const size_t bits_per_re =
-                  power_control_modem_enabled(cfg.power_control) ? 8U : 2U;
-              return AlignedFloatVector(
-                  layout.payload_re_count * bits_per_re);
+          _llr_pool(0, [llr_count = pool_llr_count(cfg_, _data_resource_layout)]() {
+              return AlignedFloatVector(llr_count);
           }),
-          _llr_pool_i16(cfg.ldpc.fixed_point ? 32 : 0, [&cfg]() {
-              const DataResourceGridLayout layout = build_data_resource_grid_layout(cfg);
-              const size_t bits_per_re =
-                  power_control_modem_enabled(cfg.power_control) ? 8U : 2U;
-              return LDPCCodec::AlignedShortVector(
-                  layout.payload_re_count * bits_per_re);
+          _llr_pool_i16(0, [llr_count = pool_llr_count(cfg_, _data_resource_layout)]() {
+              return LDPCCodec::AlignedShortVector(llr_count);
           }),
-          _sensing_frame_pool(cfg.sensing.bi_enabled ? 32 : 0, [&cfg]() {
+          _sensing_frame_pool(0, [this]() {
               SensingFrame frame;
-              frame.rx_symbols.resize(cfg.ofdm.num_symbols);
-              frame.tx_symbols.resize(cfg.ofdm.num_symbols);
-              for (size_t i = 0; i < cfg.ofdm.num_symbols; ++i) {
-                  frame.rx_symbols[i].resize(cfg.ofdm.fft_size);
-                  frame.tx_symbols[i].resize(cfg.ofdm.fft_size);
+              frame.rx_symbols.resize(cfg_.ofdm.num_symbols);
+              frame.tx_symbols.resize(cfg_.ofdm.num_symbols);
+              for (size_t i = 0; i < cfg_.ofdm.num_symbols; ++i) {
+                  frame.rx_symbols[i].resize(cfg_.ofdm.fft_size);
+                  frame.tx_symbols[i].resize(cfg_.ofdm.fft_size);
               }
               frame.CFO = 0.0f;
               frame.SFO = 0.0f;
               frame.delay_offset = 0.0f;
               frame.alignment_samples = 0;
               frame.force_ertm_remeasure = false;
-              if (cfg.uplink.ertm_to_enable) {
-                  frame.ertm_downlink_channel_freq.resize(cfg.ofdm.fft_size);
+              if (cfg_.uplink.ertm_to_enable) {
+                  frame.ertm_downlink_channel_freq.resize(cfg_.ofdm.fft_size);
               }
               return frame;
           }),
@@ -429,8 +422,6 @@ public:
         if (_ertm_corr_fft_a_plan) fftwf_destroy_plan(_ertm_corr_fft_a_plan);
         if (_ertm_corr_fft_b_plan) fftwf_destroy_plan(_ertm_corr_fft_b_plan);
         if (_ertm_corr_ifft_plan) fftwf_destroy_plan(_ertm_corr_ifft_plan);
-        // Note: _channel_estimator, _delay_processor
-        // manage their own FFT plans and clean them up in their destructors
     }
 
     void start() {
@@ -482,6 +473,20 @@ public:
         }
     }
 
+    bool downlink_acquired() const {
+        return _pre_sync_normal_observed.load(std::memory_order_acquire);
+    }
+
+    std::string_view startup_rx_status() const {
+        if (!_rx_stream_started.load(std::memory_order_acquire)) {
+            return "starting RX stream";
+        }
+        if (!_startup_rx_received.load(std::memory_order_relaxed)) {
+            return "waiting for RX samples";
+        }
+        return "receiving samples, searching for downlink sync";
+    }
+
     void stop() {
         running_.store(false);
         _tx_async_exit_requested.store(true, std::memory_order_relaxed);
@@ -523,7 +528,15 @@ private:
     static LDPCCodec::LDPCConfig ldpc_cfg_from_config(const Config& cfg) {
         LDPCCodec::LDPCConfig c = make_ldpc_5041008_cfg();
         c.fixed_point = cfg.ldpc.fixed_point;
+        // Downlink workers only decode. Keep AFF3CT's H-derived bit positions.
+        c.use_custom_encoder = false;
+        c.g_matrix_path.clear();
         return c;
+    }
+
+    static size_t pool_llr_count(const Config& cfg, const DataResourceGridLayout& layout) {
+        const size_t bits_per_re = power_control_modem_enabled(cfg.power_control) ? 8U : 2U;
+        return layout.payload_re_count * bits_per_re;
     }
 
     static inline int16_t sat16_llr(float v) {
@@ -559,6 +572,8 @@ private:
     std::vector<openisac::offline::CaptureRecord> _pre_sync_records;
     std::atomic<std::uint64_t> _pre_sync_source_batch_index{0};
     std::atomic<bool> _pre_sync_normal_observed{false};
+    std::atomic<bool> _rx_stream_started{false};
+    std::atomic<bool> _startup_rx_received{false};
     const bool _measurement_enabled;
     const DuplexFrameLayout _duplex_layout;
     const DataResourceGridLayout _data_resource_layout;
@@ -867,7 +882,6 @@ private:
     std::vector<uint8_t> _ertm_latest_bs_payload;
 
     // Core computation instances (manage their own FFT plans)
-    ChannelEstimator _channel_estimator;
     DelayProcessor _delay_processor;
     SyncProcessor _sync_processor;
     AlignedVector _uplink_self_zc_freq;
@@ -1455,6 +1469,9 @@ private:
         explicit CpuLdpcWorkerContext(const LDPCCodec::LDPCConfig& ldpc_cfg)
             : decoder(ldpc_cfg) {}
 
+        explicit CpuLdpcWorkerContext(const LDPCCodec& prototype)
+            : decoder(prototype.clone()) {}
+
         CpuLdpcWorkerContext(const CpuLdpcWorkerContext&) = delete;
         CpuLdpcWorkerContext& operator=(const CpuLdpcWorkerContext&) = delete;
     };
@@ -1479,8 +1496,7 @@ private:
 
     // LLR hand-off queues (float / int16 path). Deliberately deep (128): LLR
     // frames feed the non-realtime decode stage, so buffering bursty payload
-    // here is cheap latency-wise, and the pool prefill below covers the full
-    // depth (~100 MB on the float path at full-grid payloads — accepted).
+    // here absorbs bursts, and the pool prefill covers the full depth.
     SPSCRingBuffer<LlrFrame> _data_llr_buffer{128};
     SPSCRingBuffer<LlrFrameI16> _data_llr_buffer_i16{128};
     std::thread _bit_processing_thread;
@@ -3697,6 +3713,7 @@ private:
         };
 
         issue_start(stream_start_time);
+        _rx_stream_started.store(true, std::memory_order_release);
 
         while (running_.load()) {
             const bool tx_requested_restart =
@@ -3958,6 +3975,7 @@ private:
                 break;
             }
             if (received == 0 && got > 0) {
+                _startup_rx_received.store(true, std::memory_order_relaxed);
                 first_time_ns = metadata_time_to_ns(md);
             }
             received += got;
@@ -7480,16 +7498,19 @@ private:
         return 1;
     }
 
-    // Runs in the UEEngine constructor: LDPCCodec construction is heavy
-    // (aff3ct factory + .alist loads) and must never happen on the RT path.
+    // Load the LDPC matrices once and give each worker independent decoder state.
     void _init_cpu_ldpc_workers() {
         const size_t worker_count = std::max<size_t>(1, _cpu_ldpc_worker_count());
         _cpu_ldpc_slots.reserve(worker_count);
         _cpu_ldpc_contexts.reserve(worker_count);
         for (size_t i = 0; i < worker_count; ++i) {
             _cpu_ldpc_slots.push_back(std::make_unique<CpuLdpcSlot>());
-            _cpu_ldpc_contexts.push_back(
-                std::make_unique<CpuLdpcWorkerContext>(ldpc_cfg_from_config(cfg_)));
+        }
+        _cpu_ldpc_contexts.push_back(
+            std::make_unique<CpuLdpcWorkerContext>(ldpc_cfg_from_config(cfg_)));
+        const LDPCCodec& prototype = _cpu_ldpc_contexts.front()->decoder;
+        for (size_t i = 1; i < worker_count; ++i) {
+            _cpu_ldpc_contexts.push_back(std::make_unique<CpuLdpcWorkerContext>(prototype));
         }
     }
 
@@ -7506,37 +7527,33 @@ private:
             _cpu_ldpc_slots.size() * CpuLdpcSlot::kPipelineDepth;
         constexpr size_t kPoolMargin = 2;
 
-        const auto top_up = [](auto& pool, size_t target, const char* name) {
-            const size_t available = pool.available();
-            if (target > available) {
-                pool.prefill(target - available);
-                LOG_G_INFO_M(Config) << "[UE pools] prefilled " << name << " to "
-                             << target << " buffers";
-            }
+        const auto prefill = [](auto& pool, size_t target, const char* name) {
+            pool.prefill(target);
+            LOG_G_INFO_M(Config) << "[UE pools] prefilled " << name << " to "
+                         << target << " buffers";
         };
 
         // frame_queue_ + one task and one result per pipeline stage per worker
         // + the frame in the dispatcher's hand.
-        top_up(_rx_frame_pool,
-               cfg_.ofdm.frame_queue_size + demod_inflight + 1 + kPoolMargin,
-               "rx_frame_pool");
+        prefill(_rx_frame_pool,
+                frame_queue_.capacity() + demod_inflight + 1 + kPoolMargin,
+                "rx_frame_pool");
 
         // LLR buffers: hand-off queue + demod results in flight + LDPC tasks
         // in flight + the one being dispatched. Only the active sample-type
         // pool sees traffic.
-        const size_t llr_target =
-            _data_llr_buffer.capacity() + demod_inflight + ldpc_inflight + 1 + kPoolMargin;
+        const size_t llr_inflight = demod_inflight + ldpc_inflight + 1 + kPoolMargin;
         if (_ldpc_fixed_point) {
-            top_up(_llr_pool_i16, llr_target, "llr_pool_i16");
+            prefill(_llr_pool_i16, _data_llr_buffer_i16.capacity() + llr_inflight, "llr_pool_i16");
         } else {
-            top_up(_llr_pool, llr_target, "llr_pool");
+            prefill(_llr_pool, _data_llr_buffer.capacity() + llr_inflight, "llr_pool");
         }
 
         // Sensing frames flow only when bistatic sensing is enabled.
         if (_bistatic_sensing_channel) {
-            top_up(_sensing_frame_pool,
-                   sensing_queue_.capacity() + demod_inflight + 1 + kPoolMargin,
-                   "sensing_frame_pool");
+            prefill(_sensing_frame_pool,
+                    sensing_queue_.capacity() + demod_inflight + 1 + kPoolMargin,
+                    "sensing_frame_pool");
         }
     }
 
@@ -7857,7 +7874,7 @@ int UHD_SAFE_MAIN(int argc, char*[]) {
         return 1;
     }
 
-    if (!initialize_cpu_affinity_from_yaml(default_config_file)) return 1;
+    if (!initialize_cpu_affinity_from_yaml(default_config_file, false, false)) return 1;
     async_logger::AsyncLoggerGuard async_logger_guard;
     std::signal(SIGINT, &signal_handler);
     if (!load_ue_config_from_yaml(cfg, default_config_file)) {
@@ -7891,7 +7908,26 @@ int UHD_SAFE_MAIN(int argc, char*[]) {
     std::cerr << "[UE startup] stream start total: " << stream_start_ms << " ms\n";
     bind_current_thread_to_main_core(cfg);
     
+    bool report_startup_rx = true;
+    std::string_view last_rx_status;
+    auto next_rx_status = std::chrono::steady_clock::now();
     while (!stop_signal.load()) {
+        if (report_startup_rx) {
+            const auto now = std::chrono::steady_clock::now();
+            if (receiver.downlink_acquired()) {
+                const auto elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                    now - startup_begin).count();
+                std::cerr << "[UE RX] downlink synchronized: " << elapsed_ms << " ms\n";
+                report_startup_rx = false;
+            } else {
+                const auto status = receiver.startup_rx_status();
+                if (status != last_rx_status || now >= next_rx_status) {
+                    std::cerr << "[UE RX] " << status << '\n';
+                    last_rx_status = status;
+                    next_rx_status = now + std::chrono::seconds(5);
+                }
+            }
+        }
         std::this_thread::sleep_for(std::chrono::milliseconds(100));
     }
     

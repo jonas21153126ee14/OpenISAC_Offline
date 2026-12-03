@@ -3261,10 +3261,12 @@ inline openisac::cpu::Options cpu_affinity_options_from_yaml(const YAML::Node& c
 // Called before AsyncLoggerGuard, UHD, FFTW/OpenMP, or any application workers.
 // Read only the CPU section here; the normal loader retains all validation and
 // diagnostics after the logger has started within the application mask.
-inline bool initialize_cpu_affinity_from_yaml(const std::string& filepath, bool bs_modulation = false) {
+inline bool initialize_cpu_affinity_from_yaml(const std::string& filepath, bool bs_modulation = false,
+                                              bool log_default_thread_bindings = true) {
     try {
         auto options = cpu_affinity_options_from_yaml(YAML::LoadFile(filepath));
         options.isolate_bs_modulation = bs_modulation;
+        options.log_default_thread_bindings = log_default_thread_bindings;
         openisac::cpu::initialize(options);
         return true;
     } catch (const std::exception& error) {

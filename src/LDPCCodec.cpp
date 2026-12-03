@@ -7,7 +7,6 @@
 
 struct LDPCCodec::Impl {
     LDPCConfig cfg;
-    std::unique_ptr<aff3ct::factory::Codec_LDPC> codec_factory;
     std::unique_ptr<aff3ct::tools::Codec_LDPC<int, float>> codec;
     // Optional int16 (Q16) decoder, built only when cfg.fixed_point is set.
     // AFF3CT NMS supports 16-bit fixed point; INTER SIMD packs 32 frames/AVX-512
@@ -54,7 +53,7 @@ struct LDPCCodec::Impl {
             custom_encoder = std::make_unique<LDPC5041008SIMD>(cfg.h_matrix_path, cfg.g_matrix_path);
         }
 
-        init_aff3ct_params();
+        const auto codec_factory = make_aff3ct_factory();
         codec = std::unique_ptr<aff3ct::tools::Codec_LDPC<int, float>>(codec_factory->build<int, float>());
         codec->set_n_frames(cfg.n_frames);
         // INTER decoders resize SIMD-wave state in set_n_frames() after their
@@ -70,7 +69,20 @@ struct LDPCCodec::Impl {
         }
     }
 
-    void init_aff3ct_params() {
+    Impl(const Impl& prototype)
+        : cfg(prototype.cfg),
+          codec(prototype.codec->clone()) {
+        codec->get_decoder_siho().reset();
+        if (prototype.codec_q16) {
+            codec_q16.reset(prototype.codec_q16->clone());
+            codec_q16->get_decoder_siho().reset();
+        }
+        if (prototype.custom_encoder) {
+            custom_encoder = std::make_unique<LDPC5041008SIMD>(*prototype.custom_encoder);
+        }
+    }
+
+    std::unique_ptr<aff3ct::factory::Codec_LDPC> make_aff3ct_factory() const {
         std::vector<std::string> args = {
             "LDPCEncoder",
             "--enc-type", cfg.enc_type,
@@ -90,7 +102,7 @@ struct LDPCCodec::Impl {
             args.push_back(cfg.g_matrix_path);
         }
 
-        codec_factory = std::make_unique<aff3ct::factory::Codec_LDPC>();
+        auto codec_factory = std::make_unique<aff3ct::factory::Codec_LDPC>();
 
         std::vector<char*> argv;
         argv.reserve(args.size());
@@ -104,13 +116,21 @@ struct LDPCCodec::Impl {
 
         aff3ct::tools::Command_parser cp(argc, argv.data(), params_list, true);
         aff3ct::tools::Header::print_parameters(params_list);
+        return codec_factory;
     }
 };
 
 LDPCCodec::LDPCCodec(const LDPCConfig& config)
     : impl_(std::make_unique<Impl>(config)) {}
 
+LDPCCodec::LDPCCodec(std::unique_ptr<Impl> impl)
+    : impl_(std::move(impl)) {}
+
 LDPCCodec::~LDPCCodec() = default;
+
+LDPCCodec LDPCCodec::clone() const {
+    return LDPCCodec(std::make_unique<Impl>(*impl_));
+}
 
 void LDPCCodec::encode_frame(const AlignedByteVector& input, AlignedIntVector& encoded_bits) {
     if (input.empty()) {
