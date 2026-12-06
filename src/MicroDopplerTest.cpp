@@ -89,6 +89,21 @@ int main() {
         check_spectrum(md, 9, 0.1f);
     }
 
+    // A 1250-bin range window has a 10000-byte row stride.
+    constexpr size_t range_bins = 1250, rows = 4;
+    SensingProcessor unaligned_rows({range_bins, range_bins, rows, rows});
+    AlignedFloatVector range_window, doppler_window;
+    unaligned_rows.init_windows(range_window, doppler_window);
+    auto& window_input = unaligned_rows.channel_buffer();
+    std::fill(window_input.begin(), window_input.end(), std::complex<float>{1.0f, -1.0f});
+    unaligned_rows.apply_windows(window_input, range_window, doppler_window);
+    for (size_t row = 0; row < rows; ++row)
+        for (size_t bin = 0; bin < range_bins; ++bin) {
+            const float expected = range_window[bin] * doppler_window[row];
+            check(window_input[row * range_bins + bin] == std::complex<float>{expected, -expected},
+                  "1250-bin window applied incorrectly");
+        }
+
     // Resetting MTI after a toggle must not replay its old transient history.
     SensingProcessor reset_core({8, 8, 100, 100});
     reset_core.channel_buffer().assign(800, {1.0f, 0.0f});

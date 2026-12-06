@@ -16,6 +16,7 @@
 #include <string_view>
 #include <limits>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <sys/socket.h>
 #include <netinet/in.h>
@@ -33,6 +34,7 @@
 #include "SensingChannel.hpp"
 #include "RadioBackend.hpp"
 #include "ClockTrackingRxStream.hpp"
+#include "RxDiagnosticsStream.hpp"
 #include "ConstellationDebug.hpp"
 #include "offline/RecorderManager.hpp"
 #include "offline/RawRxRecordingStream.hpp"
@@ -253,7 +255,7 @@ public:
           _midframe_pilot_seqs(make_midframe_pilot_sequences(cfg, _data_resource_layout)),
           _sensing_pilot_zc_root(select_known_sensing_pilot_zc_root(cfg.ofdm.fft_size, cfg.ofdm.zc_root)),
           sensing_pilot_freq_(mask_ofdm_spectrum(generate_sensing_pilot_freq(cfg.ofdm.fft_size, cfg.ofdm.zc_root), cfg)),
-          _sync_scratch_buffer(cfg.sync_samples()),
+          _rx_scratch_buffer(cfg.sync_samples()),
           frame_queue_(cfg.ofdm.frame_queue_size),
           sync_queue_(cfg.sync_tracking.sync_queue_size, [&cfg]() {
               SyncBatch batch;
@@ -264,7 +266,11 @@ public:
               return batch;
           }),
           _delay_processor(cfg.ofdm.fft_size),
-          _sync_processor(cfg.sync_samples(), cfg.ofdm.fft_size, cfg.ofdm.cp_length,
+          _sync_processor(cfg.sync_tracking.zc_overlap_save
+                              ? SyncProcessor::overlap_save_data_len(cfg.sync_samples(),
+                                    cfg.ofdm.fft_size + cfg.ofdm.cp_length)
+                              : cfg.sync_samples(),
+                          cfg.ofdm.fft_size, cfg.ofdm.cp_length,
                           zc_freq_, FFTW_ESTIMATE),
           _uplink_self_zc_freq(generate_zc_freq(cfg, make_uplink_config(cfg).ofdm.zc_root)),
           _uplink_self_debug_estimator(cfg.ofdm.fft_size, cfg.ofdm.cp_length),
@@ -347,6 +353,10 @@ public:
           _sync_search_gain_sweep(cfg),
           _reset_hold_frames(reset_hold_frames_from_cfg(cfg)),
           _akf(make_akf_params(cfg), frame_duration_from_cfg(cfg)) {
+        if (cfg_.sync_tracking.zc_overlap_save) {
+            LOG_G_INFO_M(Config) << "[UE] ZC overlap-save acquisition enabled, FFT points="
+                                 << _sync_processor.correlation_fft_len();
+        }
         const auto member_init_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
             std::chrono::steady_clock::now() - startup_begin).count();
         std::cerr << "[UE startup] member initialization: " << member_init_ms << " ms\n";
@@ -839,7 +849,7 @@ private:
     int _sensing_pilot_zc_root = 0;
     AlignedVector sensing_pilot_freq_;
     AlignedVector tx_sync_symbol_; 
-    AlignedVector _sync_scratch_buffer;
+    AlignedVector _rx_scratch_buffer;
     AlignedVector _sync_cfo_compensated_buffer;
     std::atomic<int> sync_offset_{0};
     std::atomic<bool> sync_done_{false};
@@ -1301,6 +1311,12 @@ private:
         std::vector<AlignedVector> channel_anchor_h;
         std::vector<int> channel_anchor_symbols;
         std::vector<int> channel_anchor_source; // -1 = sync H_est, else midframe pilot rank
+        struct ChannelInterpolation {
+            int lo = -1;
+            int hi = -1;
+            float weight = 0.0f;
+        };
+        std::vector<ChannelInterpolation> channel_interpolation;
         AlignedVector h_inv;
         AlignedVector last_anchor_h_inv;
         std::vector<std::complex<float>> phase1_payload_samples;
@@ -2586,30 +2602,16 @@ private:
         int actual_symbol,
         const AlignedVector& fallback_H)
     {
-        if (ctx.channel_anchor_symbols.size() < 2) {
+        const auto& interp = ctx.channel_interpolation[static_cast<size_t>(actual_symbol)];
+        if (interp.lo < 0) {
             return fallback_H;
         }
-        const auto upper = std::upper_bound(
-            ctx.channel_anchor_symbols.begin(),
-            ctx.channel_anchor_symbols.end(),
-            actual_symbol);
-        if (upper == ctx.channel_anchor_symbols.begin()) {
-            return fallback_H;
+        const auto& h0 = ctx.channel_anchor_h[static_cast<size_t>(interp.lo)];
+        if (interp.lo == interp.hi) {
+            return h0;
         }
-        if (upper == ctx.channel_anchor_symbols.end()) {
-            return ctx.channel_anchor_h.back();
-        }
-        const size_t hi = static_cast<size_t>(
-            std::distance(ctx.channel_anchor_symbols.begin(), upper));
-        const size_t lo = hi - 1;
-        const int x0 = ctx.channel_anchor_symbols[lo];
-        const int x1 = ctx.channel_anchor_symbols[hi];
-        const float denom = static_cast<float>(x1 - x0);
-        const float t = (denom > 0.0f)
-            ? (static_cast<float>(actual_symbol - x0) / denom)
-            : 0.0f;
-        const auto& h0 = ctx.channel_anchor_h[lo];
-        const auto& h1 = ctx.channel_anchor_h[hi];
+        const float t = interp.weight;
+        const auto& h1 = ctx.channel_anchor_h[static_cast<size_t>(interp.hi)];
         ctx.midframe_interp_h.resize(h0.size());
         #pragma omp simd simdlen(16)
         for (size_t j = 0; j < h0.size(); ++j) {
@@ -2877,6 +2879,11 @@ private:
         args.args["sim_suffix"] = "rx.comm";
         args.channels = {cfg_.downlink.rx_channel};
         rx_stream_ = dev_->get_rx_stream(args);
+        const char* rx_diagnostics_env = std::getenv("OPENISAC_RX_DIAGNOSTICS");
+        const bool rx_diagnostics = rx_diagnostics_env && std::string_view(rx_diagnostics_env) == "1";
+        if (rx_diagnostics) {
+            rx_stream_ = std::make_shared<openisac::RxDiagnosticsStream>(rx_stream_);
+        }
         if (cfg_.offline_recorder.enable && cfg_.offline_recorder.capture_rx_stream_raw_iq) {
             openisac::offline::OfdmMetadata ofdm;
             ofdm.fft_size = cfg_.ofdm.fft_size;
@@ -2898,7 +2905,7 @@ private:
         }
         if (cfg_.sync_tracking.independent_clock_tracking) {
             _clock_rx = std::make_shared<openisac::ClockTrackingRxStream>(
-                rx_stream_, cfg_.rf_sampling.sample_rate);
+                rx_stream_, cfg_.rf_sampling.sample_rate, rx_diagnostics);
             rx_stream_ = _clock_rx;
             LOG_G_INFO_M(Sync) << "[clock_track] enabled phase-continuous RX NCO and fractional resampler";
         }
@@ -3920,7 +3927,7 @@ private:
         if (_clock_rx) _clock_rx->begin_frame();
         SyncBatch* sync_batch = sync_queue_.producer_slot();
         AlignedVector& target_buffer =
-            (sync_batch != nullptr) ? sync_batch->data : _sync_scratch_buffer;
+            (sync_batch != nullptr) ? sync_batch->data : _rx_scratch_buffer;
         const uint64_t batch_generation =
             _sync_generation.load(std::memory_order_acquire);
         const bool capture_pre_sync = _pre_sync_capture_enabled();
@@ -4059,7 +4066,11 @@ private:
             ? static_cast<size_t>(alignment_samples)
             : 0;
         const size_t total_read = frame_samples + positive_shift - negative_shift;
-        AlignedVector temp_buf(total_read);
+        // The RX thread owns this buffer in both sync search and alignment.
+        auto& temp_buf = _rx_scratch_buffer;
+        if (temp_buf.size() < total_read) {
+            temp_buf.resize(total_read);
+        }
         size_t received = 0;
         int64_t frame_time_ns = -1;
         while (received < total_read && running_.load()) {
@@ -4147,7 +4158,7 @@ private:
             std::fill(frame.frame_data.begin(), frame.frame_data.end(),
                       std::complex<float>(0.0f, 0.0f));
             std::copy(temp_buf.begin(),
-                    temp_buf.end(),
+                    temp_buf.begin() + total_read,
                     frame.frame_data.begin() + negative_shift);
         } else {
             std::copy(temp_buf.begin(),
@@ -4444,7 +4455,12 @@ private:
         }
 
         if (!sync_found) {
-            _sync_processor.find_sync_position(sync_data, max_pos, max_corr, avg_corr);
+            if (cfg_.sync_tracking.zc_overlap_save) {
+                _sync_processor.find_sync_position_overlap_save(
+                    sync_data, max_pos, max_corr, avg_corr, nullptr, kZcEnergyThreshold);
+            } else {
+                _sync_processor.find_sync_position(sync_data, max_pos, max_corr, avg_corr, kZcEnergyThreshold);
+            }
             sync_found = (avg_corr > 0.0f) && ((max_corr / avg_corr) > kZcEnergyThreshold);
         }
 
@@ -5208,8 +5224,11 @@ private:
         auto prof_step_end = prof_step_start;
         const size_t scale_n = cfg_.ofdm.fft_size;
         const float scale = 1.0f / sqrtf(static_cast<float>(scale_n));
+        const size_t symbol_samples = scale_n + cfg_.ofdm.cp_length;
+        const bool capture_rx_grid = result.offline_capture &&
+            !result.offline_capture->artifacts.rx_symbol_grid.empty();
         size_t pos = 0;
-        for (size_t i = 0; i < cfg_.ofdm.num_symbols; ++i) {
+        for (size_t i = 0; i < cfg_.ofdm.num_symbols; ++i, pos += symbol_samples) {
             const bool is_sync = (i == cfg_.ofdm.sync_pos);
             const int data_idx_int = is_sync ? -1 : _data_resource_layout.actual_symbol_to_data_symbol[i];
             std::complex<float>* __restrict__ dst = nullptr;
@@ -5224,14 +5243,18 @@ private:
                 }
             }
 
+            // Keep the full grid whenever sensing or the active capture consumes it.
+            if (dst == nullptr && !sensing_enabled && !capture_rx_grid) {
+                continue;
+            }
+
             std::copy(result.frame.frame_data.begin() + pos + cfg_.ofdm.cp_length,
                       result.frame.frame_data.begin() + pos + cfg_.ofdm.cp_length + cfg_.ofdm.fft_size,
                       ctx.fft_input.begin());
             fftwf_execute(ctx.fft_plan);
             const std::complex<float>* __restrict__ src = ctx.fft_output.data();
             std::complex<float>* offline_rx = nullptr;
-            if (result.offline_capture &&
-                !result.offline_capture->artifacts.rx_symbol_grid.empty()) {
+            if (capture_rx_grid) {
                 offline_rx =
                     result.offline_capture->artifacts.rx_symbol_grid.data() +
                     i * scale_n;
@@ -5263,7 +5286,6 @@ private:
                     dst[j] = src[j] * scale;
                 }
             }
-            pos += cfg_.ofdm.fft_size + cfg_.ofdm.cp_length;
         }
         prof_step_end = ProfileClock::now();
         result.profile.fft_total += std::chrono::duration<double, std::micro>(
@@ -6877,6 +6899,27 @@ private:
             ctx.channel_anchor_h.resize(ctx.channel_anchor_symbols.size());
             for (auto& h : ctx.channel_anchor_h) {
                 h.resize(cfg_.ofdm.fft_size);
+            }
+            ctx.channel_interpolation.resize(cfg_.ofdm.num_symbols);
+            const auto& anchors = ctx.channel_anchor_symbols;
+            if (anchors.size() < 2) {
+                continue;
+            }
+            for (const int symbol : _data_resource_layout.data_symbol_to_actual_symbol) {
+                const auto upper = std::upper_bound(anchors.begin(), anchors.end(), symbol);
+                auto& interp = ctx.channel_interpolation[static_cast<size_t>(symbol)];
+                if (upper == anchors.begin()) {
+                    continue;
+                }
+                if (upper == anchors.end()) {
+                    interp.lo = interp.hi = static_cast<int>(anchors.size() - 1);
+                    continue;
+                }
+                interp.hi = static_cast<int>(upper - anchors.begin());
+                interp.lo = interp.hi - 1;
+                const int x0 = anchors[static_cast<size_t>(interp.lo)];
+                const float denom = static_cast<float>(*upper - x0);
+                interp.weight = (denom > 0.0f) ? (static_cast<float>(symbol - x0) / denom) : 0.0f;
             }
         }
     }

@@ -45,6 +45,25 @@ int main() {
         for(auto& x:samples)x={noise(rng),noise(rng)};
         const auto noise_only=sync.find_local_sync(samples,symbol,3*symbol,true);
         check(!noise_only.valid || noise_only.max_corr/noise_only.avg_corr<100.0f,"noise falsely accepted for local recovery");
+
+        constexpr size_t batch_size = 32768;
+        SyncProcessor full(batch_size, n, cp, zc, FFTW_ESTIMATE);
+        SyncProcessor segmented(SyncProcessor::overlap_save_data_len(batch_size, symbol),
+                                n, cp, zc, FFTW_ESTIMATE);
+        const size_t stride = segmented.correlation_fft_len() - symbol + 1;
+        const size_t early = stride - 1, late = 2 * stride + 1;
+        for (float late_scale : {1.0f, 1.0000005f}) {
+            samples.assign(batch_size, {});
+            std::copy(reference.begin(), reference.end(), samples.begin() + early);
+            for (size_t i = 0; i < symbol; ++i) samples[late + i] = reference[i] * late_scale;
+            int full_pos = 0, segmented_pos = 0;
+            float peak = 0, mean = 0;
+            full.find_sync_position(samples, full_pos, peak, mean, 100.0f);
+            segmented.find_sync_position_overlap_save(samples, segmented_pos, peak, mean, nullptr, 100.0f);
+            const auto expected = static_cast<int>(late_scale == 1.0f ? early : late);
+            check(full_pos == expected && segmented_pos == expected,
+                  "full and segmented ZC disagree on close peaks across blocks");
+        }
         std::cout<<"ClockAcquisitionUnit PASS: +/-180-sample recovery, +/-95kHz aliases, noise rejection\n";
     }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
 }

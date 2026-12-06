@@ -517,7 +517,8 @@ public:
         std::complex<float>* out,
         int64_t correction,
         int64_t* aligned_first_idx,
-        const radio::TimeSpec& stream_start_time)
+        const radio::TimeSpec& stream_start_time,
+        AlignedVector& temp_buf)
     {
         const int64_t frame_samples = static_cast<int64_t>(_period_samples);
         if (frame_samples <= 0) {
@@ -535,7 +536,11 @@ public:
             return false;
         }
 
-        AlignedVector temp_buf(total_read);
+        if (total_read > temp_buf.capacity()) {
+            temp_buf = AlignedVector(total_read);
+        } else {
+            temp_buf.resize(total_read);
+        }
         int64_t raw_first_idx = std::numeric_limits<int64_t>::min();
         const ReadResult read = _read_exact(
             temp_buf.data(), total_read, &raw_first_idx, &stream_start_time);
@@ -569,6 +574,7 @@ public:
     }
 
     void _rx_ingest_proc(radio::TimeSpec start_time) {
+        AlignedVector alignment_buffer;
         async_logger::LoggerThreadModeGuard log_mode_guard(async_logger::LoggerThreadMode::Realtime);
         // Hard-RT sample ingest: must keep up with USRP RX continuous stream.
         // Downstream signal/decode have queue cushions and may backoff.
@@ -697,7 +703,7 @@ public:
                 const int64_t correction = pending_boundary_correction;
                 pending_boundary_correction = 0;
                 if (!_consume_alignment_frame(
-                        frame->samples.data(), correction, &first_sample_idx, start_time)) {
+                        frame->samples.data(), correction, &first_sample_idx, start_time, alignment_buffer)) {
                     if (!_running.load(std::memory_order_relaxed)) break;
                     LOG_RT_WARN_HZ_M(UlRx, 5)
                         << "[UL-RX] alignment-frame read failed; dropping partial frame"

@@ -1128,6 +1128,7 @@ struct SyncTrackingConfig {
     double clock_max_sro_ppm = 200.0;
 
     size_t sync_queue_size = 8;        // Capacity of demod sync-search queue
+    bool zc_overlap_save = false;      // Opt in to block FFTs for UE acquisition
     double sync_cfo_alias_search_range_hz = 800000.0; // Max absolute CFO span covered by sync alias search
     int delay_adjust_step = 2;         // Delay adjustment step
     double reset_hold_s = 0.5;         // Time window of persistent invalid delay before forcing a hard reset
@@ -4802,6 +4803,7 @@ inline bool load_ue_config_from_yaml(Config& cfg, const std::string& filepath) {
         config_detail::load_value(uplink, "wire_format_tx", cfg.uplink.wire_format_tx);
 
         config_detail::load_value(sync, "sync_queue_size", cfg.sync_tracking.sync_queue_size);
+        config_detail::load_value(sync, "zc_overlap_save", cfg.sync_tracking.zc_overlap_save);
         config_detail::load_value(
             sync, "sync_cfo_alias_search_range_hz", cfg.sync_tracking.sync_cfo_alias_search_range_hz);
         config_detail::load_value(sync, "independent_clock_tracking", cfg.sync_tracking.independent_clock_tracking);

@@ -2,6 +2,7 @@
 
 #include "Common.hpp"
 #include "power_control/TxPowerNormalization.hpp"
+#include <cstring>
 #include <fftw3.h>
 
 // A complete payload-free frame, including its exact sensing reference. It is
@@ -78,19 +79,37 @@ public:
         fallback->samples.resize(cfg_.samples_per_frame());
         const float base = 1.0f / std::sqrt(cfg_.ofdm.fft_size) / 4.0f;
         float scale = static_cast<float>(static_cast<double>(base) / backoff);
+        const size_t symbol_samples = cfg_.ofdm.fft_size + cfg_.ofdm.cp_length;
+        const size_t reference_bytes = cfg_.ofdm.fft_size * sizeof(std::complex<float>);
+        const std::complex<float>* fixed_pilot_reference = nullptr;
+        const std::complex<float>* fixed_pilot_waveform = nullptr;
         for (size_t sym = 0; sym < cfg_.ofdm.num_symbols; ++sym) {
-            auto* out = fallback->samples.data() + sym * (cfg_.ofdm.fft_size + cfg_.ofdm.cp_length);
-            if (!duplex.is_downlink(sym) && !cfg_.sensing.continuous_tx_during_tdd) {
-                std::fill((*symbols)[sym].begin(), (*symbols)[sym].end(), std::complex<float>{});
-                std::fill_n(out, cfg_.ofdm.fft_size + cfg_.ofdm.cp_length, std::complex<float>{});
+            auto* out = fallback->samples.data() + sym * symbol_samples;
+            auto& reference = (*symbols)[sym];
+            const bool outside_downlink = !duplex.is_downlink(sym);
+            if (outside_downlink && !cfg_.sensing.continuous_tx_during_tdd) {
+                std::fill(reference.begin(), reference.end(), std::complex<float>{});
+                std::fill_n(out, symbol_samples, std::complex<float>{});
                 continue;
             }
-            std::copy((*symbols)[sym].begin(), (*symbols)[sym].end(), input_.begin());
+            const bool pilot_candidate = outside_downlink && reference.size() == cfg_.ofdm.fft_size;
+            // Templates may contain special symbols. Only reuse a waveform
+            // when the complete frequency-domain inputs are identical.
+            if (pilot_candidate && fixed_pilot_reference != nullptr &&
+                std::memcmp(reference.data(), fixed_pilot_reference, reference_bytes) == 0) {
+                std::copy_n(fixed_pilot_waveform, symbol_samples, out);
+                continue;
+            }
+            std::copy(reference.begin(), reference.end(), input_.begin());
             fftwf_execute(plan_);
             for (size_t j = 0; j < cfg_.ofdm.cp_length; ++j)
                 out[j] = output_[cfg_.ofdm.fft_size - cfg_.ofdm.cp_length + j] * scale;
             for (size_t j = 0; j < cfg_.ofdm.fft_size; ++j)
                 out[cfg_.ofdm.cp_length + j] = output_[j] * scale;
+            if (pilot_candidate) {
+                fixed_pilot_reference = reference.data();
+                fixed_pilot_waveform = out;
+            }
         }
         scale *= static_cast<float>(openisac::power_control::normalize_tx_rms(
             fallback->samples, cfg_.power_control.experiment_tx_rms));

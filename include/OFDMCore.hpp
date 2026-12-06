@@ -1933,7 +1933,8 @@ public:
         const AlignedVector& sync_data,
         int& max_pos,
         float& max_corr,
-        float& avg_corr
+        float& avg_corr,
+        float close_peak_min_ratio = 0.0f
     ) {
         find_sync_position_in_range(
             sync_data,
@@ -1941,7 +1942,86 @@ public:
             sync_data.size() >= _symbol_len ? (sync_data.size() - _symbol_len) : 0,
             max_pos,
             max_corr,
-            avg_corr);
+            avg_corr,
+            close_peak_min_ratio);
+    }
+
+    // Constructor data length for overlap-save work buffers. Small input
+    // batches still use a single FFT, and longer references get larger blocks.
+    static size_t overlap_save_data_len(size_t batch_len, size_t symbol_len) {
+        constexpr size_t preferred_fft_len = 8192;
+        const size_t minimum_fft_len = std::max(preferred_fft_len, 4 * symbol_len);
+        return std::min(batch_len, minimum_fft_len - symbol_len + 1);
+    }
+
+    size_t correlation_fft_len() const noexcept { return _fft_len; }
+
+    // Scan every valid ZC start exactly once. Adjacent FFTs share symbol_len-1
+    // samples; the first symbol_len-1 convolution outputs wrap and are discarded.
+    // The optional trace is for offline equivalence tests, not UE acquisition.
+    void find_sync_position_overlap_save(
+        const AlignedVector& sync_data, int& max_pos, float& max_corr, float& avg_corr,
+        AlignedVector* trace = nullptr, float close_peak_min_ratio = 0.0f)
+    {
+        max_pos = 0;
+        max_corr = 0.0f;
+        avg_corr = 0.0f;
+        const size_t overlap = _symbol_len - 1;
+        const size_t windows = sync_data.size() < _symbol_len ? 0 : sync_data.size() - overlap;
+        if (trace) trace->resize(windows);
+        if (windows == 0) return;
+
+        const size_t stride = _fft_len - overlap;
+        struct BlockPeak { size_t offset; float power; bool close; };
+        std::vector<BlockPeak> peaks;
+        peaks.reserve((windows - 1) / stride + 1);
+        for (size_t start = 0; start < windows; start += stride) {
+            const size_t valid = std::min(stride, windows - start);
+            run_correlation(sync_data.data() + start, valid + overlap);
+            const auto* correlation = _corr_result.data() + overlap;
+            if (trace) std::copy_n(correlation, valid, trace->begin() + start);
+            BlockPeak peak{0, 0.0f, false};
+            for (size_t i = 0; i < valid; ++i) {
+                const float power = std::norm(correlation[i]);
+                if (power > peak.power) {
+                    peak.close = peak.power > 0.0f && power - peak.power <= close_peak_margin(power);
+                    peak.offset = i;
+                    peak.power = power;
+                } else if (power > 0.0f && peak.power - power <= close_peak_margin(peak.power)) {
+                    peak.close = true;
+                }
+                avg_corr += power;
+            }
+            if (peak.power > max_corr) {
+                max_corr = peak.power;
+                max_pos = static_cast<int>(start + peak.offset);
+            }
+            peaks.push_back(peak);
+        }
+        avg_corr /= static_cast<float>(windows);
+
+        if (avg_corr <= 0.0f || max_corr / avg_corr <= close_peak_min_ratio) return;
+        const float minimum_power = max_corr - close_peak_margin(max_corr);
+        double best_direct_power = -1.0;
+        for (size_t block = 0; block < peaks.size(); ++block) {
+            const auto& peak = peaks[block];
+            if (peak.power < minimum_power) continue;
+            const size_t start = block * stride;
+            if (!peak.close) {
+                select_direct_peak(sync_data, start + peak.offset, max_pos, best_direct_power);
+                continue;
+            }
+            const size_t valid = std::min(stride, windows - start);
+            // Only a globally competitive block with an internal ambiguity
+            // needs its full correlation trace again.
+            if (!trace) run_correlation(sync_data.data() + start, valid + overlap);
+            const auto* correlation = trace ? trace->data() + start : _corr_result.data() + overlap;
+            for (size_t i = 0; i < valid; ++i) {
+                if (std::norm(correlation[i]) >= minimum_power) {
+                    select_direct_peak(sync_data, start + i, max_pos, best_direct_power);
+                }
+            }
+        }
     }
 
     void find_sync_position_in_range(
@@ -1950,7 +2030,8 @@ public:
         size_t search_end,
         int& max_pos,
         float& max_corr,
-        float& avg_corr
+        float& avg_corr,
+        float close_peak_min_ratio = 0.0f
     ) {
         const size_t n_windows = sync_data.size() >= _symbol_len
             ? (sync_data.size() - _symbol_len + 1)
@@ -1962,7 +2043,7 @@ public:
             return;
         }
 
-        run_correlation(sync_data);
+        run_correlation(sync_data.data(), sync_data.size());
 
         const size_t begin = std::min(search_start, n_windows - 1);
         const size_t end = std::min(search_end, n_windows - 1);
@@ -1987,6 +2068,16 @@ public:
             avg_corr += corr;
         }
         avg_corr /= static_cast<float>(sample_count);
+        if (close_peak_min_ratio > 0.0f && avg_corr > 0.0f &&
+            max_corr / avg_corr > close_peak_min_ratio) {
+            const float minimum_power = max_corr - close_peak_margin(max_corr);
+            double best_direct_power = -1.0;
+            for (size_t i = begin; i <= end; ++i) {
+                if (std::norm(_corr_result[i + _symbol_len - 1]) >= minimum_power) {
+                    select_direct_peak(sync_data, i, max_pos, best_direct_power);
+                }
+            }
+        }
     }
 
     // Diagnostic: copy the per-window matched-filter output produced by the most
@@ -2369,6 +2460,31 @@ public:
     }
 
 private:
+    double direct_sync_power(const std::complex<float>* samples) const {
+        double real = 0.0, imag = 0.0;
+        for (size_t i = 0; i < _symbol_len; ++i) {
+            const double xr = samples[i].real(), xi = samples[i].imag();
+            const double sr = _tx_sync_symbol[i].real(), si = _tx_sync_symbol[i].imag();
+            real += xr * sr + xi * si;
+            imag += xi * sr - xr * si;
+        }
+        return real * real + imag * imag;
+    }
+
+    static float close_peak_margin(float power) noexcept {
+        return power * (16.0f * std::numeric_limits<float>::epsilon());
+    }
+
+    void select_direct_peak(const AlignedVector& data, size_t position, int& selected_pos,
+                            double& best_direct_power) const {
+        const double power = direct_sync_power(data.data() + position);
+        // Equal direct powers keep the earliest start in scan order.
+        if (power > best_direct_power) {
+            selected_pos = static_cast<int>(position);
+            best_direct_power = power;
+        }
+    }
+
     void find_sync_position_in_range_direct(
         const AlignedVector& sync_data,
         size_t search_start,
@@ -2432,9 +2548,9 @@ private:
         avg_corr /= static_cast<float>(sample_count);
     }
 
-    void run_correlation(const AlignedVector& sync_data) {
-        std::fill(_x_padded.begin(), _x_padded.end(), std::complex<float>(0.0f, 0.0f));
-        std::copy(sync_data.begin(), sync_data.end(), _x_padded.begin());
+    void run_correlation(const std::complex<float>* input, size_t count) {
+        const auto padding_begin = std::copy_n(input, count, _x_padded.begin());
+        std::fill(padding_begin, _x_padded.end(), std::complex<float>{});
 
         fftwf_execute(_fft_x);
 
@@ -4185,7 +4301,8 @@ public:
         for (size_t i = 0; i < num_symbols; ++i) {
             auto* __restrict__ symbol_data = buffer.data() + i * _params.range_fft_size;
             const float dw = doppler_window[i];
-            #pragma omp simd simdlen(16) aligned(symbol_data: 64)
+            // The buffer is aligned, but its row stride need not be a multiple of 64 bytes.
+            #pragma omp simd simdlen(16)
             for (size_t j = 0; j < _params.fft_size; ++j) {
                 symbol_data[j] *= range_window[j] * dw;
             }

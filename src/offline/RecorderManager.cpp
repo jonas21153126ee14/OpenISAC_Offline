@@ -902,6 +902,9 @@ void RecorderManager::writer_loop() noexcept {
             did_work = true;
             const auto started = std::chrono::steady_clock::now();
             try {
+                if (auto prepare = std::move(record.prepare_artifacts)) {
+                    prepare(record.artifacts);
+                }
                 write_record(record);
                 frames_committed_.fetch_add(1, std::memory_order_relaxed);
             } catch (const std::exception& error) {

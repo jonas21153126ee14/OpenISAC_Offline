@@ -6,6 +6,51 @@ static void check(bool ok, const char* message) {
     if (!ok) throw std::runtime_error(message);
 }
 
+static void check_tdd_pilot_reuse(Config cfg, SymbolVector templates) {
+    cfg.uplink.enabled = true;
+    cfg.uplink.duplex.mode = DuplexMode::TDD;
+    cfg.uplink.duplex.ul_symbol_start = 25;
+    cfg.uplink.duplex.ul_symbol_count = 50;
+    cfg.uplink.duplex.ul_guard_symbols = 0;
+    cfg.uplink.duplex.dl_guard_symbols = 25;
+    cfg.sensing.continuous_tx_during_tdd = true;
+    for (size_t sym = 25; sym < templates.size(); ++sym) {
+        templates[sym] = templates.front();
+    }
+    // A distinct non-DL template must still use its own transform.
+    templates[80] = templates[1];
+
+    IdleTxFallbackBuilder builder(cfg);
+    const auto fallback = builder.prepare(templates, {}, std::nullopt, 2.0)->fallback;
+    check(*fallback->symbols == templates, "TDD fallback reference changed");
+
+    AlignedVector input(cfg.ofdm.fft_size), output(cfg.ofdm.fft_size);
+    AlignedVector expected(cfg.samples_per_frame());
+    const auto plan = fftwf_plan_dft_1d(static_cast<int>(cfg.ofdm.fft_size),
+        reinterpret_cast<fftwf_complex*>(input.data()),
+        reinterpret_cast<fftwf_complex*>(output.data()), FFTW_BACKWARD, FFTW_ESTIMATE);
+    check(plan != nullptr, "failed to plan reference IFFT");
+    const float base = 1.0f / std::sqrt(cfg.ofdm.fft_size) / 4.0f;
+    const float scale = base / 2.0f;
+    auto samples = expected.begin();
+    for (const auto& symbol : templates) {
+        std::copy(symbol.begin(), symbol.end(), input.begin());
+        fftwf_execute(plan);
+        samples = std::transform(output.end() - cfg.ofdm.cp_length, output.end(), samples,
+                                 [scale](auto sample) { return sample * scale; });
+        samples = std::transform(output.begin(), output.end(), samples,
+                                 [scale](auto sample) { return sample * scale; });
+    }
+    fftwf_destroy_plan(plan);
+    const float expected_reference_scale = scale * static_cast<float>(
+        openisac::power_control::normalize_tx_rms(expected, cfg.power_control.experiment_tx_rms)) / base;
+    check(std::memcmp(fallback->samples.data(), expected.data(),
+                      expected.size() * sizeof(std::complex<float>)) == 0,
+          "TDD fallback IQ differs from per-symbol IFFT");
+    check(fallback->reference_scale == expected_reference_scale,
+          "TDD fallback reference scale changed");
+}
+
 int main() {
     using namespace openisac::power_control;
     try {
@@ -86,6 +131,7 @@ int main() {
         auto legacy = builder.prepare(templates, carriers, std::nullopt, 1.0);
         check(!legacy->fallback->plan && *legacy->fallback->symbols == templates,
             "legacy startup fallback changed its reference");
-        std::cout << "IdleTxFallbackUnit passed: waveform/reference, CP, DC, pilots, RMS, plan lifetime, unchanged PRNG\n";
+        check_tdd_pilot_reuse(cfg, templates);
+        std::cout << "IdleTxFallbackUnit passed: waveform/reference, CP, DC, pilots, RMS, plan lifetime, unchanged PRNG, TDD IQ equivalence\n";
     } catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }
 }

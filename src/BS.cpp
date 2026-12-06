@@ -622,6 +622,7 @@ private:
     const DuplexFrameLayout _duplex_layout;
     const DataResourceGridLayout _data_resource_layout;
     SymbolVector _symbol_templates;
+    std::vector<bool> _fixed_tdd_sensing_pilots;
     std::vector<int> _payload_subcarrier_indices_flat;
     std::vector<std::uint8_t> _offline_tx_resource_type;
     std::uint64_t _offline_tx_source_index = 0;
@@ -2454,6 +2455,7 @@ private:
             if (_pilot_frame_session == 0) _pilot_frame_session = 1;
         }
         _symbol_templates.resize(_cfg.ofdm.num_symbols);
+        _fixed_tdd_sensing_pilots.assign(_cfg.ofdm.num_symbols, false);
         for (size_t sym = 0; sym < _cfg.ofdm.num_symbols; ++sym) {
             _symbol_templates[sym].resize(_cfg.ofdm.fft_size);
         }
@@ -2497,6 +2499,8 @@ private:
                     !_duplex_layout.is_downlink(sym)) {
                     std::copy(_sensing_pilot_seq.begin(), _sensing_pilot_seq.end(),
                               template_symbol.begin());
+                    _fixed_tdd_sensing_pilots[sym] = !_cfg.ofdm.pilot_frame_id_enabled ||
+                        sym != openisac::pilot_identity::marker_symbol;
                 }
                 continue;
             }
@@ -2662,7 +2666,6 @@ private:
 
     std::unique_ptr<openisac::offline::CaptureRecord> _make_tx_capture(
         const AlignedVector& samples,
-        const SymbolVector& symbols,
         const AlignedIntVector& qpsk_indices,
         const std::vector<EncodedPacketGroundTruth>& packet_truth,
         const std::optional<openisac::power_control::AllocationPlan>&
@@ -2788,18 +2791,7 @@ private:
         }
 
         const auto& recorder_config = _offline_recorder.config();
-        if (recorder_config.wants_raw_iq()) {
-            capture->artifacts.raw_iq.assign(samples.begin(), samples.end());
-        }
         if (recorder_config.wants_grid()) {
-            capture->artifacts.tx_symbol_grid.reserve(
-                _cfg.ofdm.num_symbols * _cfg.ofdm.fft_size);
-            for (const auto& symbol : symbols) {
-                capture->artifacts.tx_symbol_grid.insert(
-                    capture->artifacts.tx_symbol_grid.end(),
-                    symbol.begin(),
-                    symbol.end());
-            }
             capture->artifacts.tx_resource_type = _offline_tx_resource_type;
         }
         if (recorder_config.wants_bits()) {
@@ -4067,6 +4059,9 @@ private:
 
             if (_cfg.ofdm.pilot_frame_id_enabled && ++_pilot_frame_counter == 0)
                 throw std::overflow_error("pilot frame identity exhausted");
+            const std::complex<float>* fixed_pilot_waveform = nullptr;
+            const size_t symbol_samples = _cfg.ofdm.fft_size + _cfg.ofdm.cp_length;
+            const size_t reference_bytes = _cfg.ofdm.fft_size * sizeof(std::complex<float>);
             for (size_t i = 0; i < _cfg.ofdm.num_symbols; ++i) {
                 const size_t pos = _symbol_positions[i];
                 auto* buf_ptr = current_frame.data() + pos;
@@ -4079,6 +4074,18 @@ private:
                               std::complex<float>(0.0f, 0.0f));
                     tdd_blanking_time += std::chrono::duration<double, std::micro>(
                         ProfileClock::now() - blank_start).count();
+                    continue;
+                }
+
+                // The first fixed pilot uses the regular FFTW plan and frame scale.
+                // Reuse its CP and body before frame-wide normalization runs.
+                if (_fixed_tdd_sensing_pilots[i] && fixed_pilot_waveform != nullptr) {
+                    const auto copy_start = ProfileClock::now();
+                    std::memcpy(current_symbols_ref[i].data(), _symbol_templates[i].data(),
+                                reference_bytes);
+                    std::copy_n(fixed_pilot_waveform, symbol_samples, buf_ptr);
+                    cp_write_time += std::chrono::duration<double, std::micro>(
+                        ProfileClock::now() - copy_start).count();
                     continue;
                 }
 
@@ -4148,6 +4155,9 @@ private:
                 for (size_t j = 0; j < _cfg.ofdm.fft_size; ++j) {
                     buf_ptr[_cfg.ofdm.cp_length + j] = _fft_out[j] * frame_scale;
                 }
+                if (_fixed_tdd_sensing_pilots[i]) {
+                    fixed_pilot_waveform = buf_ptr;
+                }
                 prof_step_end = ProfileClock::now();
                 cp_write_time += std::chrono::duration<double, std::micro>(prof_step_end - prof_step_start).count();
             }
@@ -4179,7 +4189,6 @@ private:
                     if (local_capture_index.has_value()) {
                         queued_frame.offline_capture = _make_tx_capture(
                             current_frame,
-                            current_symbols_ref,
                             data_pool,
                             packet_truth,
                             frame_power_control_plan);
@@ -4648,10 +4657,38 @@ private:
                         openisac::offline::recorder_host_time_ns();
                     capture.stream.source_stream_index = air_frame_seq;
                     capture.tx_send_complete = complete_send;
+                    const auto& recorder_config = _offline_recorder.config();
+                    const auto symbols = recorder_config.wants_grid() ? frame_to_send.symbols : nullptr;
+                    std::shared_ptr<const AlignedVector> samples;
+                    if (recorder_config.wants_raw_iq()) {
+                        samples = std::shared_ptr<AlignedVector>(
+                            new AlignedVector(std::move(frame_to_send.samples)),
+                            [this](AlignedVector* buffer) {
+                                _frame_pool.release(std::move(*buffer));
+                                delete buffer;
+                            });
+                    }
+                    if (symbols || samples) {
+                        capture.prepare_artifacts = [symbols, samples](openisac::offline::CaptureArtifacts& data) {
+                            if (samples) {
+                                data.raw_iq.assign(samples->begin(), samples->end());
+                            }
+                            if (symbols) {
+                                size_t grid_size = 0;
+                                for (const auto& row : *symbols) grid_size += row.size();
+                                data.tx_symbol_grid.reserve(grid_size);
+                                for (const auto& row : *symbols) {
+                                    data.tx_symbol_grid.insert(data.tx_symbol_grid.end(), row.begin(), row.end());
+                                }
+                            }
+                        };
+                    }
                     _offline_recorder.submit(std::move(capture));
                 }
                 // Return frame to pool for reuse (instead of destroying)
-                if (has_frame) _frame_pool.release(std::move(frame_to_send.samples));
+                if (has_frame && !frame_to_send.samples.empty()) {
+                    _frame_pool.release(std::move(frame_to_send.samples));
+                }
                 if (!complete_send && (!_running.load(std::memory_order_relaxed) || !_tx_dev->running()))
                     break;
             }

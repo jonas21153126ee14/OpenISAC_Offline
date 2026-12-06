@@ -210,6 +210,8 @@ private:
         std::shared_ptr<const openisac::power_control::AllocationPlan> power_control_plan;
         std::vector<AlignedVector> accumulated_rx_symbols;
         std::vector<AlignedVector> accumulated_tx_symbols;
+        SensingFrame monostatic_batch{};
+        size_t monostatic_symbol_count = 0;
         SensingMaskLayout sensing_mask_layout;
         CompactSensingMaskAnalysis compact_mask_analysis;
         AlignedVector compact_channel_output;
@@ -290,7 +292,7 @@ private:
 
     std::optional<size_t> _resolve_core(size_t hint) const;
     void _rx_loop(const radio::TimeSpec& start_time);
-    void _handle_alignment();
+    void _handle_alignment(AlignedVector& alignment_buffer);
     void _handle_normal_rx();
     void _sensing_loop();
     void _reset_monostatic_accumulators();

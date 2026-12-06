@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
@@ -278,6 +279,8 @@ struct PowerControlCandidateMetadata {
 };
 
 struct CaptureRecord {
+    // Optional assembly from owned, immutable buffers on the recorder thread.
+    std::function<void(CaptureArtifacts&)> prepare_artifacts;
     CaptureRole role = CaptureRole::BsDownlinkTx;
     CaptureKind kind = CaptureKind::CommunicationFrame;
     std::optional<std::uint32_t> logical_channel_id;

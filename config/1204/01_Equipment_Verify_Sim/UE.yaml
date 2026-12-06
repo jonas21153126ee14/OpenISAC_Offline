@@ -90,6 +90,7 @@ uplink:
   wire_format_tx: sc16
   tx_antenna: TX/RX
 sync_tracking:
+  zc_overlap_save: true
   independent_clock_tracking: false
   clock_tracking_update_frames: 8
   clock_cfo_ema_alpha: 0.25

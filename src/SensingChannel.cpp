@@ -1060,6 +1060,11 @@ SensingChannel::SensingChannel(
     _offline_recorder(offline_recorder),
     _rx_io(cfg, channel_cfg, logical_id),
     _compute(cfg, channel_cfg, logical_id, std::move(aggregated_sender), _output_ip, _output_port) {
+    if (_role == SensingRole::Monostatic && !sensing_output_mode_is_compact_mask(_cfg)) {
+        const AlignedVector symbol(_cfg.ofdm.fft_size);
+        _compute.monostatic_batch.rx_symbols.resize(_cfg.ofdm.sensing_symbol_num, symbol);
+        _compute.monostatic_batch.tx_symbols.resize(_cfg.ofdm.sensing_symbol_num, symbol);
+    }
     _rx_io.paired_queue->set_rx_recycler([this](AlignedVector&& frame) {
         this->_rx_io.rx_frame_pool.release(std::move(frame));
     });
@@ -2092,6 +2097,7 @@ void SensingChannel::_apply_batch_reset_if_due(uint64_t frame_start_symbol_index
 
     _compute.accumulated_rx_symbols.clear();
     _compute.accumulated_tx_symbols.clear();
+    _compute.monostatic_symbol_count = 0;
     _compute.compact_selected_tx_symbols.clear();
     _compute.pending_batch_gather_us = 0.0;
     _compute.batch_has_first_symbol = false;
@@ -2388,13 +2394,14 @@ void SensingChannel::_rx_loop(const radio::TimeSpec& start_time) {
 
     issue_start(start_time);
 
+    AlignedVector alignment_buffer;
     while (_running_ref.load(std::memory_order_relaxed)) {
         if (apply_pending_restart()) {
             continue;
         }
         switch (_rx_io.rx_state.load()) {
         case RxState::ALIGNMENT:
-            _handle_alignment();
+            _handle_alignment(alignment_buffer);
             break;
         case RxState::NORMAL:
             _handle_normal_rx();
@@ -2405,7 +2412,7 @@ void SensingChannel::_rx_loop(const radio::TimeSpec& start_time) {
     issue_stop();
 }
 
-void SensingChannel::_handle_alignment() {
+void SensingChannel::_handle_alignment(AlignedVector& temp_buf) {
     const uint64_t frame_generation = _rx_io.rx_stream_generation;
     const int32_t discard = _rx_io.discard_samples.load();
     const int64_t frame_samples = static_cast<int64_t>(_cfg.samples_per_frame());
@@ -2433,7 +2440,11 @@ void SensingChannel::_handle_alignment() {
                       << "). This can manifest as integer-frame TX/RX offset.";
     }
     const size_t total_read = static_cast<size_t>(total_read_signed);
-    AlignedVector temp_buf(total_read);
+    if (total_read > temp_buf.capacity()) {
+        temp_buf = AlignedVector(total_read);
+    } else {
+        temp_buf.resize(total_read);
+    }
     radio::RxMetadata md;
     size_t received = 0;
     bool have_first_time = false;
@@ -2448,12 +2459,11 @@ void SensingChannel::_handle_alignment() {
             false
         );
 
-        if (md.error_code != radio::RxError::None) {
-            if (md.error_code != radio::RxError::Timeout) {
-                LOG_RT_WARN_M(Sensing) << "RX alignment error: " << md.strerror();
-                received = 0;
-                have_first_time = false;
-            }
+        // A timed-out read can still consume a partial block from the stream.
+        if (md.error_code != radio::RxError::None && md.error_code != radio::RxError::Timeout) {
+            LOG_RT_WARN_M(Sensing) << "RX alignment error: " << md.strerror();
+            received = 0;
+            have_first_time = false;
             continue;
         }
 
@@ -2552,12 +2562,10 @@ void SensingChannel::_handle_normal_rx() {
             false
         );
 
-        if (md.error_code != radio::RxError::None) {
-            if (md.error_code != radio::RxError::Timeout) {
-                LOG_RT_WARN_M(Sensing) << "RX error: " << md.strerror();
-                received = 0;
-                have_first_time = false;
-            }
+        if (md.error_code != radio::RxError::None && md.error_code != radio::RxError::Timeout) {
+            LOG_RT_WARN_M(Sensing) << "RX error: " << md.strerror();
+            received = 0;
+            have_first_time = false;
             continue;
         }
 
@@ -2642,6 +2650,7 @@ void SensingChannel::_handle_normal_rx() {
 void SensingChannel::_reset_monostatic_accumulators() {
     _compute.accumulated_rx_symbols.clear();
     _compute.accumulated_tx_symbols.clear();
+    _compute.monostatic_symbol_count = 0;
     _compute.compact_selected_tx_symbols.clear();
     _compute.next_symbol_to_sample = _sampling_start(0);
     _compute.current_batch_first_symbol = 0;
@@ -2687,7 +2696,7 @@ void SensingChannel::_sensing_loop() {
             // MTI history to avoid resetting its clutter estimate; changes in
             // the overall TX/RX gain may still require settling.
             const size_t discarded_symbols = std::max(
-                _compute.accumulated_tx_symbols.size(),
+                _compute.monostatic_symbol_count,
                 _compute.compact_selected_tx_symbols.size());
             _reset_monostatic_accumulators();
             _compute.next_symbol_to_sample = _sampling_start(tx_frame.frame_start_symbol_index);
@@ -2742,7 +2751,7 @@ void SensingChannel::_sensing_loop() {
 
             const auto gather_start = std::chrono::steady_clock::now();
             const size_t symbol_idx = static_cast<size_t>(_compute.next_symbol_to_sample - frame_start);
-            AlignedVector rx_symbol(_cfg.ofdm.fft_size);
+            auto& rx_symbol = _compute.monostatic_batch.rx_symbols[_compute.monostatic_symbol_count];
             const size_t symbol_start = symbol_idx * (_cfg.ofdm.fft_size + _cfg.ofdm.cp_length) + _cfg.ofdm.cp_length;
             std::copy(
                 rx_frame_data.begin() + symbol_start,
@@ -2756,30 +2765,25 @@ void SensingChannel::_sensing_loop() {
                 _compute.batch_has_first_symbol = true;
             }
 
-            _compute.accumulated_rx_symbols.push_back(std::move(rx_symbol));
-            _compute.accumulated_tx_symbols.push_back(tx_symbols[symbol_idx]);
+            auto& tx_symbol = _compute.monostatic_batch.tx_symbols[_compute.monostatic_symbol_count++];
+            tx_symbol = tx_symbols[symbol_idx];
             // The reference grid precedes the frame-wide digital backoff.
             // Include the actual TX multiplier in RX/TX division so changing
             // a plan cannot masquerade as a changing physical channel.
-            for (auto& value : _compute.accumulated_tx_symbols.back()) {
+            for (auto& value : tx_symbol) {
                 value *= tx_frame.tx_reference_scale;
             }
             _compute.next_symbol_to_sample += _compute.active_stride;
             _compute.pending_batch_gather_us += std::chrono::duration<double, std::micro>(
                 std::chrono::steady_clock::now() - gather_start).count();
 
-            if (_compute.accumulated_tx_symbols.size() >= _cfg.ofdm.sensing_symbol_num) {
-                SensingFrame sensing_frame;
-                sensing_frame.rx_symbols = std::move(_compute.accumulated_rx_symbols);
-                sensing_frame.tx_symbols = std::move(_compute.accumulated_tx_symbols);
-                _compute.accumulated_rx_symbols.clear();
-                _compute.accumulated_tx_symbols.clear();
-
+            if (_compute.monostatic_symbol_count == _cfg.ofdm.sensing_symbol_num) {
+                _compute.monostatic_symbol_count = 0;
                 const uint64_t first_symbol = _compute.current_batch_first_symbol;
                 _compute.batch_has_first_symbol = false;
                 const double gather_us = _compute.pending_batch_gather_us;
                 _compute.pending_batch_gather_us = 0.0;
-                _sensing_process(sensing_frame, first_symbol, gather_us);
+                _sensing_process(_compute.monostatic_batch, first_symbol, gather_us);
             }
         }
 

@@ -3,6 +3,7 @@
 #include <atomic>
 #include <cmath>
 #include <complex>
+#include <cstdio>
 #include <stdexcept>
 #include <vector>
 #include "RadioBackend.hpp"
@@ -14,11 +15,18 @@ namespace openisac {
 // No simulation truth or device tuning is used by this correction path.
 class ClockTrackingRxStream final : public radio::IRxStream {
 public:
-    ClockTrackingRxStream(radio::IRxStreamPtr source, double sample_rate)
+    ClockTrackingRxStream(radio::IRxStreamPtr source, double sample_rate, bool diagnostics = false)
         : source_(std::move(source)), fs_(sample_rate), resampler_(1.0, 1.0),
-          raw_(32768) {
+          raw_(32768), diagnostics_(diagnostics) {
         if (!source_ || source_->num_channels() != 1 || !(fs_ > 0))
             throw std::invalid_argument("clock tracking requires a single RX channel and positive rate");
+    }
+    ~ClockTrackingRxStream() override {
+        if (diagnostics_) {
+            std::fprintf(stderr,
+                "[UE RX diagnostics] clock_tracking timestamp_gaps=%llu synthesized_overflows=%llu\n",
+                timestamp_gaps_, synthesized_overflows_);
+        }
     }
     size_t num_channels() const override { return 1; }
     size_t max_num_samps() const override { return raw_.size(); }
@@ -53,6 +61,10 @@ public:
                 std::abs((raw_md.time_spec.get_real_secs() - epoch_s_) * fs_ -
                          static_cast<double>(consumed_)) > 1.5;
             if (discontinuity || timestamp_gap || raw_md.out_of_sequence) {
+                if (diagnostics_) {
+                    timestamp_gaps_ += timestamp_gap;
+                    synthesized_overflows_ += raw_md.error_code == radio::RxError::None;
+                }
                 reset_stream();
                 md = raw_md;
                 if (md.error_code == radio::RxError::None) md.error_code = radio::RxError::Overflow;
@@ -103,6 +115,9 @@ private:
     bool have_epoch_ = false;
     uint64_t consumed_ = 0, produced_ = 0;
     std::complex<double> phasor_{1.0, 0.0};
+    bool diagnostics_;
+    unsigned long long timestamp_gaps_ = 0;
+    unsigned long long synthesized_overflows_ = 0;
 };
 // Reciprocal uplink carrier precompensation is applied to transmitted IQ as
 // well. Advance phase only for samples actually accepted by the streamer.
