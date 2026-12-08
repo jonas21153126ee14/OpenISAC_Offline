@@ -29,6 +29,14 @@ void require_valid_phase4_runtime_config(
 enum class Phase4MessageType : std::uint8_t {
     PlanAnnouncement = 1,
     PlanAcknowledgement = 2,
+    RecorderStatus = 3,
+};
+
+struct Phase4RecorderStatus {
+    enum class State : std::uint8_t { Waiting, Recording, Failed };
+    State state = State::Waiting;
+    std::uint32_t committed_frames = 0;
+    std::uint32_t target_frames = 0;
 };
 
 struct Phase4Message {
@@ -37,6 +45,7 @@ struct Phase4Message {
     std::uint64_t plan_id = 0;
     std::uint64_t activation_frame = 0;
     std::optional<AllocationPlan> plan;
+    std::optional<Phase4RecorderStatus> recorder_status;
 };
 
 std::vector<std::uint8_t> make_phase4_plan_announcement(
@@ -47,6 +56,9 @@ std::vector<std::uint8_t> make_phase4_plan_acknowledgement(
     std::uint64_t plan_id,
     std::uint64_t activation_frame,
     std::uint8_t plan_tag);
+
+std::vector<std::uint8_t> make_phase4_recorder_status(
+    const Phase4Message& request, const Phase4RecorderStatus& status);
 
 bool looks_like_phase4_message(
     const std::uint8_t* data,
@@ -65,6 +77,7 @@ public:
         std::uint64_t valid_until_frame = std::numeric_limits<std::uint64_t>::max(),
         double valid_until_steady_ms = std::numeric_limits<double>::infinity());
     bool expire_candidate(std::uint64_t current_air_frame);
+    void cancel_pending_candidate();
     bool reject_untransmitted_plan(std::uint64_t plan_id);
     bool stage_local_candidate(const AllocationPlan& plan);
     std::optional<std::vector<std::uint8_t>> announcement_if_due(

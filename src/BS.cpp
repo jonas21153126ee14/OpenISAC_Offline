@@ -213,7 +213,14 @@ struct EncodedPacketGroundTruth {
     std::vector<std::uint8_t> coded_bits;
 };
 
+struct FastDlProfileSelection {
+    size_t profile_index = 0;
+    std::uint64_t source_frame = 0;
+    std::uint64_t token = 0;
+};
+
 struct EncodedPacket {
+    std::optional<LdpcMiniHeader> fast_profile_header;
     std::optional<openisac::power_control::CsiProbe> csi_probe;
     // Travel with the packet; an independent timing FIFO races publication and
     // loses alignment when announcements/retransmissions have no UDP timestamp.
@@ -228,6 +235,7 @@ struct EncodedPacket {
 };
 
 struct QueuedTxFrame {
+    std::shared_ptr<const FastDlProfileSelection> fast_profile_selection;
     std::vector<openisac::power_control::CsiProbe> csi_probes;
     std::shared_ptr<const IdleTxFallback> idle_fallback;
     float sensing_tx_reference_scale = 1.0f;
@@ -311,7 +319,23 @@ public:
         _measurement_tx_gain_x10.store(
             static_cast<int32_t>(std::llround(cfg.downlink.tx_gain * 10.0)),
             std::memory_order_relaxed);
+        if (_one_shot() &&
+            (!power_control_optimizer_enabled(_cfg.power_control) ||
+             !power_control_dynamic_mode_enabled(_cfg.power_control) ||
+             !_cfg.uplink.enabled || _cfg.power_control.fast_dl_profiles ||
+             _cfg.power_control.phase4.announcement_only ||
+             _cfg.power_control.phase3.communication_csi.require_next_frame ||
+             _measurement_enabled || !_cfg.offline_recorder.enable ||
+             _cfg.offline_recorder.start_trigger != openisac::offline::StartTrigger::FirstPayload ||
+             _cfg.offline_recorder.max_frames == 0 ||
+             _cfg.offline_recorder.capture_rx_stream_raw_iq ||
+             _cfg.offline_recorder.capture_pre_sync_raw_iq)) {
+            throw std::invalid_argument(
+                "one_shot BS requires joint optimizer, dynamic UE ACK, normal UDP, and a bounded first_payload recorder");
+        }
         if (power_control_optimizer_enabled(_cfg.power_control)) {
+            auto accumulator_config = _cfg.power_control.phase3;
+            if (_one_shot()) accumulator_config.update_interval_frames = 1;
             const bool monostatic_only =
                 openisac::power_control::uses_only_monostatic_csi(_cfg.power_control.phase3);
             if (_cfg.power_control.phase3.use_monostatic_csi &&
@@ -323,13 +347,13 @@ public:
                 openisac::power_control::CommunicationCsiSource::UplinkReciprocity) {
                 _phase3_communication_csi_accumulator = std::make_unique<
                     openisac::power_control::Phase3CsiAccumulator>(
-                        _cfg.power_control.phase3,
+                         accumulator_config,
                         _cfg.ofdm.fft_size);
             }
             if (_cfg.power_control.phase3.use_monostatic_csi) {
                 _phase3_monostatic_csi_accumulator = std::make_unique<
                     openisac::power_control::Phase3CsiAccumulator>(
-                        _cfg.power_control.phase3,
+                         accumulator_config,
                         _cfg.ofdm.fft_size);
             }
             LOG_G_INFO_M(Sensing)
@@ -376,6 +400,10 @@ public:
         _shared_sensing_cfg.apply_symbol_index = 0;
 
         _build_sensing_channels();
+        if (_one_shot() && !_cfg.offline_recorder.captures_tx() &&
+            (!_cfg.offline_recorder.captures_sensing() || _sensing_channels.empty())) {
+            throw std::invalid_argument("one_shot BS requires a downlink TX or sensing capture");
+        }
         _init_fftw();
         _prepare_zc_sequence();
         _init_radio();
@@ -398,9 +426,18 @@ public:
         std::optional<openisac::power_control::AllocationPlan> initial_plan;
         if (power_control_fixed_mode_enabled(_cfg.power_control))
             initial_plan = _cfg.power_control.static_plan;
+        if (_cfg.power_control.fast_dl_profiles)
+            initial_plan = _cfg.power_control.dl_profiles[0];
         _initial_idle_plan = _idle_builder->prepare(_symbol_templates,
             _payload_subcarrier_indices_flat, initial_plan,
             power_control_digital_backoff(initial_plan, _cfg.power_control.phase3.allocation_subcarriers));
+        if (_cfg.power_control.fast_dl_profiles) {
+            _fast_idle_plans[0] = _initial_idle_plan;
+            const auto& profile = _cfg.power_control.dl_profiles[1];
+            _fast_idle_plans[1] = _idle_builder->prepare(_symbol_templates,
+                _payload_subcarrier_indices_flat, profile,
+                power_control_digital_backoff(profile, _cfg.power_control.phase3.allocation_subcarriers));
+        }
         LOG_G_INFO_M(Sensing) << "Payload resource grid: " << _data_resource_layout.payload_re_count
                      << " payload RE out of " << _data_resource_layout.non_pilot_re_count
                      << " non-sync/non-pilot RE per frame, "
@@ -454,6 +491,7 @@ public:
         }
         // Wire ARQ intercept on uplink RX if available
         if ((_arq_enabled || _cfg.uplink_arq.arq_enabled ||
+             _cfg.power_control.fast_dl_profiles ||
              power_control_dynamic_mode_enabled(_cfg.power_control)) &&
             _uplink_rx) {
             _uplink_rx->set_arq_payload_intercept(
@@ -725,13 +763,147 @@ private:
     SPSCRingBuffer<openisac::power_control::CsiTxReference> _csi_tx_records{128};
     std::map<std::uint64_t,openisac::power_control::CsiTxReference> _csi_tx_history; // UL decode owner
     std::atomic<std::uint64_t> _csi_actual_plan{0};
+    std::shared_ptr<const FastDlProfileSelection> _latest_fast_profile;
+    std::array<std::shared_ptr<PreparedIdlePlan>, 2> _fast_idle_plans;
     std::atomic<std::uint64_t> _csi_rejected_tx_plan{0};
     std::uint64_t _csi_last_rollback_plan = 0;
     double _csi_last_health_ms = 0.0; // encoder thread only
     std::uint64_t _csi_probe_token = static_cast<std::uint64_t>(openisac::power_control::csi_steady_ms()*1000);
     std::uint64_t _csi_last_probe_frame = 0, _csi_last_accepted_token = 0, _csi_feedback_sequence = 0;
+    enum class OneShotState : int32_t {
+        Idle, Collecting, Solving, Ready, Uploading, Acknowledged, Verified,
+        Measuring, CollectionFailed, UploadFailed,
+    };
+    std::atomic<OneShotState> _one_shot_state{OneShotState::Idle};
+    std::atomic<bool> _one_shot_udp_open{false};
+    // The phase 3 input mutex also protects the one-shot collection and upload state.
+    std::uint64_t _one_shot_collection_id = 0;
+    double _one_shot_started_ms = 0.0;
+    double _one_shot_deadline_ms = 0.0;
+    double _one_shot_last_verification_ms = 0.0;
+    std::uint64_t _one_shot_first_frame = 0;
+    std::uint64_t _one_shot_communication_count = 0;
+    std::uint64_t _one_shot_sensing_count = 0;
+    std::uint64_t _one_shot_uplink_sequence = 0;
+    int32_t _one_shot_tx_gain = 0;
+    std::optional<openisac::power_control::AllocationPlan> _one_shot_plan;
+    std::optional<openisac::power_control::Phase4RecorderStatus> _one_shot_ue_recorder;
+    std::uint8_t _one_shot_plan_tag = 0;
+
+    bool _one_shot() const {
+        return _cfg.power_control.mode == PowerControlMode::OneShot;
+    }
+
+    void _update_one_shot_timeout_locked(double now) {
+        const auto state = _one_shot_state.load();
+        if (state == OneShotState::Collecting && now > _one_shot_deadline_ms) {
+            LOG_G_WARN_M(Sensing) << "[OneShot] CSI collection timed out";
+            _one_shot_state.store(OneShotState::CollectionFailed);
+        } else if ((state == OneShotState::Uploading || state == OneShotState::Acknowledged) &&
+                   now > _one_shot_deadline_ms) {
+            _phase4_plan_controller->expire_candidate(_next_tx_frame_seq.load());
+            _one_shot_state.store(OneShotState::UploadFailed);
+        }
+    }
+
+    void _one_shot_request(int32_t action, const ControlCommandHandler::ControlPeer& peer) {
+        using openisac::offline::CaptureRole;
+        using openisac::power_control::csi_steady_ms;
+        std::unique_lock<std::mutex> lock(_phase3_input_mutex);
+        const auto now = csi_steady_ms();
+        _update_one_shot_timeout_locked(now);
+        const auto state = _one_shot_state.load();
+        const auto gain = _measurement_tx_gain_x10.load();
+        if (action == 1 && _running.load() && state != OneShotState::Measuring) {
+            ++_one_shot_collection_id;
+            _phase4_plan_controller->cancel_pending_candidate();
+            _one_shot_plan.reset();
+            _one_shot_ue_recorder.reset();
+            _one_shot_plan_tag = 0;
+            _one_shot_communication_count = 0;
+            _one_shot_sensing_count = 0;
+            _one_shot_started_ms = now;
+            _one_shot_deadline_ms = now + 1000.0 * _cfg.power_control.one_shot_timeout_seconds;
+            _one_shot_first_frame = _next_tx_frame_seq.load();
+            _one_shot_tx_gain = gain;
+            _phase3_latest_communication_csi.reset();
+            _phase3_latest_monostatic_csi.reset();
+            _phase3_pending_csi.reset();
+            _phase3_pending_joint_csi.reset();
+            _phase3_pending_monostatic_csi.reset();
+            {
+                std::lock_guard<std::mutex> candidate_lock(_phase3_candidate_mutex);
+                _phase3_latest_candidate.reset();
+            }
+            if (_phase3_communication_csi_accumulator) _phase3_communication_csi_accumulator->reset();
+            if (_phase3_monostatic_csi_accumulator) _phase3_monostatic_csi_accumulator->reset();
+            _one_shot_state.store(OneShotState::Collecting);
+        } else if (action == 2 && _one_shot_plan &&
+                   (state == OneShotState::Ready || state == OneShotState::UploadFailed)) {
+            const auto deadline = now + 1000.0 * _cfg.power_control.one_shot_upload_timeout_seconds;
+            if (gain != _one_shot_tx_gain) {
+                _one_shot_state.store(OneShotState::CollectionFailed);
+            } else {
+                const auto active = _phase4_plan_controller->active_plan();
+                if (active && active->plan_id == _one_shot_plan->plan_id) {
+                    _one_shot_deadline_ms = deadline;
+                    _one_shot_last_verification_ms = 0.0;
+                    _one_shot_state.store(OneShotState::Acknowledged);
+                } else if (_phase4_plan_controller->stage_candidate(
+                               *_one_shot_plan, std::numeric_limits<std::uint64_t>::max(), deadline)) {
+                    _one_shot_deadline_ms = deadline;
+                    _one_shot_state.store(OneShotState::Uploading);
+                }
+            }
+        } else if (action == 3 && state == OneShotState::Verified &&
+                   _one_shot_ue_recorder && _one_shot_ue_recorder->state ==
+                       openisac::power_control::Phase4RecorderStatus::State::Waiting &&
+                   _offline_recorder.accepting()) {
+            if (gain == _one_shot_tx_gain) {
+                _one_shot_state.store(OneShotState::Measuring);
+                _one_shot_udp_open.store(true);
+            } else {
+                _one_shot_state.store(OneShotState::CollectionFailed);
+            }
+        } else if (action == 4) {
+            _one_shot_udp_open.store(false);
+        }
+        const auto current_state = _one_shot_state.load();
+        const auto collection_id = _one_shot_collection_id;
+        const auto comm_count = _one_shot_communication_count;
+        const auto sensing_count = _one_shot_sensing_count;
+        const auto plan_id = _one_shot_plan ? _one_shot_plan->plan_id : 0;
+        const auto ue_recorder = _one_shot_ue_recorder;
+        lock.unlock();
+
+        const auto report = [&](const char* field, int32_t value) {
+            _control_handler.send_control_status(peer, field, value);
+        };
+        const auto stats = _offline_recorder.stats();
+        const auto target = _cfg.offline_recorder.max_frames;
+        report("OSID", static_cast<int32_t>(collection_id));
+        report("OSCM", static_cast<int32_t>(comm_count));
+        report("OSSC", static_cast<int32_t>(sensing_count));
+        report("OSPH", static_cast<int32_t>(plan_id >> 32));
+        report("OSPL", static_cast<int32_t>(plan_id));
+        report("OSTX", _cfg.offline_recorder.captures_tx()
+            ? static_cast<int32_t>(_offline_recorder.committed_count(CaptureRole::BsDownlinkTx)) : -1);
+        report("OSSE", _cfg.offline_recorder.captures_sensing() && !_sensing_channels.empty()
+            ? static_cast<int32_t>(_offline_recorder.committed_count(CaptureRole::BsMonostaticRx)) : -1);
+        report("OSMX", static_cast<int32_t>(target));
+        report("OSRC", stats.writer_failures || stats.frames_dropped_queue_full ? -1
+                      : _offline_recorder.armed() ? 1 : 0);
+        using RecorderState = openisac::power_control::Phase4RecorderStatus::State;
+        report("OSRX", ue_recorder ? static_cast<int32_t>(ue_recorder->committed_frames) : -1);
+        report("OSUM", ue_recorder ? static_cast<int32_t>(ue_recorder->target_frames) : 0);
+        report("OSUR", !ue_recorder ? -2 : ue_recorder->state == RecorderState::Failed ? -1
+                       : ue_recorder->state == RecorderState::Recording ? 1 : 0);
+        report("OSST", static_cast<int32_t>(current_state));
+    }
+
     bool _uses_downlink_feedback() const {
-        return _cfg.uplink.enabled && power_control_optimizer_enabled(_cfg.power_control) &&
+        return _cfg.uplink.enabled &&
+            (power_control_optimizer_enabled(_cfg.power_control) || _cfg.power_control.fast_dl_profiles) &&
             _cfg.power_control.phase3.communication_csi.source ==
                 openisac::power_control::CommunicationCsiSource::DownlinkFeedback;
     }
@@ -753,6 +925,7 @@ private:
     void _receive_downlink_feedback(const std::uint8_t* data,std::size_t size) {
         using namespace openisac::power_control;
         if (!_uses_downlink_feedback()) {_csi_reason("csi_unselected_source");return;}
+        if (_one_shot() && _one_shot_state.load() != OneShotState::Collecting) return;
         try {
             CsiTxReference reference;
             while(_csi_tx_records.try_pop(reference)) _csi_tx_history[reference.probe.token]=reference;
@@ -763,7 +936,9 @@ private:
             if(it==_csi_tx_history.end()) throw std::runtime_error("csi_unknown_or_unsent_probe");
             const double now=csi_steady_ms(), floor=_feedback_scale_floor();
             Phase3CsiSnapshot snapshot;
-            snapshot.channel_power_gains=feedback_solver_gains(f,it->second,_cfg.power_control.phase3.communication_csi,
+            auto feedback_config = _cfg.power_control.phase3.communication_csi;
+            feedback_config.use_transmitted_profile = _cfg.power_control.fast_dl_profiles;
+            snapshot.channel_power_gains=feedback_solver_gains(f,it->second,feedback_config,
                 _next_tx_frame_seq.load(std::memory_order_relaxed),_csi_actual_plan.load(std::memory_order_acquire),
                 _measurement_tx_gain_x10.load(std::memory_order_relaxed)/10.0,now,floor);
             snapshot.communication_source=CommunicationCsiSource::DownlinkFeedback;
@@ -785,9 +960,67 @@ private:
                 ", measurement_frame="+std::to_string(f.measurement_frame)+", reference_scale="+std::to_string(it->second.reference_scale)+
                 ", candidate_scale_floor="+std::to_string(floor)+", probe_to_feedback_ms="+std::to_string(now-it->second.sent_steady_ms)+
                 ", ue_processing_ms="+std::to_string(f.ue_processing_ms)+", bytes="+std::to_string(size);
+            const auto next_air_frame = _next_tx_frame_seq.load(std::memory_order_relaxed);
+            event.detail += ", bs_next_air_frame=" + std::to_string(next_air_frame) +
+                ", target_air_frame=" + std::to_string(snapshot.source_air_frame + 1);
             _offline_recorder.emit_event(std::move(event));
+            if (_cfg.power_control.phase3.communication_csi.require_next_frame &&
+                next_air_frame > snapshot.source_air_frame + 1) {
+                _csi_reason("csi_next_frame_deadline_missed_at_receive token=" +
+                    std::to_string(f.probe.token) + ", source_air_frame=" +
+                    std::to_string(snapshot.source_air_frame) + ", next_air_frame=" +
+                    std::to_string(next_air_frame));
+                return;
+            }
+            if (_cfg.power_control.fast_dl_profiles) {
+                double min_snr = std::numeric_limits<double>::infinity();
+                for (size_t k = 0; k < snapshot.channel_power_gains.size(); ++k) {
+                    if (ofdm_subcarrier_active(_cfg.ofdm, k))
+                        min_snr = std::min(min_snr, snapshot.channel_power_gains[k]);
+                }
+                const double threshold = std::pow(10.0, _cfg.power_control.fast_profile_qam16_min_snr_db / 10.0);
+                auto selected = std::make_shared<const FastDlProfileSelection>(FastDlProfileSelection{
+                    static_cast<size_t>(min_snr >= threshold), snapshot.source_air_frame, f.probe.token});
+                std::atomic_store(&_latest_fast_profile, std::move(selected));
+                openisac::offline::RecorderEvent selected_event;
+                selected_event.event = "fast_dl_profile_selected";
+                selected_event.air_frame_seq = next_air_frame;
+                selected_event.detail = "token=" + std::to_string(f.probe.token) +
+                    ", source_air_frame=" + std::to_string(snapshot.source_air_frame);
+                _offline_recorder.emit_event(std::move(selected_event));
+                return;
+            }
             bool queued=false;
-            {std::lock_guard<std::mutex> lock(_phase3_input_mutex);_phase3_latest_communication_csi=std::move(snapshot);queued=_queue_phase3_input_locked();}
+            {
+                std::lock_guard<std::mutex> lock(_phase3_input_mutex);
+                if (_one_shot()) {
+                    if (_one_shot_state.load() != OneShotState::Collecting ||
+                        snapshot.measured_steady_ms < _one_shot_started_ms) return;
+                    if (_phase3_latest_communication_csi) {
+                        const auto& previous = *_phase3_latest_communication_csi;
+                        if (previous.measurement_rx_gain_db != snapshot.measurement_rx_gain_db ||
+                            previous.measurement_tx_gain_db != snapshot.measurement_tx_gain_db) {
+                            _one_shot_state.store(OneShotState::CollectionFailed);
+                            return;
+                        }
+                        for (size_t k = 0; k < snapshot.channel_power_gains.size(); ++k) {
+                            snapshot.channel_power_gains[k] = std::min(snapshot.channel_power_gains[k],
+                                previous.channel_power_gains[k]);
+                        }
+                        const auto range = std::minmax_element(
+                            snapshot.channel_power_gains.begin(), snapshot.channel_power_gains.end());
+                        snapshot.minimum_gain = snapshot.raw_minimum_gain = *range.first;
+                        snapshot.maximum_gain = snapshot.raw_maximum_gain = *range.second;
+                        snapshot.raw_mean_gain = snapshot.normalized_mean_gain =
+                            std::accumulate(snapshot.channel_power_gains.begin(),
+                                            snapshot.channel_power_gains.end(), 0.0) /
+                            snapshot.channel_power_gains.size();
+                    }
+                    snapshot.observation_count = ++_one_shot_communication_count;
+                }
+                _phase3_latest_communication_csi = std::move(snapshot);
+                queued = _queue_phase3_input_locked();
+            }
             if(queued)_phase3_input_cv.notify_one();
         } catch(const std::exception& e) {_csi_reason(e.what());}
     }
@@ -1258,6 +1491,12 @@ private:
     {
         _store_ertm_uplink_channel_freq(channel_freq);
         if (!_phase3_communication_csi_accumulator) return;
+        std::unique_lock<std::mutex> collection_lock(_phase3_input_mutex, std::defer_lock);
+        if (_one_shot()) {
+            if (_one_shot_state.load() != OneShotState::Collecting) return;
+            collection_lock.lock();
+            if (_one_shot_state.load() != OneShotState::Collecting) return;
+        }
         if (_phase4_plan_controller &&
             _phase4_plan_controller->pending_plan().has_value()) {
             return;
@@ -1268,7 +1507,10 @@ private:
                     channel_freq.data(),
                     channel_freq.size(),
                     _next_tx_frame_seq.load(std::memory_order_relaxed));
+            if (_one_shot())
+                _one_shot_communication_count = _phase3_communication_csi_accumulator->observation_count();
             if (!snapshot.has_value()) return;
+            if (_one_shot()) snapshot->update_sequence = ++_one_shot_uplink_sequence;
             snapshot->received_steady_ms=openisac::power_control::csi_steady_ms();
             snapshot->measured_steady_ms=snapshot->received_steady_ms;
             openisac::offline::RecorderEvent csi_event;
@@ -1278,7 +1520,7 @@ private:
             _offline_recorder.emit_event(std::move(csi_event));
             bool queued = false;
             {
-                std::lock_guard<std::mutex> lock(_phase3_input_mutex);
+                if (!collection_lock.owns_lock()) collection_lock.lock();
                 _phase3_latest_communication_csi = std::move(*snapshot);
                 queued = _queue_phase3_input_locked();
             }
@@ -1295,6 +1537,13 @@ private:
         std::uint64_t source_air_frame)
     {
         if (!_phase3_monostatic_csi_accumulator) return;
+        std::unique_lock<std::mutex> collection_lock(_phase3_input_mutex, std::defer_lock);
+        if (_one_shot()) {
+            if (_one_shot_state.load() != OneShotState::Collecting) return;
+            collection_lock.lock();
+            if (_one_shot_state.load() != OneShotState::Collecting ||
+                source_air_frame < _one_shot_first_frame) return;
+        }
         if (_phase4_plan_controller &&
             _phase4_plan_controller->pending_plan().has_value()) {
             return;
@@ -1305,12 +1554,14 @@ private:
                     power_gains.data(),
                     power_gains.size(),
                     source_air_frame);
+            if (_one_shot())
+                _one_shot_sensing_count = _phase3_monostatic_csi_accumulator->observation_count();
             if (!snapshot.has_value()) return;
             snapshot->received_steady_ms=openisac::power_control::csi_steady_ms();
             snapshot->measured_steady_ms=snapshot->received_steady_ms;
             bool queued = false;
             {
-                std::lock_guard<std::mutex> lock(_phase3_input_mutex);
+                if (!collection_lock.owns_lock()) collection_lock.lock();
                 _phase3_latest_monostatic_csi = std::move(*snapshot);
                 queued = _queue_phase3_input_locked();
             }
@@ -1323,6 +1574,16 @@ private:
     }
 
     bool _queue_phase3_input_locked() {
+        if (_one_shot()) {
+            if (_one_shot_state.load() != OneShotState::Collecting) return false;
+            if (_one_shot_tx_gain != _measurement_tx_gain_x10.load()) {
+                _one_shot_state.store(OneShotState::CollectionFailed);
+                return false;
+            }
+            const auto minimum = _cfg.power_control.phase3.csi_min_observations;
+            if (_one_shot_communication_count < minimum ||
+                (_cfg.power_control.phase3.use_monostatic_csi && _one_shot_sensing_count < minimum)) return false;
+        }
         if (openisac::power_control::uses_only_monostatic_csi(_cfg.power_control.phase3)) {
             if (!_phase3_latest_monostatic_csi.has_value()) return false;
             const auto monostatic_sequence =
@@ -1347,6 +1608,7 @@ private:
         }
         if (!_cfg.power_control.phase3.use_monostatic_csi) {
             _phase3_pending_csi = *_phase3_latest_communication_csi;
+            if (_one_shot()) _one_shot_state.store(OneShotState::Solving);
             _phase3_last_queued_communication_sequence =
                 communication_sequence;
             return true;
@@ -1366,6 +1628,7 @@ private:
             openisac::power_control::Phase3JointCsiSnapshot{
                 *_phase3_latest_communication_csi,
                 *_phase3_latest_monostatic_csi};
+        if (_one_shot()) _one_shot_state.store(OneShotState::Solving);
         _phase3_last_queued_communication_sequence = communication_sequence;
         return true;
     }
@@ -1394,6 +1657,7 @@ private:
 
     void _phase3_worker_proc() {
         while (true) {
+            std::uint64_t collection_id;
             std::optional<openisac::power_control::Phase3CsiSnapshot>
                 snapshot;
             std::optional<openisac::power_control::Phase3JointCsiSnapshot>
@@ -1413,6 +1677,7 @@ private:
                         std::memory_order_relaxed)) {
                     break;
                 }
+                collection_id = _one_shot_collection_id;
                 if (_phase3_pending_joint_csi.has_value()) {
                     joint_snapshot =
                         std::move(*_phase3_pending_joint_csi);
@@ -1426,7 +1691,7 @@ private:
                     _phase3_pending_csi.reset();
                 }
             }
-            if (_phase4_plan_controller &&
+            if (!_one_shot() && _phase4_plan_controller &&
                 _phase4_plan_controller->pending_plan().has_value()) {
                 continue;
             }
@@ -1450,7 +1715,17 @@ private:
                             *snapshot, _cfg.power_control.phase3);
                 }
                 const double solve_ms=openisac::power_control::csi_steady_ms()-solve_started;
-                const auto& result = candidate.optimization;
+                auto& result = candidate.optimization;
+                const auto& feedback_cfg = _cfg.power_control.phase3.communication_csi;
+                const bool next_frame_required = feedback_cfg.require_next_frame &&
+                    !candidate.standalone_monostatic &&
+                    candidate.csi.communication_source ==
+                        openisac::power_control::CommunicationCsiSource::DownlinkFeedback;
+                if (next_frame_required)
+                    result.plan.activation_frame = candidate.csi.source_air_frame + 1;
+                const auto valid_until_frame = (_one_shot() || candidate.standalone_monostatic)
+                    ? std::numeric_limits<std::uint64_t>::max()
+                    : candidate.csi.source_air_frame + (next_frame_required ? 1 : feedback_cfg.max_age_frames);
                 const auto plan_id = result.plan.plan_id;
                 const auto activation_frame = result.plan.activation_frame;
                 const auto source_frame = candidate.sensing_csi.has_value()
@@ -1465,32 +1740,42 @@ private:
                 auto prepared_idle = _phase3_idle_builder->prepare(
                     _symbol_templates, _payload_subcarrier_indices_flat,
                     result.plan, power_control_digital_backoff(result.plan, _cfg.power_control.phase3.allocation_subcarriers),
-                    candidate.standalone_monostatic ? std::numeric_limits<std::uint64_t>::max() :
-                        candidate.csi.source_air_frame + _cfg.power_control.phase3.communication_csi.max_age_frames,
-                    candidate.standalone_monostatic ? std::numeric_limits<double>::infinity() :
+                    valid_until_frame,
+                    (_one_shot() || candidate.standalone_monostatic) ? std::numeric_limits<double>::infinity() :
                         candidate.csi.measured_steady_ms + _cfg.power_control.phase3.communication_csi.max_age_ms,
                     candidate.standalone_monostatic ? std::numeric_limits<double>::quiet_NaN() :
                         _measurement_tx_gain_x10.load(std::memory_order_relaxed)/10.0);
                 openisac::power_control::apply_phase3_tx_reference_scale(candidate,
                     _cfg.power_control.phase3, prepared_idle->fallback->reference_scale);
                 if(!candidate.standalone_monostatic) {
-                    _validate_communication_snapshot(candidate.csi);
+                    if (next_frame_required &&
+                        _next_tx_frame_seq.load(std::memory_order_relaxed) > valid_until_frame) {
+                        throw std::runtime_error("csi_next_frame_deadline_missed_at_plan_ready");
+                    }
+                    if (!_one_shot()) _validate_communication_snapshot(candidate.csi);
                     if(candidate.csi.communication_source==openisac::power_control::CommunicationCsiSource::DownlinkFeedback &&
                         prepared_idle->fallback->reference_scale+1e-7<candidate.csi.candidate_scale_floor)
                         throw std::runtime_error("csi_candidate_tx_scale_below_bound");
+                }
+                std::unique_lock<std::mutex> collection_lock(_phase3_input_mutex, std::defer_lock);
+                if (_one_shot()) {
+                    collection_lock.lock();
+                    if (collection_id != _one_shot_collection_id) continue;
+                    if (_one_shot_tx_gain != _measurement_tx_gain_x10.load()) {
+                        throw std::runtime_error("TX gain changed during one-shot solve");
+                    }
                 }
                 {
                     std::lock_guard<std::mutex> lock(_prepared_idle_mutex);
                     _prepared_idle_plan = std::move(prepared_idle);
                 }
-                const bool staged = _phase4_plan_controller &&
+                const bool staged = !_one_shot() && _phase4_plan_controller &&
                     (_cfg.power_control.phase3.standalone_monostatic
                         ? _phase4_plan_controller->stage_local_candidate(
                             result.plan)
                         : _phase4_plan_controller->stage_candidate(
                             result.plan,
-                            candidate.standalone_monostatic ? std::numeric_limits<std::uint64_t>::max() :
-                                candidate.csi.source_air_frame + _cfg.power_control.phase3.communication_csi.max_age_frames,
+                            valid_until_frame,
                             candidate.standalone_monostatic ? std::numeric_limits<double>::infinity() :
                                 candidate.csi.measured_steady_ms + _cfg.power_control.phase3.communication_csi.max_age_ms));
                 if (staged) {
@@ -1567,12 +1852,24 @@ private:
                 _offline_recorder.emit_event(std::move(event));
                 LOG_G_INFO_M(Sensing)
                     << "[Power_Control_Phase3] " << detail.str();
-                {
-                    std::lock_guard<std::mutex> lock(
-                        _phase3_candidate_mutex);
+                if (_one_shot()) {
+                    _one_shot_plan = result.plan;
+                    _one_shot_plan_tag = openisac::power_control::allocation_plan_tag(result.plan);
+                    {
+                        std::lock_guard<std::mutex> candidate_lock(_phase3_candidate_mutex);
+                        _phase3_latest_candidate = std::move(candidate);
+                    }
+                    _one_shot_state.store(OneShotState::Ready);
+                } else {
+                    std::lock_guard<std::mutex> lock(_phase3_candidate_mutex);
                     _phase3_latest_candidate = std::move(candidate);
                 }
             } catch (const std::exception& error) {
+                if (_one_shot()) {
+                    std::lock_guard<std::mutex> lock(_phase3_input_mutex);
+                    if (collection_id != _one_shot_collection_id) continue;
+                    _one_shot_state.store(OneShotState::CollectionFailed);
+                }
                 openisac::offline::RecorderEvent event;
                 event.event = "power_control_candidate_failed";
                 event.detail = error.what();
@@ -1779,6 +2076,12 @@ private:
     }
 
     void _register_commands() {
+        if (_one_shot()) {
+            _control_handler.register_request("OSPC", [this](
+                    int32_t action, const ControlCommandHandler::ControlPeer& peer) {
+                _one_shot_request(action, peer);
+            });
+        }
         const bool compact_mask_mode = sensing_output_mode_is_compact_mask(_cfg);
         const bool compact_mask_fft_controls_supported =
             compact_mask_runtime_fft_controls_supported(_cfg);
@@ -1985,6 +2288,10 @@ private:
         });
 
         _control_handler.register_command("TXGN", [this](int32_t value) {
+            if (_one_shot() && _one_shot_state.load() == OneShotState::Measuring) {
+                LOG_G_WARN_M(Config) << "[OneShot] TX gain is locked during the recording session";
+                return;
+            }
             if (!_tx_dev || !_tx_dev->supports(radio::Capability::HardwareGain)) {
                 LOG_G_WARN_M(Radio) << "TXGN ignored: hardware gain not supported on this backend";
                 return;
@@ -2431,12 +2738,8 @@ private:
         _midframe_pilot_seqs.clear();
         _midframe_pilot_seqs.reserve(_data_resource_layout.midframe_pilot_symbols.size());
         for (const int sym : _data_resource_layout.midframe_pilot_symbols) {
-            _midframe_pilot_seqs.push_back(mask_ofdm_spectrum(generate_midframe_bpsk_pilot_freq(
-                _cfg.ofdm.fft_size,
-                _cfg.ofdm.midframe_pilot_seed,
-                static_cast<size_t>(sym),
-                _cfg.ofdm.pilot_positions,
-                _zc_seq), _cfg));
+            _midframe_pilot_seqs.push_back(generate_dl_pilot_symbol(
+                _cfg, static_cast<size_t>(sym), _zc_seq));
         }
     }
 
@@ -2912,8 +3215,11 @@ private:
         const bool is_phase4_control =
             LdpcPacketFraming::is_power_control_update_flags(
                 packet_flags);
+        const bool fast_profile_data = _cfg.power_control.fast_dl_profiles && !is_phase4_control;
         if (!is_phase4_control) {
-            if (power_control_fixed_mode_enabled(_cfg.power_control)) {
+            if (fast_profile_data) {
+                selected_plan = _cfg.power_control.dl_profiles[0]; // Size against the robust profile.
+            } else if (power_control_fixed_mode_enabled(_cfg.power_control)) {
                 selected_plan = _cfg.power_control.static_plan;
             } else if (_phase4_plan_controller) {
                 const auto before =
@@ -3072,6 +3378,8 @@ private:
             arq_copy = packet; // copy before moving into the encoded queue
         }
         EncodedPacket queued_packet;
+        if (fast_profile_data)
+            queued_packet.fast_profile_header = mini_header;
         if (is_phase4_control && openisac::power_control::is_csi_probe(payload_data,payload_len))
             queued_packet.csi_probe=openisac::power_control::decode_csi_probe(payload_data,payload_len);
         if (is_phase4_control && _cfg.power_control.phase4.announcement_only) {
@@ -3158,6 +3466,35 @@ private:
     // Feedback frames are identified by the mini-header flag, not payload sniffing.
     bool _handle_arq_uplink_payload(const uint8_t* data, size_t len, uint16_t seq, uint8_t flags) {
         _arq_ul_intercept_payloads.fetch_add(1, std::memory_order_relaxed);
+        if (openisac::framing::is_plan_verification(flags)) {
+            if (_one_shot()) {
+                try {
+                    const auto message = openisac::power_control::parse_phase4_message(
+                        data, len, _cfg.ofdm.fft_size);
+                    std::lock_guard<std::mutex> lock(_phase3_input_mutex);
+                    const auto state = _one_shot_state.load();
+                    if ((state == OneShotState::Acknowledged || state == OneShotState::Measuring ||
+                         state == OneShotState::Verified) && _one_shot_plan &&
+                        message.recorder_status &&
+                        message.plan_id == _one_shot_plan->plan_id &&
+                        message.activation_frame == _one_shot_plan->activation_frame &&
+                        message.plan_tag == _one_shot_plan_tag &&
+                        _csi_actual_plan.load() == message.plan_id) {
+                        _one_shot_ue_recorder = message.recorder_status;
+                        if (state == OneShotState::Acknowledged) {
+                            _one_shot_state.store(OneShotState::Verified);
+                            openisac::offline::RecorderEvent event;
+                            event.event = "one_shot_plan_verified_by_ue";
+                            event.detail = "plan_id=" + std::to_string(message.plan_id);
+                            _offline_recorder.emit_event(std::move(event));
+                        }
+                    }
+                } catch (const std::exception& error) {
+                    LOG_G_WARN_M(Sensing) << "[OneShot] Invalid UE verification: " << error.what();
+                }
+            }
+            return true;
+        }
         if (LdpcPacketFraming::is_power_control_update_flags(flags)) {
             if (openisac::power_control::is_csi_feedback(data,len)) {
                 _receive_downlink_feedback(data,len);return true;
@@ -3170,6 +3507,14 @@ private:
                 const bool accepted =
                     _phase4_plan_controller->accept_acknowledgement(
                         message);
+                if (_one_shot() && accepted) {
+                    std::lock_guard<std::mutex> lock(_phase3_input_mutex);
+                    if (_one_shot_state.load() == OneShotState::Uploading &&
+                        _one_shot_plan && _one_shot_plan->plan_id == message.plan_id) {
+                        _one_shot_last_verification_ms = 0.0;
+                        _one_shot_state.store(OneShotState::Acknowledged);
+                    }
+                }
                 openisac::offline::RecorderEvent event;
                 event.event = accepted
                     ? "power_control_plan_acknowledged"
@@ -3487,6 +3832,7 @@ private:
                 }
                 continue;
             }
+            if (_one_shot() && !_one_shot_udp_open.load()) continue;
             RawUdpPacket* pkt = _raw_udp_buffer.producer_slot();
             if (pkt == nullptr) {
                 static std::atomic<uint64_t> drop_count{0};
@@ -3513,9 +3859,36 @@ private:
     void _udp_encode_proc(bool do_latency_profile, AccumulateProfile& accumulate_profile) {
         std::vector<uint16_t> retransmit_seqs;
         while (_running.load(std::memory_order_relaxed)) {
+            const auto one_shot_state = _one_shot_state.load(std::memory_order_relaxed);
+            if (_one_shot() && (one_shot_state == OneShotState::Acknowledged ||
+                                one_shot_state == OneShotState::Measuring)) {
+                std::vector<std::uint8_t> verification;
+                {
+                    std::lock_guard<std::mutex> lock(_phase3_input_mutex);
+                    const auto now = openisac::power_control::csi_steady_ms();
+                    _update_one_shot_timeout_locked(now);
+                    const auto state = _one_shot_state.load();
+                    const bool ue_recording = state == OneShotState::Measuring &&
+                        _one_shot_ue_recorder &&
+                        _one_shot_ue_recorder->state != openisac::power_control::Phase4RecorderStatus::State::Failed &&
+                        _one_shot_ue_recorder->committed_frames < _one_shot_ue_recorder->target_frames;
+                    if ((state == OneShotState::Acknowledged || ue_recording) && _one_shot_plan &&
+                        _next_tx_frame_seq.load() >= _one_shot_plan->activation_frame &&
+                        now - _one_shot_last_verification_ms >= 500.0) {
+                        _one_shot_last_verification_ms = now;
+                        verification = openisac::power_control::make_phase4_plan_acknowledgement(
+                            _one_shot_plan->plan_id, _one_shot_plan->activation_frame, _one_shot_plan_tag);
+                    }
+                }
+                if (!verification.empty()) {
+                    EncodePacketProfile profile;
+                    if (!_encode_and_enqueue_payload(verification.data(), verification.size(),
+                            0, false, profile, false, false, openisac::framing::kPlanVerification)) break;
+                }
+            }
             if (_phase4_plan_controller) {
                 const double health_now = openisac::power_control::csi_steady_ms();
-                if (_cfg.uplink.enabled && health_now - _csi_last_health_ms >= 1000.0) {
+                if (!_one_shot() && _cfg.uplink.enabled && health_now - _csi_last_health_ms >= 1000.0) {
                     _csi_last_health_ms = health_now;
                     std::string reason;
                     {
@@ -3570,7 +3943,10 @@ private:
                     _offline_recorder.emit_event(std::move(event));
                 }
             }
-            if (_uses_downlink_feedback() && _phase4_plan_controller && !_phase4_plan_controller->pending_plan()) {
+            if (_uses_downlink_feedback() &&
+                (!_one_shot() || _one_shot_state.load() == OneShotState::Collecting) &&
+                (_cfg.power_control.fast_dl_profiles ||
+                 (_phase4_plan_controller && !_phase4_plan_controller->pending_plan()))) {
                 const auto frame=_next_tx_frame_seq.load(std::memory_order_relaxed);
                 if(frame>=_csi_last_probe_frame+_cfg.power_control.phase3.communication_csi.interval_frames) {
                     _csi_last_probe_frame=frame;
@@ -3792,6 +4168,7 @@ private:
         auto idle_plan = prepared_idle->fallback->plan;
         double idle_plan_backoff = prepared_idle->backoff;
         std::uint8_t idle_plan_tag = prepared_idle->fallback->plan_tag;
+        SPSCBackoff profile_queue_backoff;
 #ifdef OPENISAC_TIMING_FAULT_INJECTION
         const char* stall_env = std::getenv("OPENISAC_TEST_MOD_STALL_US");
         const auto stall_us = radio_is_sim(_cfg) && stall_env ? std::stoul(stall_env) : 0UL;
@@ -3799,6 +4176,11 @@ private:
 #endif
 
         while (_running.load()) {
+            if (_cfg.power_control.fast_dl_profiles && _circular_buffer.full()) {
+                profile_queue_backoff.pause();
+                continue;
+            }
+            profile_queue_backoff.reset();
             frame_start = Clock::now(); // Record frame start time
 #ifdef OPENISAC_TIMING_FAULT_INJECTION
             // Three faults, then an observation tail with continued UDP traffic.
@@ -3822,6 +4204,23 @@ private:
             announced_plan_ids.clear();
             csi_probes.clear();
             frame_power_control_plan.reset();
+            const auto fast_profile = _cfg.power_control.fast_dl_profiles
+                ? std::atomic_load(&_latest_fast_profile) : nullptr;
+            const auto fast_index = fast_profile ? fast_profile->profile_index : 0;
+            const auto fast_plan = _cfg.power_control.fast_dl_profiles
+                ? _fast_idle_plans[fast_index]->fallback->plan : nullptr;
+            if (fast_plan)
+                frame_power_control_plan = *fast_plan;
+            if (fast_plan) {
+                LdpcMiniHeader header;
+                header.version = LdpcPacketFraming::kPowerControlVersion;
+                header.flags = LdpcPacketFraming::kFlagPowerControl;
+                header.plan_tag = _fast_idle_plans[fast_index]->fallback->plan_tag;
+                std::array<int, LdpcPacketFraming::kControlSymbols> indices{};
+                LdpcPacketFraming::write_control_qpsk(header, indices.data());
+                for (const auto index : indices)
+                    modulated_data_pool.push_back(_qpsk_symbol_from_int(index));
+            }
             int64_t frame_ingest_ns = 0;  // T1: UDP recv time of first real packet
             int64_t frame_encoded_ns = 0; // T2: LDPC encode done time of first real packet
             size_t packets_pulled = 0;
@@ -3837,6 +4236,12 @@ private:
                 const size_t room =
                     max_data_syms_per_frame -
                     modulated_data_pool.size();
+                if (fast_plan && pkt_slot->fast_profile_header) {
+                    pkt_slot->power_control_plan = fast_plan;
+                    auto& header = *pkt_slot->fast_profile_header;
+                    header.plan_tag = _fast_idle_plans[fast_index]->fallback->plan_tag;
+                    LdpcPacketFraming::write_control_qpsk(header, pkt_slot->qpsk_indices.data());
+                }
                 size_t pkt_size = 0;
                 try {
                     pkt_size = _packet_resource_elements(
@@ -3991,7 +4396,8 @@ private:
                 });
             if (has_user_payload) {
                 _offline_recorder.notify_payload_activity(
-                    openisac::offline::PayloadDirection::Any,
+                    _one_shot() ? openisac::offline::PayloadDirection::Downlink
+                                : openisac::offline::PayloadDirection::Any,
                     "BS communication TX received its first user payload");
             }
 
@@ -4022,8 +4428,8 @@ private:
             }
             if (frame_power_control_plan.has_value()) {
                 if (!idle_plan || idle_plan->plan_id != frame_power_control_plan->plan_id) {
-                    std::shared_ptr<PreparedIdlePlan> next;
-                    {
+                    std::shared_ptr<PreparedIdlePlan> next = fast_plan ? _fast_idle_plans[fast_index] : nullptr;
+                    if (!next) {
                         std::lock_guard<std::mutex> lock(_prepared_idle_mutex);
                         if (_prepared_idle_plan && _prepared_idle_plan->fallback->plan &&
                             _prepared_idle_plan->fallback->plan->plan_id == frame_power_control_plan->plan_id)
@@ -4176,6 +4582,7 @@ private:
                 queued_frame.sensing_tx_reference_scale = frame_scale / base_scale;
                 queued_frame.announced_plan_ids = announced_plan_ids;
                 queued_frame.csi_probes = csi_probes;
+                queued_frame.fast_profile_selection = fast_profile;
                 // TX circular buffer cushions modulation; backoff when full is OK.
                 // (Hard-RT is _tx_proc sample send, which never sleeps on empty.)
                 SPSCBackoff queue_backoff;
@@ -4346,6 +4753,7 @@ private:
         std::optional<std::uint64_t> last_emitted_power_control_plan_id;
         auto last_idle_fallback = _initial_idle_plan->fallback;
         std::uint64_t fallback_count = 0;
+        std::uint64_t last_fast_token = 0;
 
         if (_tx_dev->supports(radio::Capability::TimedTx) &&
             _tx_dev->supports(radio::Capability::FreeRunningClock)) {
@@ -4530,6 +4938,17 @@ private:
                         openisac::offline::RecorderEvent event;event.event="power_control_plan_tx_active";
                         event.detail="plan_id="+std::to_string(actual);event.air_frame_seq=air_frame_seq;
                         _offline_recorder.emit_event(std::move(event));
+                    }
+                    if (const auto& selected = frame_to_send.fast_profile_selection;
+                        selected && selected->token != last_fast_token) {
+                        openisac::offline::RecorderEvent event;
+                        event.event = "fast_dl_profile_transmitted";
+                        event.air_frame_seq = air_frame_seq;
+                        event.detail = "plan_id=" + std::to_string(actual) +
+                            ", token=" + std::to_string(selected->token) +
+                            ", source_air_frame=" + std::to_string(selected->source_frame);
+                        _offline_recorder.emit_event(std::move(event));
+                        last_fast_token = selected->token;
                     }
                     for(const auto& probe:frame_to_send.csi_probes) {
                         openisac::power_control::CsiTxReference reference{probe,air_frame_seq,actual,

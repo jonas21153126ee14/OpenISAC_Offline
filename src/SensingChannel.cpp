@@ -2737,7 +2737,10 @@ void SensingChannel::_sensing_loop() {
 
         const auto& tx_symbols = *tx_frame.symbols;
         const uint64_t frame_start = tx_frame.frame_start_symbol_index;
-        const uint64_t frame_end = frame_start + static_cast<uint64_t>(tx_symbols.size());
+        const auto available_symbols = _cfg.sensing.leading_dl_only_tdd
+            ? std::min(tx_symbols.size(), _cfg.uplink.duplex.ul_symbol_start)
+            : tx_symbols.size();
+        const uint64_t frame_end = frame_start + static_cast<uint64_t>(available_symbols);
         if (_compute.next_symbol_to_sample <= frame_start) {
             _compute.next_symbol_to_sample = _sampling_start(frame_start);
         }

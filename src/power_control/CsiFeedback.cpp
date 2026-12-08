@@ -97,7 +97,9 @@ std::vector<double> feedback_solver_gains(const DownlinkCsiFeedback& f,const Csi
     require(c.source==CommunicationCsiSource::DownlinkFeedback,"csi_unselected_source");
     require(f.probe.token==r.probe.token&&f.probe.waveform_id==r.probe.waveform_id&&
         f.probe.fft_size==r.probe.fft_size&&f.probe.group_size==r.probe.group_size,"csi_probe_identity_mismatch");
-    require(f.probe.plan_id==r.probe.plan_id&&r.actual_plan_id==r.probe.plan_id&&plan==r.actual_plan_id,"csi_plan_mismatch");
+    require(f.probe.plan_id==r.probe.plan_id,"csi_plan_mismatch");
+    if (!c.use_transmitted_profile)
+        require(r.actual_plan_id==r.probe.plan_id&&plan==r.actual_plan_id,"csi_plan_mismatch");
     require(frame>=r.air_frame&&frame-r.air_frame<=c.max_age_frames&&now>=r.sent_steady_ms&&
         now-r.sent_steady_ms<=c.max_age_ms&&f.ue_processing_ms<=c.max_age_ms,"csi_expired");
     require(std::isfinite(tx_gain)&&tx_gain==r.tx_gain_db,"csi_tx_gain_changed");

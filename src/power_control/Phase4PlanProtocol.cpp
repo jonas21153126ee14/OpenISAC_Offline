@@ -164,6 +164,19 @@ bool looks_like_phase4_message(
         std::memcmp(data, kMagic, sizeof(kMagic)) == 0;
 }
 
+std::vector<std::uint8_t> make_phase4_recorder_status(
+    const Phase4Message& request, const Phase4RecorderStatus& status)
+{
+    std::vector<std::uint8_t> bytes;
+    bytes.reserve(kCommonHeaderSize + 9);
+    append_common(bytes, Phase4MessageType::RecorderStatus, request.plan_tag,
+                  request.plan_id, request.activation_frame);
+    bytes.push_back(static_cast<std::uint8_t>(status.state));
+    append_u32(bytes, status.committed_frames);
+    append_u32(bytes, status.target_frames);
+    return bytes;
+}
+
 Phase4Message parse_phase4_message(
     const std::uint8_t* data,
     std::size_t size,
@@ -180,7 +193,8 @@ Phase4Message parse_phase4_message(
     }
     const auto type = static_cast<Phase4MessageType>(*cursor++);
     if (type != Phase4MessageType::PlanAnnouncement &&
-        type != Phase4MessageType::PlanAcknowledgement) {
+        type != Phase4MessageType::PlanAcknowledgement &&
+        type != Phase4MessageType::RecorderStatus) {
         throw std::invalid_argument(
             "Power_Control_Phase4 message type is invalid");
     }
@@ -193,6 +207,24 @@ Phase4Message parse_phase4_message(
     }
     message.plan_id = read_u64(cursor);
     message.activation_frame = read_u64(cursor);
+    if (type == Phase4MessageType::RecorderStatus) {
+        if (size != kCommonHeaderSize + 9) {
+            throw std::invalid_argument("Power_Control_Phase4 recorder status length is invalid");
+        }
+        Phase4RecorderStatus status;
+        status.state = static_cast<Phase4RecorderStatus::State>(*cursor++);
+        status.committed_frames = read_u32(cursor);
+        status.target_frames = read_u32(cursor);
+        if (status.state > Phase4RecorderStatus::State::Failed ||
+            status.target_frames == 0 ||
+            status.target_frames > static_cast<std::uint32_t>(std::numeric_limits<std::int32_t>::max()) ||
+            status.committed_frames > status.target_frames ||
+            (status.state == Phase4RecorderStatus::State::Waiting && status.committed_frames != 0)) {
+            throw std::invalid_argument("Power_Control_Phase4 recorder status fields are invalid");
+        }
+        message.recorder_status = status;
+        return message;
+    }
     if (type == Phase4MessageType::PlanAcknowledgement) {
         if (size != kCommonHeaderSize) {
             throw std::invalid_argument(
@@ -272,6 +304,12 @@ bool Phase4BsPlanController::expire_candidate(std::uint64_t current_air_frame) {
         pending_plan_.reset();pending_acknowledged_=false;return true;
     }
     return false;
+}
+
+void Phase4BsPlanController::cancel_pending_candidate() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    pending_plan_.reset();
+    pending_acknowledged_ = false;
 }
 
 bool Phase4BsPlanController::stage_local_candidate(

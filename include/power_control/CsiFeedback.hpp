@@ -12,6 +12,8 @@ CommunicationCsiSource communication_csi_source_from_string(const std::string& v
 struct CsiFeedbackConfig {
     CommunicationCsiSource source = CommunicationCsiSource::UplinkReciprocity;
     std::uint64_t interval_frames = 128;
+    bool require_next_frame = false;
+    bool use_transmitted_profile = false; // Short-profile mode uses the actual TX reference scale.
     std::uint64_t max_age_frames = 512;
     double max_age_ms = 2000.0;
     std::uint32_t group_size = 16; // minimum gain in each group, never an optimistic mean

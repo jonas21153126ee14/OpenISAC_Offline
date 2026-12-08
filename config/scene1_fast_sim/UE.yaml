@@ -1,0 +1,201 @@
+# Scene 1 NORMAL mode with two nominal 5 ms guards and short QPSK Profile IDs.
+# BBox Lite timings are for the local mock bridge only.
+radio:
+  radio_backend: sim
+rf_sampling:
+  sample_rate: 122880000
+  bandwidth: 100000000
+  rx_agc_enable: false
+  rx_gain: 40
+usrp_device: {}
+clock_time:
+  clock_source: internal
+  time_source: internal
+ofdm_frame:
+  fft_size: 1024
+  cp_length: 73
+  sync_pos: 1
+  enable_sec_sync_symbol: false
+  enable_cfo_training_sequence: true
+  cfo_training_period_samples: 32
+  num_symbols: 1792
+  sensing_symbol_num: 32
+  frame_queue_size: 2
+  zc_root: 29
+  pilot_positions:
+  - 24
+  - 56
+  - 88
+  - 120
+  - 152
+  - 184
+  - 216
+  - 248
+  - 280
+  - 312
+  - 344
+  - 376
+  - 628
+  - 660
+  - 692
+  - 724
+  - 756
+  - 788
+  - 820
+  - 852
+  - 884
+  - 916
+  - 948
+  - 980
+  - 1012
+  midframe_pilot_symbols: []
+  midframe_pilot_seed: 1296453708
+  dc_null_active_subcarriers: 792
+  late_dl_csi_zc_symbol: 339
+power_control:
+  optimizer_communication_csi_source: downlink_feedback
+  csi_feedback_interval_frames: 1
+  communication_csi_max_age_frames: 96
+  communication_csi_max_age_ms: 30000.0
+  csi_feedback_group_size: 16
+  enabled: true
+  optimizer_enabled: false
+  dynamic_enabled: false
+  dynamic_announcement_only: false
+  dynamic_announcement_interval_frames: 1
+  dynamic_maximum_announcement_retries: 0
+  dynamic_minimum_announcements: 1
+  dynamic_announcement_guard_frames: 0
+  experiment_tx_rms: 0.0
+  fast_dl_profiles: true
+  fast_profile_qam16_min_snr_db: 18.0
+  csi_feedback_require_next_frame: false
+downlink:
+  center_freq: 3500000000
+  rx_wire_format: sc16
+  rx_channel: 0
+  rx_antenna: TX/RX
+  equalizer_mode: mmse
+  channel_tracking_mode: pilot_phase
+  equalizer_mag_floor: 1e-06
+  channel_tracking_min_pilot_snr: 0.0001
+  arq_enabled: false
+uplink:
+  enabled: true
+  duplex_mode: tdd
+  symbol_start: 448
+  symbol_count: 784
+  guard_symbols: 560
+  dl_guard_symbols: 560
+  bbox_lite:
+    enabled: true
+    bridge_host: 127.0.0.1
+    bridge_port: 19028
+    switch_timeout_ms: 3
+    settle_ms: 0
+    tx_warmup_ms: 1
+  idle_waveform: random_qpsk
+  ertm_to_enable: false
+  arq_enabled: false
+  ue_timing_advance: 0
+  tx_channel: 0
+  tx_gain: 40
+  wire_format_tx: sc16
+  tx_antenna: TX/RX
+sync_tracking:
+  zc_overlap_save: true
+  independent_clock_tracking: false
+  clock_tracking_update_frames: 8
+  clock_cfo_ema_alpha: 0.25
+  clock_sro_ema_alpha: 0.1
+  clock_max_sro_ppm: 200.0
+  sync_queue_size: 8
+  sync_cfo_alias_search_range_hz: 100000.0
+  reset_hold_s: 0.5
+  software_sync: true
+  predictive_delay: false
+  hardware_sync: false
+  desired_peak_pos: 20
+sensing:
+  receiver: MF
+  bi_enabled: false
+  backend_processing_enabled: false
+  range_fft_size: 1024
+  doppler_fft_size: 32
+network_output:
+  udp_output_ip: 127.0.0.1
+  udp_output_port: 50001
+  udp_egress_pacer_enabled: false
+  bi_sensing_output_enabled: false
+  control_port: 10001
+  channel_ip: 0.0.0.0
+  channel_port: 12348
+  pdf_ip: 0.0.0.0
+  pdf_port: 12349
+  constellation_ip: 0.0.0.0
+  constellation_port: 12346
+  udp_input_ip: 0.0.0.0
+  udp_input_port: 50002
+cpu_cores:
+  affinity_mode: auto
+  reserved_physical_cores: 2
+logging:
+  default_level: warn
+  timestamps: true
+  force_error: true
+  modules:
+    config: info
+    radio: info
+    sensing: info
+    demod: info
+    mod_profiling: info
+    ul_rx: info
+    ul_tx: info
+    channelsim: info
+    sync: info
+runtime:
+  default_out_ip: 127.0.0.1
+  vofa_debug_ip: ''
+  vofa_debug_port: 12347
+offline_recorder:
+  enable: true
+  output_dir: ./data
+  dataset_id: scene1_ue
+  node_id: ue0
+  profile: isac_full
+  queue_capacity_frames: 4
+  start_trigger: first_payload
+  start_frame: 0
+  max_frames: 2
+  frame_stride: 1
+  drop_policy: stop_recording
+  capture_pre_sync_raw_iq: false
+  pre_sync_start_batch: 0
+  pre_sync_max_batches: 32
+  pre_sync_batch_stride: 1
+  pre_sync_stop_after_normal: false
+  save_raw_iq: false
+  yaml_snapshots:
+  - BS.yaml
+  - UE.yaml
+  save_grid: false
+  save_bits: false
+  save_channel: false
+  save_llr: false
+  save_rd: false
+measurement:
+  measurement_enable: false
+  measurement_mode: internal_prbs
+  measurement_run_id: 1204_01_equipment_verify_sim_run01
+  measurement_output_dir: ./data/1204_01_equipment_verify_sim/ue_measure
+  measurement_payload_bytes: 256
+  measurement_prbs_seed: 90
+  measurement_packets_per_point: 2004
+  measurement_max_packets_per_frame: 4
+simulation:
+  session: scene1_fast
+  enable_comm_rx: true
+  enable_sensing_rx: true
+  enable_uplink: true
+  pacing_enabled: true
+  independent_clocks: false

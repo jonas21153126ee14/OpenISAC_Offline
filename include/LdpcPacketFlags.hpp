@@ -12,7 +12,13 @@ inline constexpr std::uint8_t kErtmTiming = 0x02;
 // still identifies ordinary user payload, not a control message.
 inline constexpr std::uint8_t kPowerControlMapping = 0x04;
 inline constexpr std::uint8_t kPowerControlUpdate = 0x08;
+// The previously unused combination carries the one-shot plan verification.
+inline constexpr std::uint8_t kPlanVerification = kArqFeedback | kErtmTiming;
 inline constexpr std::uint8_t kKnownMask = 0x0F;
+
+constexpr bool is_plan_verification(std::uint8_t flags) noexcept {
+    return (flags & static_cast<std::uint8_t>(~kPowerControlMapping)) == kPlanVerification;
+}
 
 constexpr bool flags_are_known(std::uint8_t flags) noexcept {
     return (flags & static_cast<std::uint8_t>(~kKnownMask)) == 0;

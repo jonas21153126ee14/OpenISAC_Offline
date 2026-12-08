@@ -76,6 +76,7 @@ public:
     const RecorderConfig& config() const noexcept;
     const std::filesystem::path& session_root() const noexcept;
     RecorderStats stats() const noexcept;
+    std::uint64_t committed_count(CaptureRole role) const noexcept;
     static std::string file_sha256(const std::filesystem::path& path);
     static std::string bytes_sha256(
         const std::uint8_t* bytes,
@@ -132,6 +133,9 @@ private:
     std::atomic<std::uint64_t> next_rx_stream_index_{0};
     std::atomic<std::uint64_t> frames_accepted_{0};
     std::atomic<std::uint64_t> frames_committed_{0};
+    std::atomic<std::uint64_t> bs_downlink_committed_{0};
+    std::atomic<std::uint64_t> bs_monostatic_pairs_committed_{0};
+    std::atomic<std::uint64_t> ue_downlink_committed_{0};
     std::atomic<std::uint64_t> frames_dropped_queue_full_{0};
     std::atomic<std::uint64_t> frames_rejected_filter_{0};
     std::atomic<std::uint64_t> writer_failures_{0};

@@ -539,6 +539,7 @@ void RecorderManager::notify_payload_activity(
     const char* detail) noexcept
 {
     if (!accepting() || config_.start_trigger != StartTrigger::FirstPayload) return;
+    if (config_.trigger_from_downlink_only && direction != PayloadDirection::Downlink) return;
     std::atomic<bool>* direction_flag = nullptr;
     const char* direction_name = "communication";
     if (direction == PayloadDirection::Downlink) {
@@ -882,6 +883,15 @@ void RecorderManager::note_queue_depth(std::uint64_t depth) noexcept {
     }
 }
 
+std::uint64_t RecorderManager::committed_count(CaptureRole role) const noexcept {
+    switch (role) {
+        case CaptureRole::BsDownlinkTx: return bs_downlink_committed_.load(std::memory_order_relaxed);
+        case CaptureRole::BsMonostaticRx: return bs_monostatic_pairs_committed_.load(std::memory_order_relaxed);
+        case CaptureRole::UeDownlinkRx: return ue_downlink_committed_.load(std::memory_order_relaxed);
+        default: return 0;
+    }
+}
+
 void RecorderManager::writer_loop() noexcept {
     while (true) {
         bool did_work = false;
@@ -907,6 +917,14 @@ void RecorderManager::writer_loop() noexcept {
                 }
                 write_record(record);
                 frames_committed_.fetch_add(1, std::memory_order_relaxed);
+                if (record.role == CaptureRole::BsDownlinkTx) {
+                    bs_downlink_committed_.fetch_add(1, std::memory_order_relaxed);
+                } else if (record.role == CaptureRole::UeDownlinkRx) {
+                    ue_downlink_committed_.fetch_add(1, std::memory_order_relaxed);
+                } else if (record.role == CaptureRole::BsMonostaticRx &&
+                           record.kind == CaptureKind::PairedRadioFrame) {
+                    bs_monostatic_pairs_committed_.fetch_add(1, std::memory_order_relaxed);
+                }
             } catch (const std::exception& error) {
                 writer_failures_.fetch_add(1, std::memory_order_relaxed);
                 writer_failed_.store(true, std::memory_order_release);

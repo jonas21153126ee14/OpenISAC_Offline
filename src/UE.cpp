@@ -192,12 +192,8 @@ std::vector<AlignedVector> make_midframe_pilot_sequences(
     sequences.reserve(layout.midframe_pilot_symbols.size());
     const AlignedVector comb_pilot_seq = generate_zc_freq(cfg, cfg.ofdm.zc_root);
     for (const int sym : layout.midframe_pilot_symbols) {
-        sequences.push_back(mask_ofdm_spectrum(generate_midframe_bpsk_pilot_freq(
-            cfg.ofdm.fft_size,
-            cfg.ofdm.midframe_pilot_seed,
-            static_cast<size_t>(sym),
-            cfg.ofdm.pilot_positions,
-            comb_pilot_seq), cfg));
+        sequences.push_back(generate_dl_pilot_symbol(
+            cfg, static_cast<size_t>(sym), comb_pilot_seq));
     }
     return sequences;
 }
@@ -422,6 +418,8 @@ public:
             std::chrono::steady_clock::now() - prefill_begin).count();
         std::cerr << "[UE startup] pool prefill: " << prefill_ms << " ms\n";
         _register_commands();
+        if (cfg_.power_control.fast_dl_profiles)
+            _init_fast_profile_rx();
     }
 
     ~UEEngine() {
@@ -1200,10 +1198,75 @@ private:
         double received_steady_ms = 0.0;
     };
     bool _uses_downlink_feedback() const {
-        return cfg_.uplink.enabled && power_control_dynamic_mode_enabled(cfg_.power_control) &&
+        return cfg_.uplink.enabled &&
+            (power_control_dynamic_mode_enabled(cfg_.power_control) || cfg_.power_control.fast_dl_profiles) &&
             cfg_.power_control.phase3.communication_csi.source ==
                 openisac::power_control::CommunicationCsiSource::DownlinkFeedback;
     }
+    const openisac::power_control::AllocationPlan* _find_fast_dl_profile(std::uint8_t tag) const {
+        for (size_t i = 0; i < _fast_profile_tags.size(); ++i) {
+            if (_fast_profile_tags[i] == tag)
+                return &cfg_.power_control.dl_profiles[i];
+        }
+        return nullptr;
+    }
+    std::array<std::uint8_t, 2> _fast_profile_tags{};
+    AlignedVector _fast_header_fft_input, _fast_header_fft_output;
+    std::unique_ptr<std::remove_pointer_t<fftwf_plan>, decltype(&fftwf_destroy_plan)>
+        _fast_header_fft{nullptr, fftwf_destroy_plan};
+    size_t _fast_header_symbol = 0;
+    size_t _fast_header_prefix_samples = 0;
+
+    void _init_fast_profile_rx() {
+        for (size_t i = 0; i < _fast_profile_tags.size(); ++i)
+            _fast_profile_tags[i] = openisac::power_control::allocation_plan_tag(cfg_.power_control.dl_profiles[i]);
+        const auto& offsets = _data_resource_layout.payload_offsets;
+        const auto first = std::upper_bound(offsets.begin(), offsets.end(), size_t{0});
+        if (first == offsets.end() || *first < LdpcPacketFraming::kControlSymbols)
+            return;
+        _fast_header_symbol = _data_resource_layout.data_symbol_to_actual_symbol[
+            static_cast<size_t>(first - offsets.begin() - 1)];
+        _fast_header_fft_input.resize(cfg_.ofdm.fft_size);
+        _fast_header_fft_output.resize(cfg_.ofdm.fft_size);
+        _fast_header_fft.reset(fftwf_plan_dft_1d(
+            cfg_.ofdm.fft_size,
+            reinterpret_cast<fftwf_complex*>(_fast_header_fft_input.data()),
+            reinterpret_cast<fftwf_complex*>(_fast_header_fft_output.data()),
+            FFTW_FORWARD, FFTW_ESTIMATE));
+        if (_fast_header_fft)
+            _fast_header_prefix_samples = (std::max(_fast_header_symbol, cfg_.ofdm.sync_pos) + 1) *
+                (cfg_.ofdm.fft_size + cfg_.ofdm.cp_length);
+    }
+
+    std::optional<std::uint8_t> _decode_fast_profile_prefix(const RxFrame& frame) {
+        const size_t symbol_samples = cfg_.ofdm.fft_size + cfg_.ofdm.cp_length;
+        const auto fft_symbol = [&](size_t symbol) {
+            std::copy_n(frame.frame_data.data() + symbol * symbol_samples + cfg_.ofdm.cp_length,
+                        cfg_.ofdm.fft_size, _fast_header_fft_input.begin());
+            fftwf_execute(_fast_header_fft.get());
+        };
+        std::array<std::complex<float>, LdpcPacketFraming::kControlSymbols> reference{};
+        fft_symbol(cfg_.ofdm.sync_pos);
+        for (size_t i = 0; i < reference.size(); ++i) {
+            const auto k = _payload_subcarrier_indices_flat[i];
+            reference[i] = std::conj(_fast_header_fft_output[k]) * zc_freq_[k];
+        }
+        fft_symbol(_fast_header_symbol);
+        std::array<float, LdpcPacketFraming::kControlBits> llrs{};
+        for (size_t i = 0; i < reference.size(); ++i) {
+            const auto value = _fast_header_fft_output[_payload_subcarrier_indices_flat[i]] * reference[i];
+            llrs[i * 2] = value.real();
+            llrs[i * 2 + 1] = value.imag();
+        }
+        LdpcMiniHeader header;
+        if (LdpcPacketFraming::detect_marker_llrs(llrs.data()) &&
+            LdpcPacketFraming::decode_mini_header_llrs(llrs.data() + LdpcPacketFraming::kMarkerBits, header) &&
+            header.payload_len == 0 && LdpcPacketFraming::is_power_control(header) &&
+            _find_fast_dl_profile(header.plan_tag))
+            return header.plan_tag;
+        return std::nullopt;
+    }
+
     std::uint64_t _last_feedback_token = 0;
     double _last_feedback_sent_ms = 0.0;
     struct LlrFrame {
@@ -3044,6 +3107,20 @@ private:
     }
 
     void _register_commands() {
+        if (cfg_.power_control.mode == PowerControlMode::OneShot) {
+            if (!power_control_dynamic_mode_enabled(cfg_.power_control) ||
+                cfg_.power_control.fast_dl_profiles || !uplink_enabled(cfg_) ||
+                cfg_.power_control.phase4.announcement_only || _measurement_enabled ||
+                !cfg_.offline_recorder.enable || !cfg_.offline_recorder.captures_rx() ||
+                cfg_.offline_recorder.start_trigger != openisac::offline::StartTrigger::FirstPayload ||
+                cfg_.offline_recorder.max_frames == 0 ||
+                cfg_.offline_recorder.max_frames > std::numeric_limits<std::int32_t>::max() ||
+                cfg_.offline_recorder.capture_pre_sync_raw_iq ||
+                cfg_.offline_recorder.capture_rx_stream_raw_iq) {
+                throw std::invalid_argument(
+                    "one_shot UE requires dynamic UE ACK, normal UDP, and a bounded first_payload RX recorder");
+            }
+        }
         const bool compact_mask_mode = sensing_output_mode_is_compact_mask(cfg_);
         const bool compact_mask_fft_controls_supported =
             compact_mask_runtime_fft_controls_supported(cfg_);
@@ -4102,6 +4179,7 @@ private:
         }
         // Acquire pre-allocated RX frame from pool
         RxFrame frame = _rx_frame_pool.acquire();
+        frame.fast_profile_tag.reset();
         frame.csi_rx_gain_db = std::numeric_limits<double>::quiet_NaN();
         frame.csi_received_steady_ms = 0.0;
         frame.Alignment = alignment_samples;
@@ -4234,6 +4312,7 @@ private:
             LOG_MOD_ON(DemodProfiling);
         // Acquire pre-allocated RX frame from pool
         RxFrame frame = _rx_frame_pool.acquire();
+        frame.fast_profile_tag.reset();
         frame.csi_rx_gain_db = std::numeric_limits<double>::quiet_NaN();
         frame.csi_received_steady_ms = 0.0;
         frame.Alignment = 0;
@@ -4248,10 +4327,19 @@ private:
         frame.generation = _sync_generation.load(std::memory_order_acquire);
         size_t received = 0;
 
-        while (received < cfg_.samples_per_frame() && running_.load()) {
+        const size_t frame_samples = cfg_.samples_per_frame();
+        const bool process_at_dl_end = cfg_.power_control.fast_dl_profiles &&
+            !_bistatic_sensing_channel && !uplink_self_channel_debug_enabled(cfg_) &&
+            !_offline_recorder.config().wants_raw_iq() && !_offline_recorder.config().wants_grid();
+        const size_t receive_limit = process_at_dl_end
+            ? _duplex_layout.ul_start * (cfg_.ofdm.fft_size + cfg_.ofdm.cp_length)
+            : frame_samples;
+        while (received < receive_limit && running_.load()) {
+            const size_t read_limit = received < _fast_header_prefix_samples
+                ? std::min(receive_limit, _fast_header_prefix_samples) : receive_limit;
             const size_t got = rx_stream_->recv(
                 &frame.frame_data[received],
-                cfg_.samples_per_frame() - received,
+                read_limit - received,
                 md
             );
             bool restart_read = false;
@@ -4262,9 +4350,11 @@ private:
                 frame.usrp_time_ns = metadata_time_to_ns(md);
             }
             received += got;
+            if (got && received == _fast_header_prefix_samples)
+                frame.fast_profile_tag = _decode_fast_profile_prefix(frame);
         }
 
-        if (received == cfg_.samples_per_frame()) {
+        if (received == receive_limit) {
             frame.csi_received_steady_ms = openisac::power_control::csi_steady_ms();
             const auto gain_end = _reported_rx_gain.load(std::memory_order_acquire);
             if (gain_end == csi_gain_start)
@@ -4288,11 +4378,25 @@ private:
             if (do_latency_profile) {
                 frame.host_enqueue_time_ns = host_now_ns();
             }
+            if (process_at_dl_end)
+                std::fill(frame.frame_data.begin() + receive_limit, frame.frame_data.end(), std::complex<float>{});
             if (!frame_queue_.try_push(std::move(frame))) {
                 if (running_.load(std::memory_order_relaxed)) {
                     LOG_RT_WARN_HZ(5) << "RX frame queue full, dropping newest frame";
                 }
                 _rx_frame_pool.release(std::move(frame));
+            }
+            if (process_at_dl_end) {
+                // Keep radio time aligned while the demodulator processes the DL prefix.
+                std::array<std::complex<float>, 8192> scratch;
+                while (received < frame_samples && running_.load(std::memory_order_relaxed)) {
+                    const size_t n = rx_stream_->recv(
+                        scratch.data(), std::min(scratch.size(), frame_samples - received), md);
+                    bool restart_read = false;
+                    if (_handle_rx_metadata_error(md, "normal UL/guard drain", &restart_read) && restart_read)
+                        break;
+                    received += n;
+                }
             }
         } else {
             if (received > 0 && running_.load(std::memory_order_relaxed)) {
@@ -5600,7 +5704,10 @@ private:
                             mini_header)) {
                         std::optional<openisac::power_control::
                             AllocationPlan> selected_plan;
-                        if (power_control_fixed_mode_enabled(
+                        if (cfg_.power_control.fast_dl_profiles) {
+                            if (const auto* profile = _find_fast_dl_profile(mini_header.plan_tag))
+                                selected_plan = *profile;
+                        } else if (power_control_fixed_mode_enabled(
                                 cfg_.power_control) &&
                             mini_header.plan_tag ==
                                 cfg_.power_control.plan_tag) {
@@ -5785,6 +5892,21 @@ private:
             if (power_control_modem_enabled(cfg_.power_control)) {
                 ctx.phase1_llrs.clear();
                 size_t resource_offset = 0;
+                const openisac::power_control::AllocationPlan* frame_profile = nullptr;
+                std::uint8_t frame_profile_tag = 0;
+                const auto record_header = [&](bool early) {
+                    openisac::offline::RecorderEvent event;
+                    event.event = "fast_dl_profile_header_decoded_ue";
+                    event.detail = "profile_tag=" + std::to_string(frame_profile_tag) +
+                        ", early=" + std::to_string(early);
+                    _offline_recorder.emit_event(std::move(event));
+                };
+                if (result.frame.fast_profile_tag.has_value()) {
+                    frame_profile_tag = *result.frame.fast_profile_tag;
+                    frame_profile = _find_fast_dl_profile(frame_profile_tag);
+                    resource_offset = LdpcPacketFraming::kControlSymbols;
+                    record_header(true);
+                }
                 while (
                     resource_offset +
                         LdpcPacketFraming::kControlSymbols <=
@@ -5833,6 +5955,21 @@ private:
                             control_llr_offset);
                         break;
                     }
+                    if (cfg_.power_control.fast_dl_profiles && resource_offset == 0) {
+                        if (mini_header.payload_len == 0 &&
+                            LdpcPacketFraming::is_power_control(mini_header)) {
+                            frame_profile_tag = mini_header.plan_tag;
+                            frame_profile = _find_fast_dl_profile(frame_profile_tag);
+                        }
+                        if (!frame_profile) {
+                            ctx.phase1_llrs.clear();
+                            break;
+                        }
+                        resource_offset = LdpcPacketFraming::kControlSymbols;
+                        ctx.phase1_llrs.clear();
+                        record_header(false);
+                        continue;
+                    }
                     feedback_control_frame = feedback_control_frame ||
                         LdpcPacketFraming::is_power_control_update(mini_header);
                     const size_t payload_blocks =
@@ -5851,7 +5988,10 @@ private:
                                 mini_header)) {
                             std::optional<openisac::power_control::
                                 AllocationPlan> selected_plan;
-                            if (power_control_fixed_mode_enabled(
+                            if (cfg_.power_control.fast_dl_profiles) {
+                                if (mini_header.plan_tag == frame_profile_tag)
+                                    selected_plan = *frame_profile;
+                            } else if (power_control_fixed_mode_enabled(
                                     cfg_.power_control) &&
                                 mini_header.plan_tag ==
                                     cfg_.power_control.plan_tag) {
@@ -6086,9 +6226,19 @@ private:
             f.rx_gain_db = result.frame.csi_rx_gain_db;
             f.noise_power = feedback_noise;
             measured->received_steady_ms = result.frame.csi_received_steady_ms;
-            std::vector<double> gains(result.h_est.size());
-            for(std::size_t k=0;k<gains.size();++k)
-                gains[k]=ofdm_subcarrier_active(cfg_.ofdm,k) ? std::norm(result.h_est[k]) : 1e30;
+            const AlignedVector* feedback_h = &result.h_est;
+            if (cfg_.ofdm.late_dl_csi_zc_symbol) {
+                const auto symbol = static_cast<int>(*cfg_.ofdm.late_dl_csi_zc_symbol);
+                const auto anchor = std::find(ctx.channel_anchor_symbols.begin(),
+                    ctx.channel_anchor_symbols.end(), symbol);
+                if (anchor == ctx.channel_anchor_symbols.end())
+                    throw std::logic_error("Missing late DL CSI channel anchor.");
+                feedback_h = &ctx.channel_anchor_h[static_cast<size_t>(
+                    std::distance(ctx.channel_anchor_symbols.begin(), anchor))];
+            }
+            std::vector<double> gains(feedback_h->size());
+            for (std::size_t k = 0; k < gains.size(); ++k)
+                gains[k] = ofdm_subcarrier_active(cfg_.ofdm, k) ? std::norm((*feedback_h)[k]) : 1e30;
             f.group_power_gains = openisac::power_control::conservative_csi_groups(
                 gains,cfg_.power_control.phase3.communication_csi.group_size);
             result.csi_measurement = std::move(measured);
@@ -7122,7 +7272,8 @@ private:
                 LOG_G_WARN_M(Demod) << "[Demod] Mini-header CRC/version check failed; dropping remainder of frame.";
                 break;
             }
-            if (!power_control_dynamic_mode_enabled(cfg_.power_control) &&
+            if (!cfg_.power_control.fast_dl_profiles &&
+                !power_control_dynamic_mode_enabled(cfg_.power_control) &&
                 LdpcPacketFraming::is_power_control(mini_header) !=
                     power_control_fixed_mode_enabled(cfg_.power_control)) {
                 LOG_G_WARN_M(Demod)
@@ -7196,6 +7347,41 @@ private:
             const LdpcMiniHeader& mini_header = pkt.mini_header;
             std::vector<uint8_t> udp_data(payload, payload + pkt.payload_len);
 
+            if (openisac::framing::is_plan_verification(mini_header.flags)) {
+                if (cfg_.power_control.mode == PowerControlMode::OneShot &&
+                    _phase4_plan_controller && _uplink_tx &&
+                    LdpcPacketFraming::is_power_control_flags(mini_header.flags)) {
+                    try {
+                        const auto message = openisac::power_control::parse_phase4_message(
+                            payload, pkt.payload_len, cfg_.ofdm.fft_size);
+                        const auto active = _phase4_plan_controller->active_plan();
+                        if (active && message.type == openisac::power_control::Phase4MessageType::PlanAcknowledgement &&
+                            message.plan_id == active->plan_id &&
+                            message.activation_frame == active->activation_frame &&
+                            message.plan_tag == mini_header.plan_tag) {
+                            // The controller selected this plan by the wire tag.
+                            // Re-hashing its float32 powers would produce a different tag.
+                            using RecorderStatus = openisac::power_control::Phase4RecorderStatus;
+                            const auto stats = _offline_recorder.stats();
+                            RecorderStatus status;
+                            status.state = stats.writer_failures || stats.frames_dropped_queue_full
+                                ? RecorderStatus::State::Failed
+                                : _offline_recorder.armed() ? RecorderStatus::State::Recording
+                                                          : RecorderStatus::State::Waiting;
+                            status.committed_frames = static_cast<std::uint32_t>(
+                                _offline_recorder.committed_count(openisac::offline::CaptureRole::UeDownlinkRx));
+                            status.target_frames = static_cast<std::uint32_t>(cfg_.offline_recorder.max_frames);
+                            _uplink_tx->inject_control_payload(
+                                openisac::power_control::make_phase4_recorder_status(message, status),
+                                openisac::framing::kPlanVerification);
+                        }
+                    } catch (const std::exception& error) {
+                        LOG_G_WARN_M(Demod) << "[OneShot] Invalid BS verification: " << error.what();
+                    }
+                }
+                continue;
+            }
+
             {
                 if (LdpcPacketFraming::is_power_control_update(
                         mini_header)) {
@@ -7212,7 +7398,10 @@ private:
                             const double now = openisac::power_control::csi_steady_ms();
                             const double minimum_period = cfg_.power_control.phase3.communication_csi.interval_frames *
                                 cfg_.samples_per_frame() / cfg_.rf_sampling.sample_rate * 1000.0;
-                            if (probe.token <= _last_feedback_token || now-_last_feedback_sent_ms < minimum_period) continue;
+                            if (probe.token <= _last_feedback_token ||
+                                (!cfg_.ofdm.late_dl_csi_zc_symbol &&
+                                 now - _last_feedback_sent_ms < minimum_period))
+                                continue;
                             auto f = result.csi_measurement->value;
                             f.probe = probe;
                             f.ue_processing_ms = now-result.csi_measurement->received_steady_ms;
@@ -7228,6 +7417,8 @@ private:
                             event.detail="token="+std::to_string(probe.token)+", measured_plan_id="+std::to_string(probe.plan_id)+
                                 ", measurement_frame="+std::to_string(f.measurement_frame)+", bytes="+std::to_string(byte_count)+
                                 ", noise="+std::to_string(f.noise_power)+", ue_processing_ms="+std::to_string(f.ue_processing_ms);
+                            if (cfg_.ofdm.late_dl_csi_zc_symbol)
+                                event.detail += ", late_zc_symbol=" + std::to_string(*cfg_.ofdm.late_dl_csi_zc_symbol);
                             _offline_recorder.emit_event(std::move(event));
                         } catch(const std::exception& error) {
                             openisac::offline::RecorderEvent event;event.event="communication_csi_feedback_rejected_ue";
@@ -7358,7 +7549,9 @@ private:
                     if (LdpcPacketFraming::is_user_payload_flags(
                             mini_header.flags)) {
                         _offline_recorder.notify_payload_activity(
-                            openisac::offline::PayloadDirection::Any,
+                            cfg_.power_control.mode == PowerControlMode::OneShot
+                                ? openisac::offline::PayloadDirection::Downlink
+                                : openisac::offline::PayloadDirection::Any,
                             "UE communication RX decoded its first user payload");
                     }
                     // ARQ: classify feedback by mini-header flag, not payload sniffing

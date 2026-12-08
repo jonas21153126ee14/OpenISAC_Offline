@@ -106,7 +106,7 @@ public:
         // Deeper queue than the historical depth-2 design: absorb modulation
         // jitter so the TX thread can keep the USRP continuously fed (mirrors
         // BS _circular_buffer prefill philosophy).
-        _period_queue.reset(kPeriodQueueDepth, [this]() {
+        _period_queue.reset(link_cfg.power_control.fast_dl_profiles ? 1 : kPeriodQueueDepth, [this]() {
             QueuedUplinkPeriod frame;
             frame.samples.resize(_period_samples);
             return frame;
@@ -1160,13 +1160,9 @@ private:
             }
 
             QueuedUplinkPeriod* frame = _period_queue.consumer_slot();
-            const bool has_frame = (frame != nullptr);
-            // Like BS blank-frame path: if the queue is empty, still submit one
-            // full period (zeros) so the USRP never starves. Modulation may be
-            // catching up after restart or under load.
-            const AlignedVector& period_src =
-                has_frame ? frame->samples : _blank_period_frame;
-            if (!has_frame) {
+            bool has_frame = (frame != nullptr);
+            const bool read_at_guard = _bbox_bridge && _link_cfg.power_control.fast_dl_profiles;
+            if (!has_frame && !read_at_guard) {
                 LOG_RT_WARN_HZ_M(UlTx, 5) << "[UL-TX] blank period injected (period queue empty)";
             }
 
@@ -1183,7 +1179,7 @@ private:
                 static_cast<int64_t>(rx_alignment_shift_samples);
             const int64_t applied_shift_before = applied_shift_samples;
             const uint64_t period_seq = ++tx_period_seq;
-            const bool send_waveform_enabled =
+            bool send_waveform_enabled =
                 _waveform_enabled.load(std::memory_order_acquire);
             if (_use_timed_tx) {
                 if (first) {
@@ -1205,6 +1201,7 @@ private:
             }
 
             SendResult result;
+            bool submitted_bbox_burst = false;
             if (_bbox_bridge) {
                 // Separate UHD bursts leave the N310 TX/RX port in RX between UL slots.
                 // The external switch is commanded only inside the blank guards.
@@ -1237,6 +1234,17 @@ private:
                     }
                 };
                 wait_until(guard_ticks);
+                if (read_at_guard) {
+                    if (_restart_requested.load(std::memory_order_acquire))
+                        continue;
+                    frame = _period_queue.consumer_slot();
+                    has_frame = frame != nullptr;
+                    send_waveform_enabled = _waveform_enabled.load(std::memory_order_acquire);
+                    // A missed or empty slot stays silent with the bridge in RX.
+                    // The next timed burst has its own start timestamp.
+                    result.expected_samples = send_waveform_enabled && has_frame ? _window_samples : 0;
+                    result.complete = result.expected_samples == 0;
+                }
                 const bool attempted_tx = send_waveform_enabled && has_frame &&
                     !_bbox_fault.load(std::memory_order_acquire) &&
                     _tx_running.load(std::memory_order_relaxed) &&
@@ -1250,6 +1258,7 @@ private:
                 if (can_tx && _tx_running.load(std::memory_order_relaxed) &&
                     ready_ticks < burst_ticks &&
                     _bbox_radio->time_now().to_ticks(_tick_rate) < burst_ticks) {
+                    submitted_bbox_burst = true;
                     radio::TxMetadata burst_md;
                     burst_md.has_time_spec = true;
                     burst_md.time_spec = radio::TimeSpec::from_ticks(burst_ticks, _tick_rate);
@@ -1264,7 +1273,7 @@ private:
                             data_md.start_of_burst = false;
                         }
                         result.sent_samples = _send_period_samples(
-                            period_src, _window_offset, _window_samples, data_md);
+                            frame->samples, _window_offset, _window_samples, data_md);
                         result.complete = result.sent_samples == _window_samples;
                     }
                     radio::TxMetadata eob_md;
@@ -1285,6 +1294,7 @@ private:
                 }
                 applied_shift_samples = target_shift_samples;
             } else {
+                const auto& period_src = has_frame ? frame->samples : _blank_period_frame;
                 result = _send_period_with_stream_shift(
                     period_src, md, target_shift_samples, applied_shift_samples);
             }
@@ -1324,7 +1334,11 @@ private:
                 }
             }
             if (!result.complete && _running.load(std::memory_order_relaxed)) {
-                _tx_error_count.fetch_add(1, std::memory_order_relaxed);
+                // An unsent fast-profile slot can be retried at the next
+                // independent timed burst without dropping DL synchronization.
+                if (!read_at_guard || submitted_bbox_burst ||
+                    _bbox_fault.load(std::memory_order_acquire))
+                    _tx_error_count.fetch_add(1, std::memory_order_relaxed);
                 if (_bbox_bridge) {
                     LOG_RT_WARN_M(UlTx) << "[UL-TX] BBox-controlled burst skipped or incomplete: "
                                        << result.sent_samples << "/" << result.expected_samples;
@@ -1336,6 +1350,9 @@ private:
                                   << " due to underflow";
                 }
             }
+            if (read_at_guard && has_frame && !result.complete && !submitted_bbox_burst &&
+                !_bbox_fault.load(std::memory_order_acquire))
+                continue;
             if (first && active_restart_epoch != 0 && result.sent_samples > 0) {
                 _submitted_restart_epoch.store(active_restart_epoch, std::memory_order_release);
             }

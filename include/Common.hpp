@@ -1063,6 +1063,7 @@ struct OfdmFrameConfig {
     int zc_root = 29;                  // Zadoff-Chu sequence root index
     std::vector<size_t> pilot_positions = {571, 631, 692, 752, 812, 872, 933, 993, 29, 89, 150, 210, 270, 330, 391, 451};
     std::vector<size_t> midframe_pilot_symbols; // Absolute mid-frame pilot symbols; comb pilot RE are preserved
+    std::optional<size_t> late_dl_csi_zc_symbol;
     uint32_t midframe_pilot_seed = 0x4D46504Cu; // Deterministic BPSK pilot seed ("MFPL")
     bool pilot_frame_id_enabled = false; // Pure-pilot recording identity on symbols 3/4.
 };
@@ -1236,6 +1237,7 @@ struct SensingConfig {
     SensingOnWireFormat on_wire_format = SensingOnWireFormat::ComplexFloat32;
     bool backend_processing_enabled = false;
     bool continuous_tx_during_tdd = false; // BS sends sensing-only reference in communication UL/guard slots.
+    bool leading_dl_only_tdd = false; // Dense monostatic CPI uses the leading DL burst only.
     bool mti_enabled = true; // Initial runtime state; control commands may still change it.
     std::vector<DataResourceBlock> mask_blocks;
     std::string rx_device_args = "";
@@ -1385,8 +1387,16 @@ struct LdpcDecodeConfig {
     int fixed_point_scale = 16;   // pow2 multiplier applied at the demapper before int16 saturation
 };
 
+enum class PowerControlMode { Realtime, OneShot };
+
 struct PowerControlConfig {
+    PowerControlMode mode = PowerControlMode::Realtime;
+    double one_shot_timeout_seconds = 120.0;
+    double one_shot_upload_timeout_seconds = 30.0;
     bool enabled = false;
+    bool fast_dl_profiles = false;
+    double fast_profile_qam16_min_snr_db = 18.0;
+    std::array<openisac::power_control::AllocationPlan, 2> dl_profiles;
     bool optimizer_sensing_mode_auto = true; // Match the actual sensing receiver by default.
     double experiment_tx_rms = 0.0; // Opt-in equal actual TX power; zero keeps legacy backoff.
     std::uint8_t plan_tag = 0;
@@ -1400,7 +1410,7 @@ struct PowerControlConfig {
 inline bool power_control_fixed_mode_enabled(
     const PowerControlConfig& config)
 {
-    return config.enabled && !config.phase3.enabled && !config.phase4.enabled;
+    return config.enabled && !config.fast_dl_profiles && !config.phase3.enabled && !config.phase4.enabled;
 }
 
 inline bool power_control_optimizer_enabled(
@@ -1417,7 +1427,8 @@ inline bool power_control_dynamic_mode_enabled(
 
 inline bool power_control_modem_enabled(const PowerControlConfig& config) {
     return power_control_fixed_mode_enabled(config) ||
-           power_control_dynamic_mode_enabled(config);
+           power_control_dynamic_mode_enabled(config) ||
+           (config.enabled && config.fast_dl_profiles);
 }
 
 struct Config {
@@ -1776,6 +1787,7 @@ inline Config make_uplink_config(const Config& cfg) {
     ul.ofdm.enable_sec_sync_symbol = false;
     ul.ofdm.enable_cfo_training_sequence = false;
     ul.ofdm.midframe_pilot_symbols.clear();
+    ul.ofdm.late_dl_csi_zc_symbol.reset();
     ul.sensing.mask_blocks.clear();
     ul.resource_preview.data_resource_blocks.clear();
     ul.resource_preview.data_resource_blocks_configured = false;
@@ -2646,6 +2658,11 @@ inline std::uint64_t communication_csi_waveform_id(const Config& cfg) {
     add(cfg.ofdm.enable_sec_sync_symbol);add(cfg.ofdm.enable_cfo_training_sequence);
     add(cfg.ofdm.cfo_training_period_samples);add(cfg.ofdm.midframe_pilot_seed);
     if (cfg.ofdm.pilot_frame_id_enabled) add(0x50494c4f54494401ULL);
+    if (cfg.power_control.fast_dl_profiles) add(0x50524f46494c4501ULL);
+    if (cfg.ofdm.late_dl_csi_zc_symbol) {
+        add(0x4c4154455a430001ULL);
+        add(*cfg.ofdm.late_dl_csi_zc_symbol);
+    }
     add(static_cast<std::uint64_t>(cfg.uplink.duplex.mode));
     add(cfg.uplink.duplex.ul_symbol_start);add(cfg.uplink.duplex.ul_symbol_count);add(cfg.uplink.duplex.ul_guard_symbols);add(cfg.uplink.duplex.dl_guard_symbols);
     add(static_cast<std::uint64_t>(std::llround(cfg.rf_sampling.sample_rate)));
@@ -2662,6 +2679,21 @@ inline std::uint64_t communication_csi_waveform_id(const Config& cfg) {
 }
 
 inline void finalize_data_resource_grid_config(Config& cfg, const char* role_name) {
+    if (cfg.power_control.fast_dl_profiles &&
+        (!cfg.uplink.enabled || cfg.uplink.duplex.mode != DuplexMode::TDD ||
+         !cfg.ofdm.late_dl_csi_zc_symbol || cfg.uplink_arq.arq_enabled ||
+         cfg.network_output.arq_enabled || cfg.measurement.measurement_enable ||
+         cfg.power_control.phase3.communication_csi.source !=
+             openisac::power_control::CommunicationCsiSource::DownlinkFeedback)) {
+        throw std::invalid_argument("fast_dl_profiles requires TDD with late DL CSI feedback and UDP payload mode.");
+    }
+    if (cfg.sensing.leading_dl_only_tdd) {
+        const auto duplex = build_duplex_frame_layout(cfg);
+        if (duplex.mode != DuplexMode::TDD || !duplex.uplink_enabled || duplex.ul_start == 0 ||
+            cfg.sensing.continuous_tx_during_tdd || sensing_output_mode_is_compact_mask(cfg)) {
+            throw std::invalid_argument("leading_dl_only_tdd requires dense TDD sensing with a leading DL burst.");
+        }
+    }
     if (cfg.power_control.enabled && cfg.uplink.enabled)
         openisac::power_control::validate_csi_feedback_config(
             cfg.power_control.phase3.communication_csi,cfg.ofdm.fft_size);
@@ -2673,6 +2705,19 @@ inline void finalize_data_resource_grid_config(Config& cfg, const char* role_nam
             throw std::invalid_argument("downlink_feedback currently requires experiment_tx_rms=0: per-candidate RMS scale is not bounded");
         if (cfg.ofdm.pilot_positions.empty())
             throw std::invalid_argument("downlink_feedback requires pilots for noise estimation");
+    }
+    if (cfg.ofdm.late_dl_csi_zc_symbol) {
+        const auto late_symbol = *cfg.ofdm.late_dl_csi_zc_symbol;
+        const auto duplex = build_duplex_frame_layout(cfg);
+        if (duplex.mode != DuplexMode::TDD || !duplex.uplink_enabled ||
+            late_symbol <= cfg.ofdm.sync_pos || late_symbol >= duplex.ul_start ||
+            is_reserved_sync_symbol(cfg, late_symbol)) {
+            throw std::invalid_argument("late_dl_csi_zc_symbol must follow main ZC in the leading TDD downlink.");
+        }
+        auto& pilots = cfg.ofdm.midframe_pilot_symbols;
+        const auto it = std::lower_bound(pilots.begin(), pilots.end(), late_symbol);
+        if (it == pilots.end() || *it != late_symbol)
+            pilots.insert(it, late_symbol);
     }
     const DataResourceGridLayout layout = build_data_resource_grid_layout(cfg, true);
     if (cfg.ofdm.pilot_frame_id_enabled) {
@@ -2782,7 +2827,8 @@ inline constexpr size_t measurement_payload_header_size() {
 }
 
 inline bool measurement_mode_enabled(const Config& cfg) {
-    return cfg.measurement.measurement_enable && cfg.measurement.measurement_mode == "internal_prbs";
+    return cfg.power_control.mode == PowerControlMode::Realtime &&
+           cfg.measurement.measurement_enable && cfg.measurement.measurement_mode == "internal_prbs";
 }
 
 /**
@@ -3428,6 +3474,22 @@ inline bool load_power_control_config(
     }
     try {
         load_value(section, "enabled", power_control.enabled);
+        if (section["mode"]) {
+            const auto mode = section["mode"].as<std::string>();
+            if (mode == "one_shot") power_control.mode = PowerControlMode::OneShot;
+            else if (mode == "realtime") power_control.mode = PowerControlMode::Realtime;
+            else throw std::invalid_argument("power_control.mode must be realtime or one_shot");
+        }
+        load_value(section, "one_shot_timeout_seconds", power_control.one_shot_timeout_seconds);
+        load_value(section, "one_shot_upload_timeout_seconds", power_control.one_shot_upload_timeout_seconds);
+        for (const double timeout : {power_control.one_shot_timeout_seconds,
+                                    power_control.one_shot_upload_timeout_seconds}) {
+            if (!std::isfinite(timeout) || timeout <= 0.0) {
+                throw std::invalid_argument("one_shot timeouts must be finite and positive");
+            }
+        }
+        load_value(section, "fast_dl_profiles", power_control.fast_dl_profiles);
+        load_value(section, "fast_profile_qam16_min_snr_db", power_control.fast_profile_qam16_min_snr_db);
         load_value(section, "experiment_tx_rms", power_control.experiment_tx_rms);
         if (!std::isfinite(power_control.experiment_tx_rms) || power_control.experiment_tx_rms < 0.0 || power_control.experiment_tx_rms > 1.0) {
             throw std::invalid_argument("experiment_tx_rms must be finite and in [0,1]");
@@ -3472,6 +3534,7 @@ inline bool load_power_control_config(
             csi.source = openisac::power_control::communication_csi_source_from_string(
                 section["optimizer_communication_csi_source"].as<std::string>());
         load_value(section, "csi_feedback_interval_frames", csi.interval_frames);
+        load_value(section, "csi_feedback_require_next_frame", csi.require_next_frame);
         load_value(section, "communication_csi_max_age_frames", csi.max_age_frames);
         load_value(section, "communication_csi_max_age_ms", csi.max_age_ms);
         load_value(section, "csi_feedback_group_size", csi.group_size);
@@ -3615,6 +3678,26 @@ inline bool load_power_control_config(
         if (power_control_optimizer_enabled(power_control)) {
             openisac::power_control::require_valid_phase3_bs_config(
                 power_control.phase3, fft_size);
+        }
+        if (power_control.fast_dl_profiles) {
+            using namespace openisac::power_control;
+            if (!power_control.enabled || power_control.phase3.enabled || power_control.phase4.enabled ||
+                !std::isfinite(power_control.fast_profile_qam16_min_snr_db)) {
+                throw std::invalid_argument("fast_dl_profiles requires standalone profile selection with a finite SNR threshold.");
+            }
+            const std::array ids{ConstellationId::Qpsk, ConstellationId::Qam16};
+            for (size_t i = 0; i < ids.size(); ++i) {
+                auto& plan = power_control.dl_profiles[i];
+                plan.plan_id = i + 1;
+                plan.constellation_ids.assign(fft_size, ids[i]);
+                plan.power_linear.assign(fft_size, 1.0);
+                require_valid_allocation_plan(plan, fft_size);
+            }
+            if (allocation_plan_tag(power_control.dl_profiles[0]) ==
+                allocation_plan_tag(power_control.dl_profiles[1])) {
+                throw std::invalid_argument("DL profile IDs collide.");
+            }
+            return true;
         }
         if (!power_control.enabled) {
             power_control.plan_tag = 0;
@@ -4210,6 +4293,8 @@ inline bool load_bs_config_from_yaml(Config& cfg, const std::string& filepath) {
                 power_control, cfg.ofdm.fft_size, cfg.power_control)) {
             return false;
         }
+        cfg.offline_recorder.trigger_from_downlink_only =
+            cfg.power_control.mode == PowerControlMode::OneShot;
         if (ofdm["pilot_positions"]) {
             cfg.ofdm.pilot_positions = ofdm["pilot_positions"].as<std::vector<size_t>>();
         }
@@ -4218,6 +4303,9 @@ inline bool load_bs_config_from_yaml(Config& cfg, const std::string& filepath) {
                 ofdm["midframe_pilot_symbols"].as<std::vector<size_t>>();
         }
         config_detail::load_value(ofdm, "midframe_pilot_seed", cfg.ofdm.midframe_pilot_seed);
+        if (ofdm["late_dl_csi_zc_symbol"]) {
+            cfg.ofdm.late_dl_csi_zc_symbol = ofdm["late_dl_csi_zc_symbol"].as<size_t>();
+        }
         config_detail::load_value(ofdm, "pilot_frame_id_enabled", cfg.ofdm.pilot_frame_id_enabled);
 
         config_detail::load_value(cuda, "cuda_mod_pipeline_slots", cfg.cuda.cuda_mod_pipeline_slots);
@@ -4240,6 +4328,7 @@ inline bool load_bs_config_from_yaml(Config& cfg, const std::string& filepath) {
             sensing, "backend_processing_enabled", cfg.sensing.backend_processing_enabled);
         config_detail::load_value(
             sensing, "continuous_tx_during_tdd", cfg.sensing.continuous_tx_during_tdd);
+        config_detail::load_value(sensing, "leading_dl_only_tdd", cfg.sensing.leading_dl_only_tdd);
         config_detail::load_value(sensing, "rx_device_args", cfg.sensing.rx_device_args);
         config_detail::load_value(sensing, "mti_enabled", cfg.sensing.mti_enabled);
         config_detail::load_value(sensing, "rx_clock_source", cfg.sensing.rx_clock_source);
@@ -4711,6 +4800,8 @@ inline bool load_ue_config_from_yaml(Config& cfg, const std::string& filepath) {
                 power_control, cfg.ofdm.fft_size, cfg.power_control)) {
             return false;
         }
+        cfg.offline_recorder.trigger_from_downlink_only =
+            cfg.power_control.mode == PowerControlMode::OneShot;
         if (power_control_optimizer_enabled(cfg.power_control)) {
             LOG_G_ERROR_M(Config)
                 << "The power-control optimizer is BS-only; "
@@ -4727,6 +4818,9 @@ inline bool load_ue_config_from_yaml(Config& cfg, const std::string& filepath) {
                 ofdm["midframe_pilot_symbols"].as<std::vector<size_t>>();
         }
         config_detail::load_value(ofdm, "midframe_pilot_seed", cfg.ofdm.midframe_pilot_seed);
+        if (ofdm["late_dl_csi_zc_symbol"]) {
+            cfg.ofdm.late_dl_csi_zc_symbol = ofdm["late_dl_csi_zc_symbol"].as<size_t>();
+        }
         config_detail::load_value(ofdm, "pilot_frame_id_enabled", cfg.ofdm.pilot_frame_id_enabled);
 
         config_detail::load_value(cuda, "cuda_demod_pipeline_slots", cfg.cuda.cuda_demod_pipeline_slots);
@@ -5163,6 +5257,7 @@ inline int64_t metadata_time_to_ns(const uhd::rx_metadata_t& md) {
  * Contains the raw time-domain samples of a received OFDM frame and alignment information.
  */
 struct RxFrame {
+    std::optional<std::uint8_t> fast_profile_tag;
     double csi_rx_gain_db = std::numeric_limits<double>::quiet_NaN();
     double csi_received_steady_ms = 0.0;
     double clock_cfo_hz = 0.0; // NCO removal latched for this frame

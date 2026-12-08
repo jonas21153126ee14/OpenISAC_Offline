@@ -105,6 +105,7 @@ struct RecorderConfig {
     CaptureProfile profile = CaptureProfile::CommunicationFull;
     std::size_t queue_capacity_frames = 8;
     StartTrigger start_trigger = StartTrigger::Immediate;
+    bool trigger_from_downlink_only = false;
     std::uint64_t start_frame = 0;
     std::uint64_t max_frames = 0;
     std::uint64_t frame_stride = 1;

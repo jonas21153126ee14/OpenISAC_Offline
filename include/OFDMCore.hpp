@@ -276,6 +276,24 @@ inline AlignedVector generate_midframe_bpsk_pilot_freq(
     return pilot;
 }
 
+inline AlignedVector generate_dl_pilot_symbol(
+    const Config& cfg, size_t symbol_index, const AlignedVector& comb_pilot_seq)
+{
+    if (cfg.ofdm.late_dl_csi_zc_symbol == symbol_index) {
+        const auto fft_size = cfg.ofdm.fft_size;
+        const auto main_root = cfg.ofdm.zc_root;
+        const auto sensing_root = select_known_sensing_pilot_zc_root(fft_size, main_root);
+        const auto uplink_root = select_distinct_zc_root(fft_size, main_root, {sensing_root});
+        const auto late_root = select_distinct_zc_root(fft_size, main_root, {sensing_root, uplink_root});
+        auto sequence = generate_zc_freq(cfg, late_root);
+        overlay_comb_pilot_re(sequence, cfg.ofdm.pilot_positions, comb_pilot_seq);
+        return sequence;
+    }
+    return mask_ofdm_spectrum(generate_midframe_bpsk_pilot_freq(
+        cfg.ofdm.fft_size, cfg.ofdm.midframe_pilot_seed, symbol_index,
+        cfg.ofdm.pilot_positions, comb_pilot_seq), cfg);
+}
+
 struct LdpcMiniHeader {
     uint8_t version = 1;
     uint8_t flags = 0;
