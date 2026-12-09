@@ -1199,6 +1199,10 @@ struct UplinkConfig {
     uint32_t bbox_lite_switch_timeout_ms = 1000;
     uint32_t bbox_lite_settle_ms = 0;
     uint32_t bbox_lite_tx_warmup_ms = 0;
+    bool bbox_one_enabled = false; // BS LAN bridge for the RF0 TX/RX BBox One
+    uint16_t bbox_one_bridge_port = 19029;
+    uint32_t bbox_one_switch_timeout_ms = 10;
+    uint32_t bbox_one_settle_ms = 2;
     int32_t bs_dl_ul_timing_diff = 63; // BS: uplink-RX window offset relative to the TX frame anchor (samples)
     int32_t ue_timing_advance = 63;    // UE: uplink-TX window advance relative to the RX frame anchor (samples)
     std::string idle_waveform = kUplinkIdleWaveformRandomQpsk; // UE idle UL payload RE: zero or random_qpsk
@@ -2699,6 +2703,19 @@ inline void finalize_data_resource_grid_config(Config& cfg, const char* role_nam
         const auto duplex = build_duplex_frame_layout(cfg);
         if (!cfg.sensing.leading_dl_only_tdd || duplex.ul_guard < 2 || duplex.dl_guard < 2) {
             throw std::invalid_argument("shared_tdd_rx requires leading DL sensing and guards in both directions");
+        }
+    }
+    if (cfg.uplink.bbox_one_enabled) {
+        const auto duplex = build_duplex_frame_layout(cfg);
+        const double symbol_ms = 1000.0 * (cfg.ofdm.fft_size + cfg.ofdm.cp_length) /
+            cfg.rf_sampling.sample_rate;
+        const double switch_ms = static_cast<double>(cfg.uplink.bbox_one_switch_timeout_ms) +
+            cfg.uplink.bbox_one_settle_ms;
+        if (!cfg.sensing.shared_tdd_rx || !duplex.uplink_enabled ||
+            duplex.ul_start + duplex.ul_count + duplex.dl_guard != cfg.ofdm.num_symbols ||
+            cfg.uplink.bbox_one_bridge_port == 0 || cfg.uplink.bbox_one_switch_timeout_ms == 0 ||
+            std::min(duplex.ul_guard, duplex.dl_guard) * symbol_ms <= switch_ms + 1.0) {
+            throw std::invalid_argument("BS BBox One needs shared TDD RX and guards longer than the bridge timeout, settling and 1 ms TX lead");
         }
     }
     if (cfg.power_control.enabled && cfg.uplink.enabled)
@@ -4430,6 +4447,13 @@ inline bool load_bs_config_from_yaml(Config& cfg, const std::string& filepath) {
 
         load_simulation_config(config, cfg);
         load_duplex_config(config, cfg);
+        const YAML::Node bbox_one = uplink ? uplink["bbox_one"] : YAML::Node();
+        if (bbox_one && bbox_one.IsMap()) {
+            config_detail::load_value(bbox_one, "enabled", cfg.uplink.bbox_one_enabled);
+            config_detail::load_value(bbox_one, "bridge_port", cfg.uplink.bbox_one_bridge_port);
+            config_detail::load_value(bbox_one, "switch_timeout_ms", cfg.uplink.bbox_one_switch_timeout_ms);
+            config_detail::load_value(bbox_one, "settle_ms", cfg.uplink.bbox_one_settle_ms);
+        }
 
         config_detail::load_value(measurement, "measurement_enable", cfg.measurement.measurement_enable);
         config_detail::load_value(measurement, "measurement_mode", cfg.measurement.measurement_mode);

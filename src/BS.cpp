@@ -27,6 +27,7 @@
 #include "OFDMCore.hpp"
 #include "SensingChannel.hpp"
 #include "SharedTddRx.hpp"
+#include "BBoxLiteBridge.hpp"
 #include "IdleTxFallback.hpp"
 #include "RadioBackend.hpp"
 #include "offline/RecorderManager.hpp"
@@ -479,6 +480,19 @@ public:
     }
 
     void start() {
+        if (_cfg.uplink.bbox_one_enabled) {
+            if (!_tx_dev->supports(radio::Capability::TimedTx) ||
+                (!radio_is_sim(_cfg) && !_tx_dev->supports(radio::Capability::FreeRunningClock))) {
+                throw std::runtime_error("BS BBox One requires a timed radio backend");
+            }
+            _bbox_one = std::make_unique<BBoxLiteBridge>("127.0.0.1",
+                _cfg.uplink.bbox_one_bridge_port, _cfg.uplink.bbox_one_switch_timeout_ms);
+            if (!_bbox_one->set_mode(false)) {
+                throw std::runtime_error("BS BBox One bridge failed to confirm initial RX mode");
+            }
+            LOG_G_INFO_M(Radio) << "[BS] BBox One TDD bridge ready on port "
+                                 << _cfg.uplink.bbox_one_bridge_port;
+        }
         _offline_recorder.start();
         _control_handler.start();
         _running.store(true);
@@ -651,6 +665,7 @@ private:
     radio::IDevicePtr _tx_dev;        // TX (downlink) radio device, any backend
     radio::IDevicePtr _uplink_rx_dev; // dedicated uplink RX device; null when sharing _tx_dev
     radio::ITxStreamPtr _tx_stream;
+    std::unique_ptr<BBoxLiteBridge> _bbox_one;
     std::unique_ptr<UplinkRxEngine> _uplink_rx;  // non-null when duplex uplink enabled
     size_t _tx_chunk_samps = 0;
 
@@ -4882,6 +4897,34 @@ private:
         auto last_idle_fallback = _initial_idle_plan->fallback;
         std::uint64_t fallback_count = 0;
         std::uint64_t last_fast_token = 0;
+        bool bbox_restart = false;
+        const bool simulated_radio = radio_is_sim(_cfg);
+
+        const auto symbol_ticks = [&](size_t symbols) {
+            return std::llround(static_cast<double>(symbols) *
+                (_cfg.ofdm.fft_size + _cfg.ofdm.cp_length) * tick_rate / tx_sample_rate);
+        };
+        const auto wait_for_radio_tick = [&](long long target, bool finish_queued_burst) {
+            if (simulated_radio) return _running.load(std::memory_order_relaxed);
+            while (finish_queued_burst || _running.load(std::memory_order_relaxed)) {
+                const auto remaining = target - _tx_dev->time_now().to_ticks(tick_rate);
+                if (remaining <= 0) return true;
+                std::this_thread::sleep_for(std::chrono::duration<double>(
+                    std::min(static_cast<double>(remaining) / tick_rate, 0.005)));
+            }
+            return false;
+        };
+        const auto switch_bbox_before = [&](bool tx, long long deadline) {
+            const auto room_ticks = std::llround(tick_rate * 0.001 *
+                (static_cast<double>(_cfg.uplink.bbox_one_switch_timeout_ms) +
+                 _cfg.uplink.bbox_one_settle_ms));
+            if (!simulated_radio && _tx_dev->time_now().to_ticks(tick_rate) + room_ticks >= deadline)
+                return false;
+            if (!_bbox_one->set_mode(tx)) return false;
+            if (simulated_radio) return true;
+            std::this_thread::sleep_for(std::chrono::milliseconds(_cfg.uplink.bbox_one_settle_ms));
+            return _tx_dev->time_now().to_ticks(tick_rate) < deadline;
+        };
 
         if (_tx_dev->supports(radio::Capability::TimedTx) &&
             _tx_dev->supports(radio::Capability::FreeRunningClock)) {
@@ -4896,16 +4939,21 @@ private:
             }
         }
 
-        auto drop_one_queued_frame = [&]() -> bool {
+        auto drop_one_queued_frame = [&](bool retry_payloads) -> bool {
             QueuedTxFrame dropped_frame;
             if (!_circular_buffer.try_pop(dropped_frame)) {
                 return false;
+            }
+            if (retry_payloads && !dropped_frame.downlink_payloads.empty()) {
+                std::lock_guard<std::mutex> lock(_dl_retry_mutex);
+                for (auto& packet : dropped_frame.downlink_payloads)
+                    _dl_retry_payloads.push_back(std::move(packet.payload));
             }
             _frame_pool.release(std::move(dropped_frame.samples));
             return true;
         };
 
-        auto restart_tx_burst = [&](const char* reason) {
+        auto restart_tx_burst = [&](const char* reason, bool retry_payloads = false) {
             if (!_tx_dev->supports(radio::Capability::TimedTx) || !_tx_stream ||
                 next_frame_ticks <= 0 || frame_ticks <= 0) {
                 return;
@@ -4936,7 +4984,7 @@ private:
 
             size_t dropped_frames = 0;
             for (uint64_t i = 0; i < frames_to_skip; ++i) {
-                if (drop_one_queued_frame()) {
+                if (drop_one_queued_frame(retry_payloads)) {
                     ++dropped_frames;
                 }
             }
@@ -5004,6 +5052,27 @@ private:
                 _tx_time_error_count.load(std::memory_order_relaxed);
             if (observed_time_error_count != handled_time_error_count) {
                 handled_time_error_count = observed_time_error_count;
+            }
+
+            if (bbox_restart) {
+                restart_tx_burst("BBOX_RX_SWITCH", true);
+                bbox_restart = false;
+            }
+            if (_bbox_one) {
+                const auto guard_start = next_frame_ticks - symbol_ticks(_duplex_layout.dl_guard);
+                if (!wait_for_radio_tick(guard_start, false) || !_running.load(std::memory_order_relaxed)) break;
+                const auto submit_deadline = next_frame_ticks - std::llround(tick_rate * 0.001);
+                if (!switch_bbox_before(true, submit_deadline)) {
+                    LOG_RT_WARN_M(Radio) << "[BS] BBox One TX switch failed or missed the DL guard; suppressing DL";
+                    _bbox_one->set_mode(false);
+                    if (simulated_radio) {
+                        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+                    } else {
+                        restart_tx_burst("BBOX_TX_SWITCH", true);
+                    }
+                    continue;
+                }
+                if (!_running.load(std::memory_order_relaxed)) break;
             }
 
             QueuedTxFrame frame_to_send;
@@ -5086,10 +5155,20 @@ private:
                     frame_to_send.offline_capture
                         ? &frame_to_send.offline_capture->stream : nullptr);
                 const bool complete_send = sent == tx_samples;
-                if (_cfg.sensing.shared_tdd_rx && complete_send) {
+                if (_cfg.sensing.shared_tdd_rx && (complete_send || (_bbox_one && sent > 0))) {
                     radio::TxMetadata end;
                     end.end_of_burst = true;
                     _tx_stream->send(static_cast<const std::complex<float>*>(nullptr), 0, end, 0.1);
+                }
+                if (_bbox_one) {
+                    const auto dl_end = next_frame_ticks + symbol_ticks(_duplex_layout.ul_start);
+                    const auto ul_start = dl_end + symbol_ticks(_duplex_layout.ul_guard);
+                    wait_for_radio_tick(dl_end, true);
+                    if (!switch_bbox_before(false, ul_start)) {
+                        LOG_RT_WARN_M(Radio) << "[BS] BBox One RX switch failed or missed the UL guard";
+                        _bbox_one->set_mode(false);
+                        bbox_restart = !simulated_radio;
+                    }
                 }
                 if(complete_send) {
                     for (const auto& packet : frame_to_send.downlink_payloads)
@@ -5293,6 +5372,8 @@ private:
         LOG_RT_INFO_M(ModProfiling) << "TX continuity summary: idle_fallback_frames=" << fallback_count;
         md.end_of_burst = true;
         _tx_stream->send(static_cast<const std::complex<float>*>(nullptr), 0, md, 0.1);
+        if (_bbox_one && !_bbox_one->set_mode(false))
+            LOG_RT_WARN_M(Radio) << "[BS] BBox One did not confirm RX at shutdown";
     }
 
 };

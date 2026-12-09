@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Local TCP bridge from UE TDD scheduler to a LAN-connected BBox Lite."""
+"""Local TCP bridge from a TDD scheduler to a LAN-connected BBox Lite or One."""
 
 import argparse
 import signal
@@ -17,6 +17,7 @@ class Controller:
     def __init__(self, args):
         self.mode = "RX"
         self.mock = args.mock
+        self.model = "BBox One" if args.device_model == "one" else "BBox Lite"
         if self.mock:
             return
         from tlkcore import RFMode, TLKCoreService
@@ -33,11 +34,13 @@ class Controller:
             check_result(self.service.scanDevices(), "scanDevices")
             scan = self.service.getScanInfo().RetData
             if args.serial not in scan:
-                raise RuntimeError(f"BBox Lite serial {args.serial!r} not found on LAN")
+                raise RuntimeError(f"{self.model} serial {args.serial!r} not found on LAN")
             check_result(self.service.initDev(args.serial), "initDev")
+        if args.device_model == "one":
+            self.set_mode("RX")
         if args.skip_frequency:
             print(
-                "BBox Lite frequency setup skipped; verify the external "
+                f"{self.model} frequency setup skipped; verify the external "
                 "frequency setting remains active after initDev",
                 flush=True,
             )
@@ -53,7 +56,8 @@ class Controller:
                 self.service.setOperatingFreq(args.serial, args.frequency_ghz),
                 "setOperatingFreq",
             )
-        self.set_mode("RX")
+        if args.device_model == "lite":
+            self.set_mode("RX")
 
     def set_mode(self, mode):
         if mode not in ("RX", "TX"):
@@ -64,7 +68,7 @@ class Controller:
                 "setRFMode",
             )
         self.mode = mode
-        print(f"BBox Lite mode={mode}", flush=True)
+        print(f"{self.model} mode={mode}", flush=True)
 
     def close(self):
         if not self.mock:
@@ -79,7 +83,7 @@ class Handler(socketserver.StreamRequestHandler):
             self.server.controller.set_mode(command)
             self.wfile.write(b"OK\n")
         except Exception as exc:
-            print(f"BBox Lite command failed: {exc}", file=sys.stderr, flush=True)
+            print(f"{self.server.controller.model} command failed: {exc}", file=sys.stderr, flush=True)
             self.wfile.write(b"ER\n")
 
 
@@ -89,8 +93,10 @@ class Server(socketserver.TCPServer):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--serial", help="BBox Lite serial number")
-    parser.add_argument("--device-ip", help="BBox Lite LAN IP; otherwise scan LAN")
+    parser.add_argument("--device-model", choices=("lite", "one"), default="lite",
+                        help="model for startup and logging")
+    parser.add_argument("--serial", help="BBox serial number")
+    parser.add_argument("--device-ip", help="BBox LAN IP; otherwise scan LAN")
     parser.add_argument("--device-type", type=int, help="TLKCore device type from scan")
     parser.add_argument("--frequency-ghz", type=float, default=28.0)
     parser.add_argument(

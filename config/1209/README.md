@@ -1,128 +1,144 @@
-# 1209 功率控制驗證與實測
+# 1209 Scene 1 實機操作
 
-| 配置 | 模式 | 用途 |
+## 接線與時槽
+
+| N310 埠 | 外部路徑 | DL | UL |
+| --- | --- | --- | --- |
+| BS RF0 TX/RX | 通訊變頻鏈與 BBox One | 發送下行 | 接收上行與 UE 回報的 CSI |
+| BS RF0 RX2 | 獨立感測接收路徑 | 接收 BS 的感測回波 | — |
+| UE RF0 TX/RX | 通訊變頻鏈與 BBox Lite | 接收下行 | 發送上行與 CSI 回報 |
+
+01–04 每端各用一台 N310。N310 IF 為 3.5 GHz，下面的 BBox 指令設定 28 GHz RF。各站的 BBox 經 LAN 連到自己的 PC。BS 使用單一 RF0 RX 串流，依時槽切換 RX2 與 TX/RX。BS 發射限於 DL，感測每 17 個 OFDM symbols 取樣一次，每個 DL 時段取得 80 筆。
+
+幀長約 59.971 ms，依序為 DL、DL→UL 保護區、UL、UL→DL 保護區，各 1360 個 symbols、約 14.993 ms。取樣率 125 MS/s，頻寬 100 MHz，FFT 1250，CP 128 samples。
+
+| 橋接 | 本機端點 | 指令逾時 | 切換後等待 |
+| --- | --- | --- | --- |
+| BS BBox One | `127.0.0.1:19029` | 10 ms | 2 ms。另預留 1 ms 供定時 TX 提交 |
+| UE BBox Lite | `127.0.0.1:19028` | 10 ms | 3 ms。UL 前另有 1 ms TX 暖機 |
+
+BS 在 DL 前確認 BBox One 的 TX 指令成功才發射，DL 結束後切回 RX。兩端的設定預算都在保護區內，實際 RF 切換延遲須上機量測。
+
+## 選擇配置
+
+| 目錄 | 使用方式 | 錄製 |
 | --- | --- | --- |
-| `01_One_Shot_Verify` | `one_shot` | 驗證 CSI、UE ACK、計畫套用與錄製。 |
-| `02_One_Shot_Measure` | `one_shot` | 通過 01 後做正式實測。 |
-| `03_Realtime_Verify` | `realtime` | 驗證 BS 自動求解、公告與功率計畫切換。 |
-| `04_Realtime_Measure` | `realtime` | 通過 03 後做正式實測，錄製從各資料流第 128 幀起。 |
+| `00_Alignment_Calibration` | BS 單機校正 RF0 TX/RX → RF0 RX2 | 關閉 |
+| `01_One_Shot_Verify` | 驗證 CSI 收集、計畫上傳及 UE 確認 | 第一筆下行使用者資料觸發 |
+| `02_One_Shot_Measure` | One-shot 正式量測 | 同 01，加存原始 IQ 與 OFDM grid |
+| `03_Realtime_Verify` | 驗證自動求解與計畫更新 | 第一筆下行使用者資料觸發 |
+| `04_Realtime_Measure` | Realtime 正式量測 | 各資料流從來源幀索引 128 開始，加存原始 IQ 與 OFDM grid |
 
-四組均為雙 PC／N310 配置，採 125 MS/s、1250 FFT、1000 個有效子載波、MF 感測與 QPSK。功率求解只使用 UE 回報的下行 CSI，感測目標採解析模型。各資料流預設錄 4 幀。實測組加存原始 IQ 與 OFDM grid，所有配置均開啟 OpenISAC WARN／ERROR。
+01–04 每個錄製資料流上限為 4 筆。BS 以 UE 回報的下行 CSI 做通訊功率求解，感測目標使用解析模型，候選星座為 QPSK。BS 的 MF 感測回波仍可供離線錄製與分析。
 
-## Scene 1 alignment 校正
+## 00｜BS 單機 alignment 校正
 
-使用 `00_Alignment_Calibration/BS.yaml`。RF0 TX/RX 在 3.5 GHz IF 發送，RF0 RX2 接收校正訊號。Scene 1 的正常通訊由 RF0 TX/RX 做 TDD，RF0 RX2 專收感測回波。校正只啟動 BS，關閉上行、功率控制及錄製。
+只開 BS。若校正訊號經過 BBox One 通訊發射路徑，先用 TMYTEK 工具將它固定在 TX。校正配置會關閉上行、功率控制、橋接與錄製。
 
-從專案根目錄啟動。
+在 BS PC 從專案根目錄執行。先核對校正 `BS.yaml` 的 N310 位址。
 
 ```bash
-repo="$(pwd)"
-export OPENISAC_ASSET_DIR="$repo"
-cd "$repo/config/1209/00_Alignment_Calibration"
-"$repo/build/BS"
+export OPENISAC_ASSET_DIR="$PWD"
+cd config/1209/00_Alignment_Calibration
+"$OPENISAC_ASSET_DIR/build/BS"
 ```
 
-查看 BS 日誌的 `[SYSDLY CH 0]`，記下穩定的 `alignment_suggest`（samples）。量到的延遲包含校正訊號實際經過的路徑。01–04 的感測延遲設定在各自 BS.yaml 的 `sensing.rx_channels[0].alignment`。
+在 `[SYSDLY CH 0]` 日誌記下穩定的 `alignment_suggest`（samples）。量值包含校正訊號經過的實際路徑。將實測值填到要運行的 01–04 BS 設定 `sensing.rx_channels[0].alignment`，目前 YAML 預設為 0 samples。
 
-## Realtime 更新頻率
+## 01–04｜雙機啟動
 
-| 項目 | 1209 設定 |
-| --- | --- |
-| 下行 CSI 探詢間隔 | 16 幀。有待生效計畫時暫停探詢。 |
-| 計畫最早生效 | CSI 來源幀 +8 幀，且已收到 UE ACK。 |
-| 公告重送間隔 | 8 幀。 |
-| CSI 有效期 | 64 幀，另受 4 秒上限約束。 |
+兩台 PC 從同一版原始碼各自編譯 `build/BS`、`build/UE`，並用 Python 3.12 `.venv` 執行 `.venv/bin/python -m pip install -r requirements.txt`。One-shot 面板另需 BS PC 的圖形桌面與 Tkinter。[建置說明](../../Start_Guide_zh-TW.md)
 
-每筆有效下行 CSI 都可觸發一次求解。`optimizer_update_interval_frames` 控制累積式 CSI 的輸出間隔，下行回報走獨立路徑。實際更新幀距由 BS 日誌或 `events.jsonl` 的相鄰 `power_control_plan_tx_active` 事件之 `air_frame_seq` 相減取得。UE 的 `power_control_plan_activated_ue` 可核對同一 plan ID。
+以下各終端一律從各自的專案根目錄開始。兩台選同一個 `profile`，換一輪量測時換新的 `run_id`。啟動使用 UE 兩個終端、BS 兩個終端，量測再開 BS 第三個終端。
 
-## Scene 1 接線與配置核對
-
-| N310 埠 | DL 時段 | UL 時段 |
-| --- | --- | --- |
-| BS RF0 TX/RX | 發送下行 | 接收上行 |
-| BS RF0 RX2 | 接收感測回波 | — |
-| UE RF0 TX/RX | 接收下行 | 發送上行 |
-
-通訊與感測的 IF 均為 3.5 GHz。UE 用 LAN 控制 BBox Lite 的 TDD 收發切換。
-
-01–04 的 BS 使用 `sensing.shared_tdd_rx: true`。DL 以 RF0 TX/RX 發送，RF0 RX2 接收回波。BS 在 DL 結束時送出 TX burst 結束標記，在保護區內切換 RF0 接收埠，UL 由 RF0 TX/RX 收樣。下個 DL 前切回 RX2。感測每 17 個 OFDM symbols 取樣一次，80 筆落在同一個 DL 時段。UE 保持 RF0 TX/RX 及 BBox Lite TDD。
-
-## 雙機 SOP
-
-兩台 PC 各自從專案根目錄執行，選相同的 `profile`，並在各自的執行目錄核對 N310 的 `usrp_device.device_args`。BS 與 UE 經 RF 通訊。UE PC 還需能經 LAN 連上 BBox Lite，且執行橋接程式的 Python 環境須有 TLKCore。
-
-### 1. UE PC 終端 1，啟動 BBox Lite 橋接
-
-UE 橋接請用已安裝 `requirements.txt` 的 CPython 3.12（64 位元 x86）。TLKCore 2.5.1 提供 CPython 3.8–3.12 的套件，繪圖用的 Python 3.13 環境可繼續獨立使用。 [TLKCore 下載與版本](https://pypi.org/project/tlkcore/2.5.1/#files)
+### 1. BS PC 終端 1｜BBox One 橋接
 
 ```bash
-repo="$(pwd)"
-read -r -p "BBox Lite serial: " BBOX_SERIAL
-python3 "$repo/scripts/bbox_lite_bridge.py" --serial "$BBOX_SERIAL"
+read -r -p "BS BBox One serial: " BBOX_SERIAL
+.venv/bin/python scripts/bbox_lite_bridge.py \
+  --device-model one --serial "$BBOX_SERIAL" --frequency-ghz 28 --listen-port 19029
 ```
 
-看到 `BBox Lite mode=RX` 後保持橋接程式執行。UE 會連到同一台 PC 的 `127.0.0.1:19028`。BS PC 無需啟動這支 UE 橋接程式。
-
-### 2. UE PC 終端 2，啟動 UE
+### 2. UE PC 終端 1｜BBox Lite 橋接
 
 ```bash
-repo="$(pwd)"
+read -r -p "UE BBox Lite serial: " BBOX_SERIAL
+.venv/bin/python scripts/bbox_lite_bridge.py \
+  --serial "$BBOX_SERIAL" --frequency-ghz 28 --listen-port 19028
+```
+
+保持兩支橋接執行。各站需看到對應 BBox 的 `mode=RX`，並確認本機 TCP 埠已進入 `LISTEN`。可在各站終端 2 用 `ss -ltn 'sport = :19029'`（BS）或 `ss -ltn 'sport = :19028'`（UE）核對。
+
+### 3. UE PC 終端 2｜UE
+
+```bash
+repo="$PWD"
 export OPENISAC_ASSET_DIR="$repo"
 profile=01_One_Shot_Verify
-run="$repo/runs/1209_${profile}_run01"
+run_id=run01
+run="$repo/runs/1209_${profile}_${run_id}"
 mkdir -p "$run"
-cp "$repo/config/1209/$profile/UE.yaml" "$run/"
+cp -n "$repo/config/1209/$profile/UE.yaml" "$run/UE.yaml"
 cd "$run"
-# 核對 UE.yaml 的 N310 位址後再啟動。
+```
+
+核對執行目錄內 `UE.yaml` 的 `usrp_device.device_args` 後啟動。
+
+```bash
 "$repo/build/UE"
 ```
 
-### 3. BS PC 終端 1，啟動 BS
+### 4. BS PC 終端 2｜BS
 
 ```bash
-repo="$(pwd)"
+repo="$PWD"
 export OPENISAC_ASSET_DIR="$repo"
 profile=01_One_Shot_Verify
-run="$repo/runs/1209_${profile}_run01"
+run_id=run01
+run="$repo/runs/1209_${profile}_${run_id}"
 mkdir -p "$run"
-cp "$repo/config/1209/$profile/BS.yaml" "$run/"
+cp -n "$repo/config/1209/$profile/BS.yaml" "$run/BS.yaml"
 cd "$run"
-# 核對 BS.yaml 的 N310 位址後再啟動。
+```
+
+核對執行目錄內 `BS.yaml` 的 N310 位址與感測 `alignment` 後啟動。
+
+```bash
 "$repo/build/BS"
 ```
 
-等待 UE 顯示下行同步，再到 BS PC 終端 2 開始 One-shot 或 Realtime。終端 2 從專案根目錄執行，`profile` 和 `run` 須與 BS 終端 1 相同。
+BS 應顯示 `BBox One TDD bridge ready`，UE 應顯示 `downlink synchronized`。若任一端回報初始 RX 確認失敗，先核對該站的橋接程式、序號、埠及 BBox LAN。
 
-### One-shot
+## BS PC 終端 3｜開始量測
+
+### One-shot（01／02）
 
 ```bash
-repo="$(pwd)"
+repo="$PWD"
 profile=01_One_Shot_Verify
-run="$repo/runs/1209_${profile}_run01"
-cd "$run"
-python3 "$repo/scripts/one_shot_panel.py" --bs-config BS.yaml
+run_id=run01
+cd "$repo/runs/1209_${profile}_${run_id}"
+"$repo/.venv/bin/python" "$repo/scripts/one_shot_panel.py" --bs-config BS.yaml
 ```
 
-在 BS PC 按 **開始收集 CSI**，等下行 CSI 達 4 筆後按 **上傳控制計畫**。UE 回覆並確認套用後，按 **開始正式量測** 送 UDP，首筆下行使用者資料會觸發錄製。
+按 **開始收集 CSI**，收齊 4 筆且面板顯示可上傳後按 **上傳控制計畫**。待 UE ACK 且確認解碼後按 **開始正式量測**。面板會從 BS 本機送下行 UDP。
 
-### Realtime
+### Realtime（03／04）
 
 ```bash
-repo="$(pwd)"
+repo="$PWD"
 profile=03_Realtime_Verify
-run="$repo/runs/1209_${profile}_run01"
-cd "$run"
-python3 "$repo/scripts/udp_sender.py" --port 50000 --duration 30 --interval 0.05
+run_id=run01
+cd "$repo/runs/1209_${profile}_${run_id}"
+"$repo/.venv/bin/python" "$repo/scripts/udp_sender.py" --port 50000 --duration 30 --interval 0.05
 ```
 
-在 BS PC 持續送下行 UDP。03 從首筆資料開始錄製，並以日誌驗收至少兩筆不同的 plan ID 在 BS 傳出且被 UE 套用。04 自第 128 幀開始錄製，核對該批資料的 `air_frame_seq` 和 plan ID，再用於分析已套用功率控制的結果。
+CSI 探詢間隔為 16 幀，CSI 有效期為 64 幀且上限 4 秒。公告重送間隔為 8 幀，計畫生效需 UE ACK，設定的最小提前量為 8 幀。03 可用 BS 的 `power_control_plan_tx_active` 與 UE 的 `power_control_plan_activated_ue` 比對至少兩個 plan ID。分析 04 的資料時以錄製索引的 `air_frame_seq` 與 BS 實際送出的 plan ID 判定覆蓋範圍。
 
-量測完成後依序停止資料發送、UE、UE 橋接及 BS。檢查 `data/bs`、`data/ue` 的錄製統計，以及實機日誌的 RX overflow／TX underflow。按新執行目錄或 Dataset ID 區分重跑。絕對距離量測須先校正 BS 感測延遲。
+停止時先停資料發送，再停 BS、UE，最後關各自橋接。BS 結果在本次執行目錄的 `data/bs`，UE 在 `data/ue`。檢查 `recorder_stats.json`、`index.jsonl`、`events.jsonl` 及 RX overflow、TX underflow、BBox 切換逾時。
 
-## 驗證狀態
+## 驗證記錄
 
-Scene 1 的 VMware 驗證採 125 MS/s、模擬 BBox Lite 和 3 m 回波。模擬的 UL 時序偏移設為 0，CSI 主機時間上限設為 45 秒，One-shot 上傳等待延長至 120 秒。N310 的 RF0 實體切換與四組實機測試仍待驗證。[One-shot 模擬配置](../1209_Sim)
+本次靜態核對涵蓋 00 及 01–04 的 RF 角色、雙端橋接、時槽與錄製設定。加入 BS BBox One 橋接前，125 MS/s VMware 的 01、03 測試各自達到 DL、UL 每向 63/63、331/331 包，均錄到 4 批 BS 感測。加入橋接後另以 03 重跑，故意拒絕首次 TX 切換，BS 抑制發射後恢復，DL、UL 各 148/148 包，UE 套用 1 個計畫，BS 錄到 4 批感測。
 
-01 One-shot 的 DL、UL 各收到 63/63 包。BS 收到 4 筆 CSI，UE 驗證計畫 3004，BS 錄到 4 批感測資料。
-
-03 Realtime 的 DL、UL 各收到 331/331 包。BS 收到 6 筆 CSI，UE 套用 BS 發送的兩個計畫，BS 錄到 4 批感測資料。兩次模擬在啟動重新對時時各記錄一次 RX 間斷。02 和 04 完成 YAML 配對核對。
+VMware 使用 mock BBox、3 m 模擬回波、0 sample UL 時序偏移及放寬的主機逾時。N310 與兩端 BBox 的實體 TDD 切換及實機錄製待驗證。

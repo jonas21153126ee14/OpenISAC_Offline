@@ -97,6 +97,11 @@ downlink:
   arq_enabled: false
   tx_antenna: TX/RX
 uplink:
+  bbox_one:
+    enabled: true
+    bridge_port: 19029
+    switch_timeout_ms: 10
+    settle_ms: 2
   enabled: true
   duplex_mode: tdd
   symbol_start: 1360
