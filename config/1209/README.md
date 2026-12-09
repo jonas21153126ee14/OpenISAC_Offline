@@ -22,7 +22,9 @@
 
 ## 雙機 SOP
 
-在兩台 PC 各自執行以下設定，選同一組 `profile`。各自核對 N310 的 `device_args`，RF 接線與 IF 沿用 1204。BS 與 UE 經 RF 收發，兩台 PC 無需 IP 互通。
+在兩台 PC 各自執行以下設定，選同一組 `profile`。各自核對 N310 的 `device_args`。BS 與 UE 經 RF 收發，兩台 PC 無需 IP 互通。
+
+Scene 1 使用 3.5 GHz IF。BS 的 CH0 TX/RX 接 BBox One 發射端。BBox One 接收端的 IF 分接至 CH0 RX2（上行）和 CH1 RX2（感測），感測使用下行時段。UE 的 CH0 TX/RX 接 BBox Lite，以 LAN 控制 TDD 收發切換。
 
 ```bash
 repo="$(pwd)"  # 從 OpenISAC 專案根目錄執行

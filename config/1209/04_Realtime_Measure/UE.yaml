@@ -1,4 +1,5 @@
 # 1209 04_Realtime_Measure / UE
+# Scene 1: BBox Lite switches CH0 TX/RX between DL RX and UL TX at 3.5 GHz IF.
 radio:
   radio_backend: uhd
 rf_sampling:

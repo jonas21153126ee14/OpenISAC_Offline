@@ -1,4 +1,5 @@
 # 1209 02_One_Shot_Measure / BS
+# Scene 1: BBox One, 3.5 GHz IF. CH0 TX/RX is DL TX, CH0 RX2 is UL RX, CH1 RX2 is sensing.
 radio:
   radio_backend: uhd
 rf_sampling:
@@ -108,8 +109,8 @@ uplink:
   ertm_to_enable: false
   arq_enabled: false
   bs_dl_ul_timing_diff: 63
-  rx_channel: 2
-  rx_center_freq: 5000000000
+  rx_channel: 0
+  rx_center_freq: 3500000000
   rx_antenna: RX2
   rx_gain: 40.0
   rx_wire_format: sc16
@@ -126,7 +127,7 @@ sensing:
   rx_wire_format: sc16
   rx_channel_count: 1
   rx_channels:
-  - usrp_channel: 0
+  - usrp_channel: 1
     center_freq: 3500000000
     rx_gain: 40.0
     alignment: 0
@@ -137,7 +138,8 @@ sensing:
   doppler_fft_size: 80
   output_mode: dense
   backend_processing_enabled: false
-  continuous_tx_during_tdd: true
+  continuous_tx_during_tdd: false
+  leading_dl_only_tdd: true
   symbol_stride: 20
   symbol_offset: 3
   paired_frame_queue_size: 4
