@@ -4,6 +4,8 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <stdexcept>
+#include <string>
 #include <vector>
 
 namespace openisac::power_control {
@@ -56,6 +58,14 @@ struct Phase2OptimizationResult {
     double sensing_metric = 0.0;
     Phase2OptimizerDiagnostics diagnostics;
     bool communication_ber_enforced = true;
+};
+
+class Phase2BerFeasibilityError : public std::runtime_error {
+public:
+    Phase2BerFeasibilityError(std::size_t index, const std::string& message)
+        : std::runtime_error(message), subcarrier_index(index) {}
+
+    const std::size_t subcarrier_index;
 };
 
 double required_symbol_snr(

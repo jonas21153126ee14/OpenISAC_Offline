@@ -4,6 +4,7 @@
 #include <cmath>
 #include <limits>
 #include <numeric>
+#include <sstream>
 #include <stdexcept>
 #include <utility>
 
@@ -32,7 +33,25 @@ Phase2OptimizationResult solve_candidate(
         if (!(weight > 0.0) || !std::isfinite(weight)) throw std::invalid_argument("invalid receiver window weight");
         weights.push_back(1.0 / weight);
     }
-    auto result = optimize_frequency_selective_joint_allocation(comm, weights, config.sensing_mode, optimizer);
+    auto result = [&] {
+        try {
+            return optimize_frequency_selective_joint_allocation(
+                comm, weights, config.sensing_mode, optimizer);
+        } catch (const Phase2BerFeasibilityError& error) {
+            const auto bin = indices[error.subcarrier_index];
+            const auto signed_bin = bin <= (size - 1) / 2
+                ? static_cast<std::ptrdiff_t>(bin)
+                : static_cast<std::ptrdiff_t>(bin) - static_cast<std::ptrdiff_t>(size);
+            std::ostringstream detail;
+            detail << error.what() << ", fft_bin=" << bin << ", signed_bin=" << signed_bin;
+            if (config.communication_csi.source == CommunicationCsiSource::DownlinkFeedback &&
+                config.communication_csi.group_size > 0) {
+                detail << ", csi_group=" << bin / config.communication_csi.group_size
+                       << ", effective_snr_per_unit_power=" << communication[bin];
+            }
+            throw std::runtime_error(detail.str());
+        }
+    }();
     if (indices.size() == size && std::is_sorted(indices.begin(), indices.end())) return result;
     const auto subset = result.plan;
     // Non-payload entries are wire-compatible placeholders only. They are never

@@ -8,6 +8,7 @@
 #include <chrono>
 #include <limits>
 #include <numeric>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -591,8 +592,18 @@ std::pair<std::vector<std::size_t>, std::vector<double>> inner_update(
             }
         }
         if (!std::isfinite(best_cost)) {
-            throw std::runtime_error(
-                "at least one subcarrier has no BER-feasible constellation");
+            const auto first = minimum_power.begin() + subcarrier * constellation_count;
+            const double required_power = *std::min_element(first, first + constellation_count);
+            if (required_power > config.peak_power + 1.0e-12) {
+                std::ostringstream detail;
+                detail << "at least one subcarrier has no BER-feasible constellation"
+                       << ", allocation_index=" << subcarrier
+                       << ", min_required_power=" << required_power
+                       << ", peak_power=" << config.peak_power
+                       << ", ber_target=" << config.ber_threshold;
+                throw Phase2BerFeasibilityError(subcarrier, detail.str());
+            }
+            throw std::runtime_error("subcarrier allocation cost is non-finite");
         }
     }
     return {std::move(selection), std::move(power)};

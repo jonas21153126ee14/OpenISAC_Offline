@@ -6,6 +6,7 @@
 #include <complex>
 #include <iostream>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
 namespace {
@@ -194,6 +195,18 @@ int main() {
         const double rf_before=mapped.reciprocal_filter_metric;
         openisac::power_control::apply_phase3_tx_reference_scale(mapped,switched,.5);
         require(close_to(mapped.reciprocal_filter_metric,rf_before*.25,1e-8),"TX backoff not reflected in sensing metric");
+        auto weak_payload = strong;
+        weak_payload.communication.channel_power_gains[3] = 0.0;
+        std::string detail;
+        try {
+            (void)openisac::power_control::generate_phase3_plan_candidate(weak_payload, switched);
+        } catch (const std::runtime_error& error) {
+            detail = error.what();
+        }
+        require(detail.find("allocation_index=1") != std::string::npos &&
+                detail.find("fft_bin=3, signed_bin=-1") != std::string::npos &&
+                detail.find("min_required_power=") != std::string::npos,
+                "BER failure did not report the native FFT bin and required power");
         std::cout << "PowerControlRuntimeUnit passed\n";
         return 0;
     } catch (const std::exception& error) {
