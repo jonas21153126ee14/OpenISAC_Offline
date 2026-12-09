@@ -12,4 +12,5 @@ pyqtgraph>=0.14.0
 PyQt6>=6.0.0
 PyYAML>=6.0
 pyzmq>=24.0  # Backend<->Frontend transport (sensing streams + control channel)
+tlkcore==2.5.1; implementation_name == "cpython" and python_version >= "3.8" and python_version < "3.13" and (platform_machine == "x86_64" or platform_machine == "AMD64") and (platform_system == "Linux" or platform_system == "Windows")  # UE BBox Lite bridge
 markdown-it-py>=3.0.0  # README-to-Astro docs sync

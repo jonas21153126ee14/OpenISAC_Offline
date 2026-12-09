@@ -53,6 +53,8 @@ cd "$repo/config/1209/00_Alignment_Calibration"
 
 ### 1. UE PC 終端 1，啟動 BBox Lite 橋接
 
+UE 橋接請用已安裝 `requirements.txt` 的 CPython 3.12（64 位元 x86）。TLKCore 2.5.1 提供 CPython 3.8–3.12 的套件，繪圖用的 Python 3.13 環境可繼續獨立使用。 [TLKCore 下載與版本](https://pypi.org/project/tlkcore/2.5.1/#files)
+
 ```bash
 repo="$(pwd)"
 read -r -p "BBox Lite serial: " BBOX_SERIAL
