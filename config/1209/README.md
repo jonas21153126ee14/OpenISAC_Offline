@@ -45,13 +45,11 @@ cd "$repo/config/1209/00_Alignment_Calibration"
 
 通訊與感測的 IF 均為 3.5 GHz。UE 用 LAN 控制 BBox Lite 的 TDD 收發切換。
 
-**01–04 尚無法按上表執行。** 四份 BS.yaml 的下行與感測埠符合上表，但 `uplink` 仍設定為 RF2 RX2、5 GHz，且 BS 在 UL／保護區仍會送感測波形（`sensing.continuous_tx_during_tdd: true`）。四份 UE.yaml 的 RF0 TX/RX、TDD、3.5 GHz IF 與 BBox Lite 設定符合上表。
-
-BS 目前為感測及 UL 各自建立 RX 串流，並先設定感測埠、再設定上行埠。若只把上行改成 `rx_channel: 0`、`rx_antenna: TX/RX`、`rx_center_freq: 3500000000`，第二次設定會覆蓋 RF0 的接收天線選擇。BS 必須支援依 DL／UL 時槽選擇 RF0 接收埠，並在 UL／保護區停止發送感測波形。校正可先單獨使用 00。 [BS 上行初始化](../../src/BS.cpp#L2499) · [BS 感測初始化](../../src/SensingChannel.cpp#L2238) · [Ettus UHD 的接收埠設定](https://github.com/EttusResearch/uhd/blob/master/host/lib/usrp/dboard/magnesium/magnesium_radio_control.cpp#L224-L238)
+01–04 的 BS 使用 `sensing.shared_tdd_rx: true`。DL 以 RF0 TX/RX 發送，RF0 RX2 接收回波。BS 在 DL 結束時送出 TX burst 結束標記，在保護區內切換 RF0 接收埠，UL 由 RF0 TX/RX 收樣。下個 DL 前切回 RX2。感測每 17 個 OFDM symbols 取樣一次，80 筆落在同一個 DL 時段。UE 保持 RF0 TX/RX 及 BBox Lite TDD。
 
 ## 雙機 SOP
 
-01–04 的 Scene 1 啟動步驟須等 BS 端 RF0 時槽切換支援完成。兩台 PC 各自從專案根目錄執行，選相同的 `profile`，並在各自的執行目錄核對 N310 的 `usrp_device.device_args`。BS 與 UE 經 RF 通訊。UE PC 還需能經 LAN 連上 BBox Lite，且執行橋接程式的 Python 環境須有 TLKCore。
+兩台 PC 各自從專案根目錄執行，選相同的 `profile`，並在各自的執行目錄核對 N310 的 `usrp_device.device_args`。BS 與 UE 經 RF 通訊。UE PC 還需能經 LAN 連上 BBox Lite，且執行橋接程式的 Python 環境須有 TLKCore。
 
 ### 1. UE PC 終端 1，啟動 BBox Lite 橋接
 
@@ -73,6 +71,7 @@ run="$repo/runs/1209_${profile}_run01"
 mkdir -p "$run"
 cp "$repo/config/1209/$profile/UE.yaml" "$run/"
 cd "$run"
+# 核對 UE.yaml 的 N310 位址後再啟動。
 "$repo/build/UE"
 ```
 
@@ -86,6 +85,7 @@ run="$repo/runs/1209_${profile}_run01"
 mkdir -p "$run"
 cp "$repo/config/1209/$profile/BS.yaml" "$run/"
 cd "$run"
+# 核對 BS.yaml 的 N310 位址後再啟動。
 "$repo/build/BS"
 ```
 
@@ -119,6 +119,8 @@ python3 "$repo/scripts/udp_sender.py" --port 50000 --duration 30 --interval 0.05
 
 ## 驗證狀態
 
-[One-shot VMware 配置](../1209_Sim) 單獨保留，已以 125 MS/s 配置驗證下行 CSI、UE ACK 和三路各 4 幀錄製。
+Scene 1 的 VMware 驗證採 125 MS/s、模擬 BBox Lite 和 3 m 回波。模擬的 UL 時序偏移設為 0，CSI 主機時間上限設為 45 秒，One-shot 上傳等待延長至 120 秒。N310 的 RF0 實體切換與四組實機測試仍待驗證。[One-shot 模擬配置](../1209_Sim)
 
-Realtime 以 03 的波形及幀數參數在 VMware 驗證，CSI 的主機時間上限放寬至 45 秒以配合模擬速度。BS 於第 66、121、177 幀送出新計畫，UE 均已套用，相鄰間隔為 55、56 幀。四組 N310 實機待驗證。
+01 One-shot 的 DL、UL 各收到 63/63 包。BS 收到 4 筆 CSI，UE 驗證計畫 3004，BS 錄到 4 批感測資料。
+
+03 Realtime 的 DL、UL 各收到 331/331 包。BS 收到 6 筆 CSI，UE 套用 BS 發送的兩個計畫，BS 錄到 4 批感測資料。兩次模擬在啟動重新對時時各記錄一次 RX 間斷。02 和 04 完成 YAML 配對核對。

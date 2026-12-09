@@ -1238,6 +1238,7 @@ struct SensingConfig {
     bool backend_processing_enabled = false;
     bool continuous_tx_during_tdd = false; // BS sends sensing-only reference in communication UL/guard slots.
     bool leading_dl_only_tdd = false; // Dense monostatic CPI uses the leading DL burst only.
+    bool shared_tdd_rx = false; // BS uses one RX stream with separate sensing and uplink TDD inputs.
     bool mti_enabled = true; // Initial runtime state; control commands may still change it.
     std::vector<DataResourceBlock> mask_blocks;
     std::string rx_device_args = "";
@@ -2692,6 +2693,12 @@ inline void finalize_data_resource_grid_config(Config& cfg, const char* role_nam
         if (duplex.mode != DuplexMode::TDD || !duplex.uplink_enabled || duplex.ul_start == 0 ||
             cfg.sensing.continuous_tx_during_tdd || sensing_output_mode_is_compact_mask(cfg)) {
             throw std::invalid_argument("leading_dl_only_tdd requires dense TDD sensing with a leading DL burst.");
+        }
+    }
+    if (cfg.sensing.shared_tdd_rx) {
+        const auto duplex = build_duplex_frame_layout(cfg);
+        if (!cfg.sensing.leading_dl_only_tdd || duplex.ul_guard < 2 || duplex.dl_guard < 2) {
+            throw std::invalid_argument("shared_tdd_rx requires leading DL sensing and guards in both directions");
         }
     }
     if (cfg.power_control.enabled && cfg.uplink.enabled)
@@ -4335,6 +4342,7 @@ inline bool load_bs_config_from_yaml(Config& cfg, const std::string& filepath) {
         config_detail::load_value(
             sensing, "continuous_tx_during_tdd", cfg.sensing.continuous_tx_during_tdd);
         config_detail::load_value(sensing, "leading_dl_only_tdd", cfg.sensing.leading_dl_only_tdd);
+        config_detail::load_value(sensing, "shared_tdd_rx", cfg.sensing.shared_tdd_rx);
         config_detail::load_value(sensing, "rx_device_args", cfg.sensing.rx_device_args);
         config_detail::load_value(sensing, "mti_enabled", cfg.sensing.mti_enabled);
         config_detail::load_value(sensing, "rx_clock_source", cfg.sensing.rx_clock_source);

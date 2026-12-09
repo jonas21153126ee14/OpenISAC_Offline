@@ -108,9 +108,9 @@ uplink:
   ertm_to_enable: false
   arq_enabled: false
   bs_dl_ul_timing_diff: 63
-  rx_channel: 2
-  rx_center_freq: 5000000000
-  rx_antenna: RX2
+  rx_channel: 0
+  rx_center_freq: 3500000000
+  rx_antenna: TX/RX
   rx_gain: 40.0
   rx_wire_format: sc16
   rx_device_args: ''
@@ -137,8 +137,10 @@ sensing:
   doppler_fft_size: 80
   output_mode: dense
   backend_processing_enabled: false
-  continuous_tx_during_tdd: true
-  symbol_stride: 20
+  continuous_tx_during_tdd: false
+  leading_dl_only_tdd: true
+  shared_tdd_rx: true
+  symbol_stride: 17
   symbol_offset: 3
   paired_frame_queue_size: 4
   mti_enabled: false

@@ -26,6 +26,7 @@
 #include "UplinkRxEngine.hpp"
 #include "OFDMCore.hpp"
 #include "SensingChannel.hpp"
+#include "SharedTddRx.hpp"
 #include "IdleTxFallback.hpp"
 #include "RadioBackend.hpp"
 #include "offline/RecorderManager.hpp"
@@ -2543,33 +2544,59 @@ private:
             throw std::runtime_error("Invalid BS uplink RX center frequency");
         }
         const size_t ul_rx_ch = _cfg.uplink.rx_channel;
-        if (!is_sim) {
-            const size_t usrp_rx_channels = ul_rx_dev->get_rx_num_channels();
-            if (ul_rx_ch >= usrp_rx_channels) {
-                throw std::runtime_error(
-                    "Configured uplink_rx_channel out of range: " +
-                    std::to_string(ul_rx_ch) +
-                    " (USRP supports " + std::to_string(usrp_rx_channels) + " RX channels)");
-            }
-        }
-        ul_rx_dev->set_rx_rate(_cfg.rf_sampling.sample_rate);
-        ul_rx_dev->set_rx_bandwidth(_cfg.rf_sampling.bandwidth, ul_rx_ch);
-        if (!_cfg.uplink.rx_antenna.empty()) {
-            ul_rx_dev->set_rx_antenna(_cfg.uplink.rx_antenna, ul_rx_ch);
-        }
-        const radio::TuneResult ul_tune = ul_rx_dev->set_rx_freq(
-            radio::TuneRequest(ul_freq), ul_rx_ch);
-        LOG_G_INFO_M(Radio) << "Uplink RX channel " << ul_rx_ch
-                            << " center=" << ul_freq
-                            << " Hz, actual RF=" << ul_tune.actual_rf_freq << " Hz";
-        ul_rx_dev->set_rx_gain(_cfg.uplink.rx_gain, ul_rx_ch);
-
         radio::StreamArgs ul_rx_args("fc32", _cfg.uplink.rx_wire_format);
         ul_rx_args.args["sim_suffix"] = "rx.ul";
         ul_rx_args.channels = {ul_rx_ch};
+        radio::IRxStreamPtr uplink_stream;
+        if (_cfg.sensing.shared_tdd_rx) {
+            if (_sensing_channels.size() != 1 || !shared_tx_device ||
+                _cfg.downlink.tx_channel != ul_rx_ch || _cfg.downlink.tx_antenna != "TX/RX" ||
+                _cfg.uplink.rx_antenna != "TX/RX" || _cfg.rf_sampling.rx_agc_enable) {
+                throw std::invalid_argument("shared_tdd_rx requires one shared TX/RX channel with fixed gain");
+            }
+            auto& sensing = *_sensing_channels.front();
+            const auto& channel = sensing.channel_cfg();
+            if (channel.usrp_channel != ul_rx_ch || channel.rx_antenna != "RX2" ||
+                channel.rx_gain != _cfg.uplink.rx_gain ||
+                bs_sensing_rx_center_freq(_cfg, channel) != ul_freq ||
+                _cfg.downlink.center_freq != ul_freq ||
+                (!_cfg.sensing.rx_device_args.empty() && _cfg.sensing.rx_device_args != tx_device_args) ||
+                (!channel.device_args.empty() && channel.device_args != tx_device_args)) {
+                throw std::invalid_argument("shared_tdd_rx requires matching device, channel, frequency and gain on RX2 and TX/RX");
+            }
+            auto tap = std::make_shared<SharedTddRx::Uplink>(_cfg.rf_sampling.sample_rate);
+            auto sim_feed = is_sim ? ul_rx_dev->get_rx_stream(ul_rx_args) : nullptr;
+            sensing.set_rx_stream(std::make_shared<SharedTddRx::Sensing>(
+                _cfg, ul_rx_dev, sensing.rx_stream(), tap, std::move(sim_feed)));
+            uplink_stream = std::move(tap);
+            LOG_G_INFO_M(Radio) << "[BS] Shared TDD RX channel " << ul_rx_ch
+                << " @ " << ul_freq << " Hz: RX2 sensing, TX/RX uplink";
+        } else {
+            if (!is_sim) {
+                const size_t usrp_rx_channels = ul_rx_dev->get_rx_num_channels();
+                if (ul_rx_ch >= usrp_rx_channels) {
+                    throw std::runtime_error(
+                        "Configured uplink_rx_channel out of range: " +
+                        std::to_string(ul_rx_ch) +
+                        " (USRP supports " + std::to_string(usrp_rx_channels) + " RX channels)");
+                }
+            }
+            ul_rx_dev->set_rx_rate(_cfg.rf_sampling.sample_rate);
+            ul_rx_dev->set_rx_bandwidth(_cfg.rf_sampling.bandwidth, ul_rx_ch);
+            if (!_cfg.uplink.rx_antenna.empty()) {
+                ul_rx_dev->set_rx_antenna(_cfg.uplink.rx_antenna, ul_rx_ch);
+            }
+            const radio::TuneResult ul_tune = ul_rx_dev->set_rx_freq(
+                radio::TuneRequest(ul_freq), ul_rx_ch);
+            LOG_G_INFO_M(Radio) << "Uplink RX channel " << ul_rx_ch
+                                << " center=" << ul_freq
+                                << " Hz, actual RF=" << ul_tune.actual_rf_freq << " Hz";
+            ul_rx_dev->set_rx_gain(_cfg.uplink.rx_gain, ul_rx_ch);
+            uplink_stream = ul_rx_dev->get_rx_stream(ul_rx_args);
+        }
         _uplink_rx = std::make_unique<UplinkRxEngine>(_cfg);
         _uplink_rx->set_offline_recorder(&_offline_recorder);
-        _uplink_rx->set_rx_stream(ul_rx_dev->get_rx_stream(ul_rx_args));
+        _uplink_rx->set_rx_stream(std::move(uplink_stream));
         _uplink_rx->configure_rx_timing(
             ul_rx_dev->get_rx_rate(ul_rx_ch),
             ul_rx_dev->master_clock_rate());
@@ -2589,7 +2616,7 @@ private:
                 _handle_latest_uplink_channel_freq(data);
             });
         }
-        if (ul_rx_dev->supports(radio::Capability::HardwareGain)) {
+        if (!_cfg.sensing.shared_tdd_rx && ul_rx_dev->supports(radio::Capability::HardwareGain)) {
             const radio::GainRange gr = ul_rx_dev->get_rx_gain_range(ul_rx_ch);
             _uplink_rx->configure_agc(
                 _cfg.uplink.rx_gain, gr.start, gr.stop,
@@ -2665,8 +2692,10 @@ private:
             }
             total_sent += sent;
 
-            md.start_of_burst = false;
-            md.has_time_spec = false;
+            if (sent != 0) {
+                md.start_of_burst = false;
+                md.has_time_spec = false;
+            }
 
             if (sent == 0) {
                 if (is_sim && _running.load(std::memory_order_relaxed) &&
@@ -5029,7 +5058,7 @@ private:
                 ? frame_to_send.samples : last_idle_fallback->samples;
             const uint64_t air_frame_seq = _next_tx_frame_seq.load(std::memory_order_relaxed);
             const uint64_t frame_start_symbol = _next_frame_start_symbol.load(std::memory_order_relaxed);
-            md.start_of_burst = next_frame_starts_burst;
+            md.start_of_burst = _cfg.sensing.shared_tdd_rx || next_frame_starts_burst;
             md.end_of_burst = false;
             md.has_time_spec = true;
             md.time_spec = radio::TimeSpec::from_ticks(next_frame_ticks, tick_rate);
@@ -5048,13 +5077,20 @@ private:
                     _latency_accumulator.e2e_total_ns.fetch_add(t3 - t1, std::memory_order_relaxed);
                     _latency_accumulator.count.fetch_add(1, std::memory_order_relaxed);
                 }
+                const size_t tx_samples = _cfg.sensing.shared_tdd_rx
+                    ? _symbol_positions[_duplex_layout.ul_start] : samples_to_send.size();
                 const size_t sent = _send_frame_chunked(
                     samples_to_send.data(),
-                    samples_to_send.size(),
+                    tx_samples,
                     md,
                     frame_to_send.offline_capture
                         ? &frame_to_send.offline_capture->stream : nullptr);
-                const bool complete_send = sent == samples_to_send.size();
+                const bool complete_send = sent == tx_samples;
+                if (_cfg.sensing.shared_tdd_rx && complete_send) {
+                    radio::TxMetadata end;
+                    end.end_of_burst = true;
+                    _tx_stream->send(static_cast<const std::complex<float>*>(nullptr), 0, end, 0.1);
+                }
                 if(complete_send) {
                     for (const auto& packet : frame_to_send.downlink_payloads)
                         _trace_dl_payload("dl_payload_transmitted_bs", packet, air_frame_seq);
@@ -5136,7 +5172,7 @@ private:
                     last_emitted_power_control_plan_id =
                         frame_to_send.power_control_plan_id;
                 }
-                if (sent < samples_to_send.size()) {
+                if (!complete_send) {
                     // In sim mode a short send after the hub stops is a clean shutdown,
                     // not a radio underflow — skip the underflow restart to avoid
                     // spurious log noise and frame-seq skips during teardown.
@@ -5145,7 +5181,7 @@ private:
                     if (!backend_shutting_down) {
                         _tx_underflow_restart_requested.store(true, std::memory_order_relaxed);
                         LOG_RT_WARN_M(Mod) << "TX Underflow: "
-                                      << (samples_to_send.size() - sent) << " samples";
+                                      << (tx_samples - sent) << " samples";
                     }
                     if (_offline_recorder.enabled()) {
                         openisac::offline::RecorderEvent event;
@@ -5154,7 +5190,7 @@ private:
                         event.detail =
                             "sent_samples=" + std::to_string(sent) +
                             ", expected_samples=" +
-                            std::to_string(samples_to_send.size());
+                            std::to_string(tx_samples);
                         event.air_frame_seq = air_frame_seq;
                         event.host_time_ns =
                             openisac::offline::recorder_host_time_ns();
