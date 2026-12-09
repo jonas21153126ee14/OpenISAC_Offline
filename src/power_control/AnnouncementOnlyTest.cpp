@@ -44,6 +44,20 @@ int main() {
 
         // UE joining after activation recovers from repeated active-plan broadcasts.
         Phase4UePlanController ue(4);
+        auto protected_wire = make_phase4_plan_announcement(plan, allocation_plan_tag(plan), true);
+        require(protected_wire.size() == phase4_plan_announcement_size(plan.constellation_ids.size(), true),
+                "invalid checksummed wire size");
+        require(parse_phase4_message(protected_wire.data(), protected_wire.size(), plan.constellation_ids.size(), true)
+                    .plan_id == plan.plan_id, "valid checksummed plan rejected");
+        protected_wire.back() ^= 1U;
+        bool rejected_checksum = false;
+        try {
+            (void)parse_phase4_message(protected_wire.data(), protected_wire.size(), plan.constellation_ids.size(), true);
+        } catch (const std::invalid_argument&) {
+            rejected_checksum = true;
+        }
+        require(rejected_checksum, "corrupted plan accepted");
+
         auto wire = *bs.announcement_if_due(100);
         auto message = parse_phase4_message(wire.data(), wire.size(), 4);
         require(ue.accept_announcement(message, false).empty(), "receive-only UE generated ACK");
@@ -63,6 +77,15 @@ int main() {
         message = parse_phase4_message(wire.data(), wire.size(), 4);
         ue.accept_announcement(message, false);
         require(ue.select_plan(message.plan_tag, true)->plan_id == next.plan_id, "missed announcement recovery failed");
+        auto pending = next;
+        ++pending.plan_id;
+        pending.activation_frame = 160;
+        require(bs.stage_candidate(pending), "third plan staging failed");
+        require(bs.reject_untransmitted_plan(next.plan_id), "untransmitted active plan was not rejected");
+        require(bs.active_plan()->plan_id == plan.plan_id, "rollback did not restore the previous plan");
+        require(bs.pending_plan()->plan_id == pending.plan_id, "rollback removed a different pending plan");
+        for (auto frame : {160, 161, 162}) bs.announcement_transmitted(pending.plan_id, frame);
+        require(bs.tx_plan(167)->plan_id == pending.plan_id, "unrelated pending plan could not activate after rollback");
         std::cout << "AnnouncementOnlyUnit passed: monostatic-only CSI, TX counts, guard, no ACK, late UE recovery\n";
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n'; return 1;

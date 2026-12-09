@@ -2679,13 +2679,13 @@ inline std::uint64_t communication_csi_waveform_id(const Config& cfg) {
 }
 
 inline void finalize_data_resource_grid_config(Config& cfg, const char* role_name) {
-    if (cfg.power_control.fast_dl_profiles &&
+    if ((cfg.power_control.fast_dl_profiles || cfg.power_control.phase4.fast_dynamic_control) &&
         (!cfg.uplink.enabled || cfg.uplink.duplex.mode != DuplexMode::TDD ||
          !cfg.ofdm.late_dl_csi_zc_symbol || cfg.uplink_arq.arq_enabled ||
          cfg.network_output.arq_enabled || cfg.measurement.measurement_enable ||
          cfg.power_control.phase3.communication_csi.source !=
              openisac::power_control::CommunicationCsiSource::DownlinkFeedback)) {
-        throw std::invalid_argument("fast_dl_profiles requires TDD with late DL CSI feedback and UDP payload mode.");
+        throw std::invalid_argument("Fast DL control requires TDD with late DL CSI feedback and UDP payload mode.");
     }
     if (cfg.sensing.leading_dl_only_tdd) {
         const auto duplex = build_duplex_frame_layout(cfg);
@@ -3655,6 +3655,12 @@ inline bool load_power_control_config(
         load_value(
             section, "dynamic_enabled", power_control.phase4.enabled);
         load_value(section, "dynamic_announcement_only", power_control.phase4.announcement_only);
+        load_value(section, "fast_dynamic_control", power_control.phase4.fast_dynamic_control);
+        if (power_control.phase4.fast_dynamic_control) {
+            if (!power_control.phase4.enabled || power_control.mode != PowerControlMode::Realtime)
+                throw std::invalid_argument("fast_dynamic_control requires realtime dynamic power control");
+            power_control.phase4.announcement_only = true;
+        }
         load_value(section, "dynamic_minimum_announcements", power_control.phase4.minimum_announcements);
         load_value(section, "dynamic_announcement_guard_frames", power_control.phase4.announcement_guard_frames);
         load_value(
@@ -4484,14 +4490,14 @@ inline bool load_bs_config_from_yaml(Config& cfg, const std::string& filepath) {
                 return false;
             }
             if (cfg.power_control.phase4.enabled)
-                cfg.power_control.phase4.announcement_only = !cfg.uplink.enabled &&
-                    !cfg.power_control.phase3.standalone_monostatic;
+                cfg.power_control.phase4.announcement_only = cfg.power_control.phase4.fast_dynamic_control ||
+                    (!cfg.uplink.enabled && !cfg.power_control.phase3.standalone_monostatic);
             if (radio_is_sim(cfg)) cfg.simulation.enable_uplink = cfg.uplink.enabled;
         }
         const bool standalone_monostatic =
             cfg.power_control.phase3.standalone_monostatic;
         const bool monostatic_only = openisac::power_control::uses_only_monostatic_csi(cfg.power_control.phase3);
-        if (cfg.power_control.enabled &&
+        if (cfg.power_control.enabled && !cfg.power_control.phase4.fast_dynamic_control &&
             (cfg.power_control.phase3.monostatic_only || cfg.power_control.phase4.announcement_only) &&
             (!power_control_dynamic_mode_enabled(cfg.power_control) ||
              !cfg.power_control.phase3.monostatic_only || !cfg.power_control.phase4.announcement_only ||
@@ -5036,7 +5042,8 @@ inline bool load_ue_config_from_yaml(Config& cfg, const std::string& filepath) {
             return false;
         }
         if (power_control_dynamic_mode_enabled(cfg.power_control)) {
-            cfg.power_control.phase4.announcement_only = !cfg.uplink.enabled;
+            cfg.power_control.phase4.announcement_only =
+                cfg.power_control.phase4.fast_dynamic_control || !cfg.uplink.enabled;
             if (radio_is_sim(cfg)) cfg.simulation.enable_uplink = cfg.uplink.enabled;
         }
         if (power_control_dynamic_mode_enabled(cfg.power_control) &&
@@ -5047,7 +5054,7 @@ inline bool load_ue_config_from_yaml(Config& cfg, const std::string& filepath) {
             return false;
         }
         if (cfg.power_control.enabled && cfg.power_control.phase4.announcement_only &&
-            (!power_control_dynamic_mode_enabled(cfg.power_control) ||
+            !cfg.power_control.phase4.fast_dynamic_control && (!power_control_dynamic_mode_enabled(cfg.power_control) ||
              cfg.uplink.enabled || cfg.network_output.arq_enabled)) {
             LOG_G_ERROR_M(Config) << "UE announcement-only mode requires dynamic_enabled=true, no uplink and no payload ARQ.";
             return false;
@@ -5258,6 +5265,7 @@ inline int64_t metadata_time_to_ns(const uhd::rx_metadata_t& md) {
  */
 struct RxFrame {
     std::optional<std::uint8_t> fast_profile_tag;
+    std::optional<openisac::power_control::Phase4Message> fast_plan_announcement;
     double csi_rx_gain_db = std::numeric_limits<double>::quiet_NaN();
     double csi_received_steady_ms = 0.0;
     double clock_cfo_hz = 0.0; // NCO removal latched for this frame

@@ -106,7 +106,8 @@ public:
         // Deeper queue than the historical depth-2 design: absorb modulation
         // jitter so the TX thread can keep the USRP continuously fed (mirrors
         // BS _circular_buffer prefill philosophy).
-        _period_queue.reset(link_cfg.power_control.fast_dl_profiles ? 1 : kPeriodQueueDepth, [this]() {
+        _period_queue.reset((link_cfg.power_control.fast_dl_profiles ||
+                             link_cfg.power_control.phase4.fast_dynamic_control) ? 1 : kPeriodQueueDepth, [this]() {
             QueuedUplinkPeriod frame;
             frame.samples.resize(_period_samples);
             return frame;
@@ -1161,7 +1162,8 @@ private:
 
             QueuedUplinkPeriod* frame = _period_queue.consumer_slot();
             bool has_frame = (frame != nullptr);
-            const bool read_at_guard = _bbox_bridge && _link_cfg.power_control.fast_dl_profiles;
+            const bool read_at_guard = _bbox_bridge && (_link_cfg.power_control.fast_dl_profiles ||
+                _link_cfg.power_control.phase4.fast_dynamic_control);
             if (!has_frame && !read_at_guard) {
                 LOG_RT_WARN_HZ_M(UlTx, 5) << "[UL-TX] blank period injected (period queue empty)";
             }

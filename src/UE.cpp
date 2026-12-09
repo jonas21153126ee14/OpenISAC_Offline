@@ -418,7 +418,7 @@ public:
             std::chrono::steady_clock::now() - prefill_begin).count();
         std::cerr << "[UE startup] pool prefill: " << prefill_ms << " ms\n";
         _register_commands();
-        if (cfg_.power_control.fast_dl_profiles)
+        if (cfg_.power_control.fast_dl_profiles || cfg_.power_control.phase4.fast_dynamic_control)
             _init_fast_profile_rx();
     }
 
@@ -1216,10 +1216,16 @@ private:
         _fast_header_fft{nullptr, fftwf_destroy_plan};
     size_t _fast_header_symbol = 0;
     size_t _fast_header_prefix_samples = 0;
+    size_t _fast_plan_prefix_samples = 0;
+    size_t _fast_plan_payload_bytes = 0;
+    struct CpuLdpcWorkerContext;
+    std::unique_ptr<CpuLdpcWorkerContext> _fast_plan_decoder;
 
     void _init_fast_profile_rx() {
-        for (size_t i = 0; i < _fast_profile_tags.size(); ++i)
-            _fast_profile_tags[i] = openisac::power_control::allocation_plan_tag(cfg_.power_control.dl_profiles[i]);
+        if (cfg_.power_control.fast_dl_profiles) {
+            for (size_t i = 0; i < _fast_profile_tags.size(); ++i)
+                _fast_profile_tags[i] = openisac::power_control::allocation_plan_tag(cfg_.power_control.dl_profiles[i]);
+        }
         const auto& offsets = _data_resource_layout.payload_offsets;
         const auto first = std::upper_bound(offsets.begin(), offsets.end(), size_t{0});
         if (first == offsets.end() || *first < LdpcPacketFraming::kControlSymbols)
@@ -1236,22 +1242,35 @@ private:
         if (_fast_header_fft)
             _fast_header_prefix_samples = (std::max(_fast_header_symbol, cfg_.ofdm.sync_pos) + 1) *
                 (cfg_.ofdm.fft_size + cfg_.ofdm.cp_length);
+        if (cfg_.power_control.phase4.fast_dynamic_control) {
+            _fast_plan_payload_bytes = openisac::power_control::phase4_plan_announcement_size(cfg_.ofdm.fft_size, true);
+            const size_t resources = LdpcPacketFraming::packet_qpsk_symbols(
+                LdpcPacketFraming::payload_blocks_for_len(_fast_plan_payload_bytes));
+            const auto end = std::lower_bound(offsets.begin() + 1, offsets.end(), resources);
+            if (!_fast_header_fft || end == offsets.end() || !LdpcPacketFraming::payload_len_fits(_fast_plan_payload_bytes))
+                throw std::invalid_argument("The complete Control plan must fit in the DL prefix");
+            const size_t last_symbol = _data_resource_layout.data_symbol_to_actual_symbol[end - offsets.begin() - 1];
+            _fast_plan_prefix_samples = (std::max(last_symbol, cfg_.ofdm.sync_pos) + 1) *
+                (cfg_.ofdm.fft_size + cfg_.ofdm.cp_length);
+            _fast_plan_decoder = std::make_unique<CpuLdpcWorkerContext>(_cpu_ldpc_contexts.front()->decoder);
+        }
     }
 
-    std::optional<std::uint8_t> _decode_fast_profile_prefix(const RxFrame& frame) {
+    void _fft_control_symbol(const RxFrame& frame, size_t symbol) {
         const size_t symbol_samples = cfg_.ofdm.fft_size + cfg_.ofdm.cp_length;
-        const auto fft_symbol = [&](size_t symbol) {
-            std::copy_n(frame.frame_data.data() + symbol * symbol_samples + cfg_.ofdm.cp_length,
-                        cfg_.ofdm.fft_size, _fast_header_fft_input.begin());
-            fftwf_execute(_fast_header_fft.get());
-        };
+        std::copy_n(frame.frame_data.data() + symbol * symbol_samples + cfg_.ofdm.cp_length,
+                    cfg_.ofdm.fft_size, _fast_header_fft_input.begin());
+        fftwf_execute(_fast_header_fft.get());
+    }
+
+    std::optional<LdpcMiniHeader> _decode_control_header(const RxFrame& frame) {
         std::array<std::complex<float>, LdpcPacketFraming::kControlSymbols> reference{};
-        fft_symbol(cfg_.ofdm.sync_pos);
+        _fft_control_symbol(frame, cfg_.ofdm.sync_pos);
         for (size_t i = 0; i < reference.size(); ++i) {
             const auto k = _payload_subcarrier_indices_flat[i];
             reference[i] = std::conj(_fast_header_fft_output[k]) * zc_freq_[k];
         }
-        fft_symbol(_fast_header_symbol);
+        _fft_control_symbol(frame, _fast_header_symbol);
         std::array<float, LdpcPacketFraming::kControlBits> llrs{};
         for (size_t i = 0; i < reference.size(); ++i) {
             const auto value = _fast_header_fft_output[_payload_subcarrier_indices_flat[i]] * reference[i];
@@ -1260,11 +1279,49 @@ private:
         }
         LdpcMiniHeader header;
         if (LdpcPacketFraming::detect_marker_llrs(llrs.data()) &&
-            LdpcPacketFraming::decode_mini_header_llrs(llrs.data() + LdpcPacketFraming::kMarkerBits, header) &&
-            header.payload_len == 0 && LdpcPacketFraming::is_power_control(header) &&
-            _find_fast_dl_profile(header.plan_tag))
-            return header.plan_tag;
+            LdpcPacketFraming::decode_mini_header_llrs(llrs.data() + LdpcPacketFraming::kMarkerBits, header))
+            return header;
         return std::nullopt;
+    }
+
+    std::optional<openisac::power_control::Phase4Message> _decode_fast_plan_prefix(const RxFrame& frame) {
+        const auto& offsets = _data_resource_layout.payload_offsets;
+        auto& decoder = *_fast_plan_decoder;
+        const size_t blocks = LdpcPacketFraming::payload_blocks_for_len(_fast_plan_payload_bytes);
+        decoder.payload_llr.resize(blocks * LdpcPacketFraming::kLdpcCodeBitsPerBlock);
+        const size_t first = LdpcPacketFraming::kControlSymbols;
+        const size_t end = first + decoder.payload_llr.size() / 2;
+        _fft_control_symbol(frame, cfg_.ofdm.sync_pos);
+        const AlignedVector reference = _fast_header_fft_output;
+        for (size_t symbol = 0; offsets[symbol] < end; ++symbol) {
+            _fft_control_symbol(frame, _data_resource_layout.data_symbol_to_actual_symbol[symbol]);
+            for (size_t re = std::max(first, offsets[symbol]); re < std::min(end, offsets[symbol + 1]); ++re) {
+                const auto carrier = _payload_subcarrier_indices_flat[re];
+                const auto h = reference[carrier] * std::conj(zc_freq_[carrier]);
+                const auto sample = _fast_header_fft_output[carrier] * std::conj(h) /
+                    std::max(std::norm(h), 1e-8f);
+                decoder.payload_llr[2 * (re - first)] = sample.real() * 16.0f;
+                decoder.payload_llr[2 * (re - first) + 1] = sample.imag() * 16.0f;
+            }
+        }
+        _bit_interleaver->deinterleave_inplace(decoder.payload_llr, decoder.deint_scratch);
+        _descrambler.soft_descramble(decoder.payload_llr);
+        try {
+            decoder.decoder.decode_frame(decoder.payload_llr, decoder.decoded_payload);
+            if (decoder.decoded_payload.size() < _fast_plan_payload_bytes)
+                return std::nullopt;
+            auto announcement = openisac::power_control::parse_phase4_message(
+                reinterpret_cast<const std::uint8_t*>(decoder.decoded_payload.data()), _fast_plan_payload_bytes, cfg_.ofdm.fft_size, true);
+            openisac::offline::RecorderEvent event;
+            event.event = "power_control_plan_prefix_decoded_ue";
+            event.detail = "plan_id=" + std::to_string(announcement.plan_id) +
+                ", prefix_symbol_count=" + std::to_string(_fast_plan_prefix_samples / (cfg_.ofdm.fft_size + cfg_.ofdm.cp_length));
+            _offline_recorder.emit_event(std::move(event));
+            return announcement;
+        } catch (const std::exception& error) {
+            LOG_RT_WARN_HZ_M(Demod, 2) << "[Power_Control] DL plan prefix rejected: " << error.what();
+            return std::nullopt;
+        }
     }
 
     std::uint64_t _last_feedback_token = 0;
@@ -4180,6 +4237,7 @@ private:
         // Acquire pre-allocated RX frame from pool
         RxFrame frame = _rx_frame_pool.acquire();
         frame.fast_profile_tag.reset();
+        frame.fast_plan_announcement.reset();
         frame.csi_rx_gain_db = std::numeric_limits<double>::quiet_NaN();
         frame.csi_received_steady_ms = 0.0;
         frame.Alignment = alignment_samples;
@@ -4313,6 +4371,7 @@ private:
         // Acquire pre-allocated RX frame from pool
         RxFrame frame = _rx_frame_pool.acquire();
         frame.fast_profile_tag.reset();
+        frame.fast_plan_announcement.reset();
         frame.csi_rx_gain_db = std::numeric_limits<double>::quiet_NaN();
         frame.csi_received_steady_ms = 0.0;
         frame.Alignment = 0;
@@ -4328,15 +4387,16 @@ private:
         size_t received = 0;
 
         const size_t frame_samples = cfg_.samples_per_frame();
-        const bool process_at_dl_end = cfg_.power_control.fast_dl_profiles &&
+        const bool process_at_dl_end = (cfg_.power_control.fast_dl_profiles || cfg_.power_control.phase4.fast_dynamic_control) &&
             !_bistatic_sensing_channel && !uplink_self_channel_debug_enabled(cfg_) &&
             !_offline_recorder.config().wants_raw_iq() && !_offline_recorder.config().wants_grid();
         const size_t receive_limit = process_at_dl_end
             ? _duplex_layout.ul_start * (cfg_.ofdm.fft_size + cfg_.ofdm.cp_length)
             : frame_samples;
+        bool read_plan_prefix = false;
         while (received < receive_limit && running_.load()) {
-            const size_t read_limit = received < _fast_header_prefix_samples
-                ? std::min(receive_limit, _fast_header_prefix_samples) : receive_limit;
+            const size_t prefix_limit = read_plan_prefix ? _fast_plan_prefix_samples : _fast_header_prefix_samples;
+            const size_t read_limit = received < prefix_limit ? std::min(receive_limit, prefix_limit) : receive_limit;
             const size_t got = rx_stream_->recv(
                 &frame.frame_data[received],
                 read_limit - received,
@@ -4350,8 +4410,18 @@ private:
                 frame.usrp_time_ns = metadata_time_to_ns(md);
             }
             received += got;
-            if (got && received == _fast_header_prefix_samples)
-                frame.fast_profile_tag = _decode_fast_profile_prefix(frame);
+            if (got && received == _fast_header_prefix_samples) {
+                if (const auto header = _decode_control_header(frame)) {
+                    if (cfg_.power_control.fast_dl_profiles && header->payload_len == 0 &&
+                        LdpcPacketFraming::is_power_control(*header) && _find_fast_dl_profile(header->plan_tag))
+                        frame.fast_profile_tag = header->plan_tag;
+                    read_plan_prefix = cfg_.power_control.phase4.fast_dynamic_control &&
+                        LdpcPacketFraming::is_power_control_update(*header) &&
+                        header->payload_len == _fast_plan_payload_bytes;
+                }
+            }
+            if (got && read_plan_prefix && received == _fast_plan_prefix_samples)
+                frame.fast_plan_announcement = _decode_fast_plan_prefix(frame);
         }
 
         if (received == receive_limit) {
@@ -5983,6 +6053,15 @@ private:
                     const size_t payload_first =
                         resource_offset +
                         LdpcPacketFraming::kControlSymbols;
+                    if (cfg_.power_control.phase4.fast_dynamic_control && resource_offset == 0 &&
+                        LdpcPacketFraming::is_power_control_update(mini_header) &&
+                        mini_header.payload_len == _fast_plan_payload_bytes) {
+                        if (result.frame.fast_plan_announcement)
+                            _phase4_plan_controller->accept_announcement(*result.frame.fast_plan_announcement, false);
+                        ctx.phase1_llrs.resize(control_llr_offset);
+                        resource_offset = payload_first + required_bits / 2;
+                        continue;
+                    }
                     try {
                         if (LdpcPacketFraming::is_power_control(
                                 mini_header)) {
@@ -6963,6 +7042,8 @@ private:
     }
 
     size_t _cpu_demod_worker_count() const {
+        // Control announcements and dependent payloads must reach the plan controller in air order.
+        if (cfg_.power_control.phase4.fast_dynamic_control) return 1;
         if (openisac::cpu::automatic()) return openisac::cpu::runtime().plan.worker_count;
         if (!cfg_.cpu_cores.demod_worker_cpu_cores.empty()) {
             return cfg_.cpu_cores.demod_worker_cpu_cores.size();
@@ -7427,6 +7508,8 @@ private:
                         }
                         continue;
                     }
+                    if (cfg_.power_control.phase4.fast_dynamic_control)
+                        continue; // The RX prefix path has already validated the complete plan.
                     if (!_phase4_plan_controller ||
                         (!cfg_.power_control.phase4.announcement_only && !_uplink_tx)) {
                         LOG_G_WARN_M(Demod)
@@ -7652,6 +7735,15 @@ private:
                     }
 
                     if (!arq_consumed) {
+                        if (radio_is_sim(cfg_) && cfg_.power_control.phase4.fast_dynamic_control &&
+                            _offline_recorder.enabled() && LdpcPacketFraming::is_user_payload_flags(mini_header.flags)) {
+                            openisac::offline::RecorderEvent event;
+                            event.event = "dl_payload_received_ue";
+                            event.detail = "payload_crc=" + std::to_string(
+                                openisac::pilot_identity::crc32(udp_data.data(), udp_data.size())) +
+                                ", wire_seq=" + std::to_string(mini_header.seq);
+                            _offline_recorder.emit_event(std::move(event));
+                        }
                         _send_udp_output_packet(
                             udp_data.data(), udp_data.size(), "decoded downlink payload");
                     }

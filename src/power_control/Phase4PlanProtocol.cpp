@@ -1,4 +1,5 @@
 #include "power_control/Phase4PlanProtocol.hpp"
+#include "PilotFrameIdentity.hpp"
 #include "power_control/CsiFeedback.hpp"
 
 #include "power_control/Phase1Modem.hpp"
@@ -102,9 +103,13 @@ void require_valid_phase4_runtime_config(
     }
 }
 
+std::size_t phase4_plan_announcement_size(std::size_t subcarriers, bool checksummed) {
+    return kPlanHeaderSize + kEntrySize * subcarriers + (checksummed ? sizeof(std::uint32_t) : 0);
+}
+
 std::vector<std::uint8_t> make_phase4_plan_announcement(
     const AllocationPlan& plan,
-    std::uint8_t plan_tag)
+    std::uint8_t plan_tag, bool checksummed)
 {
     require_valid_allocation_plan(plan);
     if (plan.constellation_ids.size() >
@@ -112,7 +117,7 @@ std::vector<std::uint8_t> make_phase4_plan_announcement(
         throw std::length_error("Power_Control_Phase4 plan is too large");
     }
     std::vector<std::uint8_t> bytes;
-    bytes.reserve(kPlanHeaderSize + kEntrySize * plan.constellation_ids.size());
+    bytes.reserve(phase4_plan_announcement_size(plan.constellation_ids.size(), checksummed));
     append_common(
         bytes,
         Phase4MessageType::PlanAnnouncement,
@@ -137,6 +142,8 @@ std::vector<std::uint8_t> make_phase4_plan_announcement(
             plan.constellation_ids[index]));
         append_float(bytes, static_cast<float>(plan.power_linear[index]));
     }
+    if (checksummed)
+        append_u32(bytes, openisac::pilot_identity::crc32(bytes.data(), bytes.size()));
     return bytes;
 }
 
@@ -180,8 +187,16 @@ std::vector<std::uint8_t> make_phase4_recorder_status(
 Phase4Message parse_phase4_message(
     const std::uint8_t* data,
     std::size_t size,
-    std::size_t expected_subcarriers)
+    std::size_t expected_subcarriers, bool checksummed)
 {
+    if (checksummed) {
+        if (size != phase4_plan_announcement_size(expected_subcarriers, true))
+            throw std::invalid_argument("Invalid checksummed plan length");
+        size -= sizeof(std::uint32_t);
+        const auto* checksum = data + size;
+        if (read_u32(checksum) != openisac::pilot_identity::crc32(data, size))
+            throw std::invalid_argument("Invalid plan checksum");
+    }
     if (!looks_like_phase4_message(data, size) || size < kCommonHeaderSize) {
         throw std::invalid_argument(
             "Power_Control_Phase4 message header is invalid");
@@ -334,8 +349,6 @@ bool Phase4BsPlanController::reject_untransmitted_plan(std::uint64_t plan_id) {
     if (!active_plan_ || active_plan_->plan_id != plan_id) return false;
     active_plan_ = std::move(previous_active_plan_);
     previous_active_plan_.reset();
-    pending_plan_.reset();
-    pending_acknowledged_ = false;
     return true;
 }
 
@@ -361,7 +374,7 @@ Phase4BsPlanController::announcement_if_due(
     last_announcement_frame_ = current_air_frame;
     ++announcement_count_;
     return make_phase4_plan_announcement(
-        *announced_plan, allocation_plan_tag(*announced_plan));
+        *announced_plan, allocation_plan_tag(*announced_plan), config_.fast_dynamic_control);
 }
 
 void Phase4BsPlanController::announcement_transmitted(
@@ -427,6 +440,13 @@ std::optional<AllocationPlan> Phase4BsPlanController::pending_plan() const {
 std::optional<AllocationPlan> Phase4BsPlanController::active_plan() const {
     std::lock_guard<std::mutex> lock(mutex_);
     return active_plan_;
+}
+
+std::array<std::uint64_t, 3> Phase4BsPlanController::retained_plan_ids() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return {pending_plan_ ? pending_plan_->plan_id : 0,
+            active_plan_ ? active_plan_->plan_id : 0,
+            previous_active_plan_ ? previous_active_plan_->plan_id : 0};
 }
 
 std::size_t Phase4BsPlanController::announcement_count() const {

@@ -2,6 +2,7 @@
 
 #include "power_control/AllocationPlan.hpp"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <mutex>
@@ -18,7 +19,8 @@ struct Phase4RuntimeConfig {
     bool enabled = false;
     std::uint64_t announcement_interval_frames = 32;
     std::size_t maximum_announcement_retries = 0;  // 0 = unlimited
-    bool announcement_only = false; // downlink only, no UE CSI or ACK
+    bool announcement_only = false; // Send plans without waiting for a UE ACK.
+    bool fast_dynamic_control = false;
     std::size_t minimum_announcements = 3;
     std::uint64_t announcement_guard_frames = 64;
 };
@@ -48,9 +50,11 @@ struct Phase4Message {
     std::optional<Phase4RecorderStatus> recorder_status;
 };
 
+std::size_t phase4_plan_announcement_size(std::size_t subcarriers, bool checksummed);
+
 std::vector<std::uint8_t> make_phase4_plan_announcement(
     const AllocationPlan& plan,
-    std::uint8_t plan_tag);
+    std::uint8_t plan_tag, bool checksummed = false);
 
 std::vector<std::uint8_t> make_phase4_plan_acknowledgement(
     std::uint64_t plan_id,
@@ -67,7 +71,7 @@ bool looks_like_phase4_message(
 Phase4Message parse_phase4_message(
     const std::uint8_t* data,
     std::size_t size,
-    std::size_t expected_subcarriers);
+    std::size_t expected_subcarriers, bool checksummed = false);
 
 class Phase4BsPlanController {
 public:
@@ -92,6 +96,7 @@ public:
     std::optional<AllocationPlan> pending_plan() const;
     std::optional<AllocationPlan> active_plan() const;
     std::size_t announcement_count() const;
+    std::array<std::uint64_t, 3> retained_plan_ids() const;
 
 private:
     Phase4RuntimeConfig config_;

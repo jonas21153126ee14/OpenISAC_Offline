@@ -219,7 +219,20 @@ struct FastDlProfileSelection {
     std::uint64_t token = 0;
 };
 
+struct DownlinkPayload {
+    std::vector<std::uint8_t> bytes;
+    std::int64_t ingest_ns;
+    std::uint32_t checksum;
+};
+
+struct QueuedDownlinkPayload {
+    std::shared_ptr<const DownlinkPayload> payload;
+    std::uint16_t wire_sequence;
+};
+
 struct EncodedPacket {
+    std::shared_ptr<PreparedIdlePlan> prepared_plan;
+    std::optional<QueuedDownlinkPayload> downlink_payload;
     std::optional<LdpcMiniHeader> fast_profile_header;
     std::optional<openisac::power_control::CsiProbe> csi_probe;
     // Travel with the packet; an independent timing FIFO races publication and
@@ -235,6 +248,7 @@ struct EncodedPacket {
 };
 
 struct QueuedTxFrame {
+    std::vector<QueuedDownlinkPayload> downlink_payloads;
     std::shared_ptr<const FastDlProfileSelection> fast_profile_selection;
     std::vector<openisac::power_control::CsiProbe> csi_probes;
     std::shared_ptr<const IdleTxFallback> idle_fallback;
@@ -616,7 +630,9 @@ public:
             _arq_pending_feedback.clear();
         }
         _raw_udp_buffer.clear();
+        _dl_retry_payloads.clear();
         _data_packet_buffer.clear();
+        _plan_packet_buffer.clear();
         _circular_buffer.clear();
 
         for (auto& ch : _sensing_channels) {
@@ -655,8 +671,28 @@ private:
     std::uint64_t _pilot_frame_session = 0;
     std::uint64_t _pilot_frame_counter = 0;
     std::unique_ptr<IdleTxFallbackBuilder> _idle_builder, _phase3_idle_builder;
-    std::shared_ptr<PreparedIdlePlan> _initial_idle_plan, _prepared_idle_plan;
+    std::shared_ptr<PreparedIdlePlan> _initial_idle_plan;
+    std::unordered_map<std::uint64_t, std::shared_ptr<PreparedIdlePlan>> _prepared_idle_plans;
     std::mutex _prepared_idle_mutex;
+    std::mutex _dl_retry_mutex;
+    std::deque<std::shared_ptr<const DownlinkPayload>> _dl_retry_payloads;
+
+    std::shared_ptr<PreparedIdlePlan> _prepared_plan(std::uint64_t plan_id) const {
+        // Caller holds _prepared_idle_mutex while acquiring the frame reference.
+        const auto it = _prepared_idle_plans.find(plan_id);
+        return it == _prepared_idle_plans.end() ? nullptr : it->second;
+    }
+
+    void _trace_dl_payload(const char* name, const QueuedDownlinkPayload& packet,
+                           std::optional<std::uint64_t> frame = std::nullopt) {
+        if (!radio_is_sim(_cfg) || !_cfg.power_control.phase4.fast_dynamic_control || !_offline_recorder.enabled()) return;
+        openisac::offline::RecorderEvent event;
+        event.event = name;
+        event.detail = "payload_crc=" + std::to_string(packet.payload->checksum) +
+            ", wire_seq=" + std::to_string(packet.wire_sequence);
+        if (frame) event.air_frame_seq = *frame;
+        _offline_recorder.emit_event(std::move(event));
+    }
     const DuplexFrameLayout _duplex_layout;
     const DataResourceGridLayout _data_resource_layout;
     SymbolVector _symbol_templates;
@@ -720,6 +756,7 @@ private:
     // Ring buffers must be destroyed before the pools because queued items can
     // hold shared_ptr deleters that return objects back into these pools.
     SPSCRingBuffer<QueuedTxFrame> _circular_buffer;
+    SPSCRingBuffer<EncodedPacket> _plan_packet_buffer{1};
     SPSCRingBuffer<EncodedPacket> _data_packet_buffer; // Encoded packet + optional recorder provenance
     struct RawUdpPacket {
         std::vector<uint8_t> bytes;
@@ -1765,11 +1802,10 @@ private:
                         throw std::runtime_error("TX gain changed during one-shot solve");
                     }
                 }
+                bool staged = false;
                 {
                     std::lock_guard<std::mutex> lock(_prepared_idle_mutex);
-                    _prepared_idle_plan = std::move(prepared_idle);
-                }
-                const bool staged = !_one_shot() && _phase4_plan_controller &&
+                    staged = !_one_shot() && _phase4_plan_controller &&
                     (_cfg.power_control.phase3.standalone_monostatic
                         ? _phase4_plan_controller->stage_local_candidate(
                             result.plan)
@@ -1778,6 +1814,17 @@ private:
                             valid_until_frame,
                             candidate.standalone_monostatic ? std::numeric_limits<double>::infinity() :
                                 candidate.csi.measured_steady_ms + _cfg.power_control.phase3.communication_csi.max_age_ms));
+                    if (staged || _one_shot()) {
+                        _prepared_idle_plans[plan_id] = std::move(prepared_idle);
+                        const auto retained = _phase4_plan_controller->retained_plan_ids();
+                        for (auto it = _prepared_idle_plans.begin(); it != _prepared_idle_plans.end();) {
+                            if (it->first == plan_id || std::find(retained.begin(), retained.end(), it->first) != retained.end())
+                                ++it;
+                            else
+                                it = _prepared_idle_plans.erase(it);
+                        }
+                    }
+                }
                 if (staged) {
                     openisac::offline::RecorderEvent staged_event;
                     staged_event.event = _cfg.power_control.phase3.standalone_monostatic
@@ -3184,7 +3231,9 @@ private:
         EncodePacketProfile& profile,
         bool track_arq = true,
         bool is_feedback = false,
-        uint8_t packet_flags = LdpcPacketFraming::kFlags
+        uint8_t packet_flags = LdpcPacketFraming::kFlags,
+        std::shared_ptr<const DownlinkPayload> downlink_payload = {},
+        bool retry_payload = false
     ) {
         using ProfileClock = std::chrono::high_resolution_clock;
         auto prof_step_start = ProfileClock::now();
@@ -3212,6 +3261,7 @@ private:
         const size_t padded_len = payload_blocks * bytes_per_ldpc_block;
         std::optional<openisac::power_control::AllocationPlan>
             selected_plan;
+        std::shared_ptr<PreparedIdlePlan> selected_prepared_plan;
         const bool is_phase4_control =
             LdpcPacketFraming::is_power_control_update_flags(
                 packet_flags);
@@ -3222,11 +3272,24 @@ private:
             } else if (power_control_fixed_mode_enabled(_cfg.power_control)) {
                 selected_plan = _cfg.power_control.static_plan;
             } else if (_phase4_plan_controller) {
+                std::lock_guard<std::mutex> lock(_prepared_idle_mutex);
+                const auto rejected = _csi_rejected_tx_plan.load(std::memory_order_acquire);
+                if (rejected) _phase4_plan_controller->reject_untransmitted_plan(rejected);
                 const auto before =
                     _phase4_plan_controller->active_plan();
                 selected_plan = _phase4_plan_controller->tx_plan(
                     _next_tx_frame_seq.load(
                         std::memory_order_relaxed));
+                if (selected_plan) selected_prepared_plan = _prepared_plan(selected_plan->plan_id);
+                if (retry_payload && selected_plan) {
+                    const auto validity = selected_prepared_plan ? selected_prepared_plan->fallback : nullptr;
+                    if (!validity || _next_tx_frame_seq.load(std::memory_order_relaxed) > validity->csi_valid_until_frame ||
+                        openisac::power_control::csi_steady_ms() > validity->csi_valid_until_ms ||
+                        validity->csi_tx_gain_db != _measurement_tx_gain_x10.load(std::memory_order_relaxed) / 10.0) {
+                        selected_plan.reset(); // Legacy QPSK is always known to the UE.
+                        selected_prepared_plan.reset();
+                    }
+                }
                 // Joint BS+UE keeps its established encoder-side activation
                 // event. Standalone activation is emitted by _tx_proc for the
                 // first frame that actually carries the plan.
@@ -3378,13 +3441,15 @@ private:
             arq_copy = packet; // copy before moving into the encoded queue
         }
         EncodedPacket queued_packet;
+        queued_packet.prepared_plan = std::move(selected_prepared_plan);
+        if (downlink_payload) queued_packet.downlink_payload = QueuedDownlinkPayload{downlink_payload, mini_header.seq};
         if (fast_profile_data)
             queued_packet.fast_profile_header = mini_header;
         if (is_phase4_control && openisac::power_control::is_csi_probe(payload_data,payload_len))
             queued_packet.csi_probe=openisac::power_control::decode_csi_probe(payload_data,payload_len);
-        if (is_phase4_control && _cfg.power_control.phase4.announcement_only) {
+        else if (is_phase4_control && _cfg.power_control.phase4.announcement_only) {
             const auto message = openisac::power_control::parse_phase4_message(
-                payload_data, payload_len, _cfg.ofdm.fft_size);
+                payload_data, payload_len, _cfg.ofdm.fft_size, _cfg.power_control.phase4.fast_dynamic_control);
             queued_packet.announced_plan_id = message.plan_id;
         }
         queued_packet.ground_truth = _make_packet_ground_truth(
@@ -3411,10 +3476,12 @@ private:
             queued_packet.encoded_time_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
                 std::chrono::high_resolution_clock::now().time_since_epoch()).count();
         }
+        auto& packet_queue = _cfg.power_control.phase4.fast_dynamic_control && queued_packet.announced_plan_id
+            ? _plan_packet_buffer : _data_packet_buffer;
         SPSCBackoff enqueue_backoff;
         while (_running.load(std::memory_order_relaxed)) {
-            queued_packets_ahead = _data_packet_buffer.size();
-            if (_data_packet_buffer.try_push(std::move(queued_packet))) {
+            queued_packets_ahead = packet_queue.size();
+            if (packet_queue.try_push(std::move(queued_packet))) {
                 enqueued = true;
                 break;
             }
@@ -3431,6 +3498,9 @@ private:
             _data_packet_pool.release(std::move(queued_packet.qpsk_indices));
             return false;
         }
+        if (downlink_payload)
+            _trace_dl_payload(retry_payload ? "dl_payload_reencoded_bs" : "dl_payload_enqueued_bs",
+                              {downlink_payload, mini_header.seq});
         // ARQ: only track packets after they are accepted by the encoded queue.
         // The timeout starts at the estimated air time, not at LDPC encode time;
         // otherwise a deep encoded queue triggers retransmission before first TX.
@@ -4060,6 +4130,21 @@ private:
 
             const bool injected_ertm_payload = _try_inject_ertm_payload();
 
+            std::shared_ptr<const DownlinkPayload> retry;
+            {
+                std::lock_guard<std::mutex> lock(_dl_retry_mutex);
+                if (!_dl_retry_payloads.empty()) {
+                    retry = std::move(_dl_retry_payloads.front());
+                    _dl_retry_payloads.pop_front();
+                }
+            }
+            if (retry) {
+                EncodePacketProfile profile;
+                if (!_encode_and_enqueue_payload(retry->bytes.data(), retry->bytes.size(), retry->ingest_ns,
+                        do_latency_profile, profile, false, false, LdpcPacketFraming::kFlags, retry, true)) break;
+                accumulate_profile(profile);
+                continue;
+            }
             RawUdpPacket* pkt = nullptr;
             // Multiplex internal payload sources and UDP without blocking on the
             // UDP queue. eRTM reports must keep flowing even when no user data is
@@ -4088,9 +4173,14 @@ private:
                 continue;
             }
             EncodePacketProfile profile;
+            std::shared_ptr<const DownlinkPayload> payload;
+            if (_phase4_plan_controller && !_arq_enabled) {
+                payload = std::make_shared<const DownlinkPayload>(DownlinkPayload{pkt->bytes, pkt->ingest_ns,
+                    openisac::pilot_identity::crc32(pkt->bytes.data(), pkt->bytes.size())});
+            }
             if (!_encode_and_enqueue_payload(
                     pkt->bytes.data(), pkt->bytes.size(),
-                    pkt->ingest_ns, do_latency_profile, profile)) {
+                    pkt->ingest_ns, do_latency_profile, profile, true, false, LdpcPacketFraming::kFlags, payload)) {
                 _raw_udp_buffer.consumer_pop();
                 break;
             }
@@ -4176,7 +4266,8 @@ private:
 #endif
 
         while (_running.load()) {
-            if (_cfg.power_control.fast_dl_profiles && _circular_buffer.full()) {
+            if ((_cfg.power_control.fast_dl_profiles || _cfg.power_control.phase4.fast_dynamic_control) &&
+                _circular_buffer.full()) {
                 profile_queue_backoff.pause();
                 continue;
             }
@@ -4204,6 +4295,8 @@ private:
             announced_plan_ids.clear();
             csi_probes.clear();
             frame_power_control_plan.reset();
+            std::shared_ptr<PreparedIdlePlan> frame_prepared_plan;
+            std::vector<QueuedDownlinkPayload> frame_payloads;
             const auto fast_profile = _cfg.power_control.fast_dl_profiles
                 ? std::atomic_load(&_latest_fast_profile) : nullptr;
             const auto fast_index = fast_profile ? fast_profile->profile_index : 0;
@@ -4229,10 +4322,15 @@ private:
                 if (packets_pulled >= measurement_packet_limit_per_frame) {
                     break;
                 }
-                EncodedPacket* pkt_slot = _data_packet_buffer.consumer_slot();
+                auto& packet_queue = modulated_data_pool.empty() && !_plan_packet_buffer.empty()
+                    ? _plan_packet_buffer : _data_packet_buffer;
+                EncodedPacket* pkt_slot = packet_queue.consumer_slot();
                 if (pkt_slot == nullptr) {
                     break;
                 }
+                if (_phase4_plan_controller && frame_power_control_plan && pkt_slot->power_control_plan &&
+                    frame_power_control_plan->plan_id != pkt_slot->power_control_plan->plan_id)
+                    break;
                 const size_t room =
                     max_data_syms_per_frame -
                     modulated_data_pool.size();
@@ -4278,10 +4376,12 @@ private:
                     break;
                 }
                 EncodedPacket encoded_packet = std::move(*pkt_slot);
+                if (encoded_packet.prepared_plan) frame_prepared_plan = std::move(encoded_packet.prepared_plan);
+                if (encoded_packet.downlink_payload) frame_payloads.push_back(std::move(*encoded_packet.downlink_payload));
                 if(encoded_packet.csi_probe)csi_probes.push_back(*encoded_packet.csi_probe);
                 if (encoded_packet.announced_plan_id)
                     announced_plan_ids.push_back(*encoded_packet.announced_plan_id);
-                _data_packet_buffer.consumer_pop();
+                packet_queue.consumer_pop();
                 if (do_latency_profile && frame_ingest_ns == 0 && encoded_packet.ingest_time_ns != 0) {
                     frame_ingest_ns = encoded_packet.ingest_time_ns;
                     frame_encoded_ns = encoded_packet.encoded_time_ns;
@@ -4385,8 +4485,11 @@ private:
             }
             // Control-only and idle frames retain the currently active waveform
             // and its digital scale, including while CSI/ACK updates are pending.
-            if(!frame_power_control_plan && _phase4_plan_controller)
-                frame_power_control_plan=_phase4_plan_controller->active_plan();
+            if (!frame_power_control_plan && _phase4_plan_controller) {
+                std::lock_guard<std::mutex> lock(_prepared_idle_mutex);
+                frame_power_control_plan = _phase4_plan_controller->active_plan();
+                if (frame_power_control_plan) frame_prepared_plan = _prepared_plan(frame_power_control_plan->plan_id);
+            }
             const bool has_user_payload = std::any_of(
                 packet_truth.begin(),
                 packet_truth.end(),
@@ -4418,8 +4521,9 @@ private:
                 const std::uint64_t earliest_air_frame =
                     _next_tx_frame_seq.load(std::memory_order_relaxed) +
                     static_cast<std::uint64_t>(_circular_buffer.size());
-                frame_power_control_plan =
-                    _phase4_plan_controller->tx_plan(earliest_air_frame);
+                std::lock_guard<std::mutex> lock(_prepared_idle_mutex);
+                frame_power_control_plan = _phase4_plan_controller->tx_plan(earliest_air_frame);
+                if (frame_power_control_plan) frame_prepared_plan = _prepared_plan(frame_power_control_plan->plan_id);
             }
 
             if (!frame_power_control_plan.has_value() &&
@@ -4428,13 +4532,7 @@ private:
             }
             if (frame_power_control_plan.has_value()) {
                 if (!idle_plan || idle_plan->plan_id != frame_power_control_plan->plan_id) {
-                    std::shared_ptr<PreparedIdlePlan> next = fast_plan ? _fast_idle_plans[fast_index] : nullptr;
-                    if (!next) {
-                        std::lock_guard<std::mutex> lock(_prepared_idle_mutex);
-                        if (_prepared_idle_plan && _prepared_idle_plan->fallback->plan &&
-                            _prepared_idle_plan->fallback->plan->plan_id == frame_power_control_plan->plan_id)
-                            next = _prepared_idle_plan;
-                    }
+                    auto next = fast_plan ? _fast_idle_plans[fast_index] : frame_prepared_plan;
                     // Old tagged ARQ packets can select an earlier plan. Keep
                     // correctness even if it is no longer the prepared candidate.
                     if (!next) next = _idle_builder->prepare(_symbol_templates,
@@ -4577,6 +4675,7 @@ private:
 
             {
                 QueuedTxFrame queued_frame;
+                queued_frame.downlink_payloads = std::move(frame_payloads);
                 queued_frame.idle_fallback = frame_power_control_plan
                     ? prepared_idle->fallback : _initial_idle_plan->fallback;
                 queued_frame.sensing_tx_reference_scale = frame_scale / base_scale;
@@ -4858,6 +4957,10 @@ private:
                           << " queued frames" << std::defaultfloat;
         };
 
+        bool inject_expiry = false;
+#ifdef OPENISAC_TIMING_FAULT_INJECTION
+        inject_expiry = radio_is_sim(_cfg) && std::getenv("OPENISAC_TEST_EXPIRE_DL_PLAN");
+#endif
         while (_running.load(std::memory_order_relaxed)) {
             if (_tx_underflow_restart_requested.exchange(false, std::memory_order_relaxed)) {
                 restart_tx_burst("UNDERFLOW");
@@ -4880,11 +4983,33 @@ private:
             if (has_frame && queued_id && queued_id != _csi_actual_plan.load(std::memory_order_acquire) &&
                 _cfg.uplink.enabled && power_control_optimizer_enabled(_cfg.power_control)) {
                 const auto& validity = frame_to_send.idle_fallback;
-                if (queued_id == _csi_rejected_tx_plan.load(std::memory_order_acquire) || !validity ||
-                    _next_tx_frame_seq.load(std::memory_order_relaxed) > validity->csi_valid_until_frame ||
-                    openisac::power_control::csi_steady_ms() > validity->csi_valid_until_ms ||
-                    validity->csi_tx_gain_db != _measurement_tx_gain_x10.load(std::memory_order_relaxed)/10.0) {
+                const auto frame = _next_tx_frame_seq.load(std::memory_order_relaxed);
+                const bool force_expiry = inject_expiry && !frame_to_send.downlink_payloads.empty() &&
+                    _csi_actual_plan.load(std::memory_order_acquire) != 0;
+                if (force_expiry) inject_expiry = false;
+                const char* rejection = nullptr;
+                if (queued_id == _csi_rejected_tx_plan.load(std::memory_order_acquire)) rejection = "previously_rejected";
+                else if (!validity || !validity->plan || validity->plan->plan_id != queued_id) rejection = "missing_plan_waveform";
+                else if (force_expiry || frame > validity->csi_valid_until_frame) rejection = "csi_frame_expiry";
+                else if (openisac::power_control::csi_steady_ms() > validity->csi_valid_until_ms) rejection = "csi_time_expiry";
+                else if (validity->csi_tx_gain_db != _measurement_tx_gain_x10.load(std::memory_order_relaxed)/10.0)
+                    rejection = "tx_gain_mismatch";
+                if (rejection) {
                     _csi_rejected_tx_plan.store(queued_id, std::memory_order_release);
+                    if (!frame_to_send.downlink_payloads.empty()) {
+                        std::lock_guard<std::mutex> lock(_dl_retry_mutex);
+                        for (const auto& packet : frame_to_send.downlink_payloads) {
+                            _dl_retry_payloads.push_back(packet.payload);
+                            _trace_dl_payload("dl_payload_requeued_bs", packet, frame);
+                        }
+                    }
+                    openisac::offline::RecorderEvent event;
+                    event.event = "power_control_tx_frame_rejected";
+                    event.detail = "plan_id=" + std::to_string(queued_id) + ", reason=" + rejection +
+                        ", payloads=" + std::to_string(frame_to_send.downlink_payloads.size());
+                    event.air_frame_seq = frame;
+                    _offline_recorder.emit_event(std::move(event));
+                    _frame_pool.release(std::move(frame_to_send.samples));
                     frame_to_send = QueuedTxFrame{};
                     has_frame = false;
                 }
@@ -4931,6 +5056,8 @@ private:
                         ? &frame_to_send.offline_capture->stream : nullptr);
                 const bool complete_send = sent == samples_to_send.size();
                 if(complete_send) {
+                    for (const auto& packet : frame_to_send.downlink_payloads)
+                        _trace_dl_payload("dl_payload_transmitted_bs", packet, air_frame_seq);
                     const auto actual=frame_to_send.power_control_plan_id.value_or(0);
                     const auto previous=actual ? _csi_actual_plan.exchange(actual,std::memory_order_acq_rel)
                         : _csi_actual_plan.load(std::memory_order_acquire);
@@ -4974,8 +5101,16 @@ private:
                     LOG_RT_WARN_HZ(5) << "TX idle fallback: queue empty, occurrences=" << fallback_count;
                 }
                 if (complete_send && _phase4_plan_controller) {
-                    for (const auto plan_id : frame_to_send.announced_plan_ids)
+                    for (const auto plan_id : frame_to_send.announced_plan_ids) {
                         _phase4_plan_controller->announcement_transmitted(plan_id, air_frame_seq);
+                        if (_cfg.power_control.phase4.fast_dynamic_control) {
+                            openisac::offline::RecorderEvent event;
+                            event.event = "power_control_plan_announcement_tx";
+                            event.detail = "plan_id=" + std::to_string(plan_id);
+                            event.air_frame_seq = air_frame_seq;
+                            _offline_recorder.emit_event(std::move(event));
+                        }
+                    }
                 }
                 if (_phase4_plan_controller &&
                     openisac::power_control::uses_only_monostatic_csi(_cfg.power_control.phase3) &&
