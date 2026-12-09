@@ -1,0 +1,121 @@
+# 1209 Scene 1 alignment: RF0 TX/RX to RF0 RX2, 3.5 GHz IF.
+radio:
+  radio_backend: uhd
+rf_sampling:
+  sample_rate: 125000000
+  bandwidth: 100000000
+usrp_device:
+  device_args: type=n3xx, addr=192.168.20.2, master_clock_rate=125e6, num_recv_frames=2048,
+    num_send_frames=2048
+clock_time:
+  clock_source: internal
+  time_source: internal
+ofdm_frame:
+  fft_size: 1250
+  cp_length: 128
+  sync_pos: 1
+  enable_sec_sync_symbol: false
+  enable_cfo_training_sequence: true
+  cfo_training_period_samples: 25
+  num_symbols: 5440
+  sensing_symbol_num: 80
+  zc_root: 29
+  pilot_positions:
+  - 875
+  - 925
+  - 975
+  - 1025
+  - 1075
+  - 1125
+  - 1175
+  - 1225
+  - 25
+  - 75
+  - 125
+  - 175
+  - 225
+  - 275
+  - 325
+  - 375
+  midframe_pilot_symbols:
+  - 20
+  - 40
+  - 60
+  - 80
+  midframe_pilot_seed: 1296453708
+  dc_null_active_subcarriers: 1000
+power_control:
+  mode: realtime
+  enabled: false
+  optimizer_enabled: false
+  dynamic_enabled: false
+downlink:
+  center_freq: 3500000000
+  tx_gain: 40
+  tx_channel: 0
+  wire_format_tx: sc16
+  arq_enabled: false
+  tx_antenna: TX/RX
+uplink:
+  enabled: false
+sensing:
+  receiver: MF
+  rx_wire_format: sc16
+  rx_channel_count: 1
+  rx_channels:
+  - usrp_channel: 0
+    center_freq: 3500000000
+    rx_gain: 40.0
+    alignment: 0
+    rx_antenna: RX2
+    enable_system_delay_estimation: true
+    enable_sensing_output: false
+  range_fft_size: 1250
+  doppler_fft_size: 80
+  output_mode: dense
+  backend_processing_enabled: false
+  continuous_tx_during_tdd: false
+  symbol_stride: 20
+  symbol_offset: 3
+  paired_frame_queue_size: 4
+  mti_enabled: false
+  view_range_bins: 1250
+  view_doppler_bins: 80
+network_output:
+  udp_input_ip: 127.0.0.1
+  udp_input_port: 50000
+  mono_sensing_ip: 127.0.0.1
+  mono_sensing_port: 8888
+  mono_sensing_output_enabled: false
+  control_port: 9999
+  udp_output_ip: 127.0.0.1
+  udp_output_port: 50003
+cpu_cores:
+  affinity_mode: auto
+  reserved_physical_cores: 2
+logging:
+  default_level: warn
+  timestamps: true
+  force_error: true
+  modules:
+    config: info
+    radio: info
+    sensing: info
+    demod: info
+    mod_profiling: info
+    demod_profiling: warn
+    demod_eq_profiling: warn
+    mod_ldpc_profiling: warn
+    sensing_profiling: warn
+    udp_egress_profiling: warn
+    cuda.demod_profiling: warn
+    cuda.demod_eq_profiling: warn
+    cuda.mod_profiling: warn
+    cuda.mod_ldpc_profiling: warn
+    cuda.sensing_profiling: warn
+    ul_rx: info
+    ul_tx: info
+offline_recorder:
+  enable: false
+measurement:
+  measurement_enable: false
