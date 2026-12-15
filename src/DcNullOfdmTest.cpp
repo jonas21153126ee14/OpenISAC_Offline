@@ -105,5 +105,26 @@ int main() {
     cfg.ofdm.dc_null_active_subcarriers=0;
     cfg.ofdm.pilot_positions={29,89};
     check(build_data_resource_grid_layout(cfg).num_non_pilot_subcarriers==1022,"legacy layout changed");
+    cfg.ofdm.fft_size = 1250;
+    cfg.ofdm.dc_null_active_subcarriers = 1000;
+    cfg.ofdm.cfo_training_period_samples = 25;
+    cfg.ofdm.pilot_positions = {25,75,125,175,225,275,325,375,
+                                875,925,975,1025,1075,1125,1175,1225};
+    const auto old_id = communication_csi_waveform_id(cfg);
+    cfg.ofdm.dc_guard_bins_per_side = 8;
+    check(old_id != communication_csi_waveform_id(cfg), "DC guard missing from waveform ID");
+    const auto guarded = build_data_resource_grid_layout(cfg);
+    check(guarded.num_non_pilot_subcarriers == 968, "guarded payload count");
+    const auto guarded_sync = generate_zc_freq(cfg, 29);
+    for (size_t k = 0; k < 1250; ++k) {
+        const bool active = (k >= 9 && k <= 500) || (k >= 750 && k <= 1241);
+        check((std::abs(guarded_sync[k]) > .99f) == active, "guarded sync mask");
+        check((guarded.subcarrier_to_non_pilot_index[k] >= 0) ==
+              (active && !guarded.pilot_mask[k]), "guarded payload mask");
+    }
+    cfg.ofdm.dc_guard_bins_per_side = 25;
+    rejected = false;
+    try { validate_ofdm_subcarriers(cfg.ofdm); } catch (const std::runtime_error&) { rejected = true; }
+    check(rejected, "guard covering pilot accepted");
     std::cout << "PASS: 1024 FFT DC-only (1007 data + 16 pilots), Nyquist retained, noise/DC isolation; 2048 symmetric layout and legacy layout\n";
 }

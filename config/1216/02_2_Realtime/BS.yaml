@@ -1,0 +1,209 @@
+# 1216 02_2_Realtime / BS
+radio:
+  radio_backend: uhd
+rf_sampling:
+  sample_rate: 122880000
+  bandwidth: 100000000
+usrp_device:
+  device_args: type=n3xx, addr=192.168.20.2, master_clock_rate=122.88e6, num_recv_frames=2048,
+    num_send_frames=2048
+clock_time:
+  clock_source: internal
+  time_source: internal
+ofdm_frame:
+  fft_size: 1024
+  cp_length: 73
+  sync_pos: 1
+  enable_sec_sync_symbol: false
+  enable_cfo_training_sequence: true
+  cfo_training_period_samples: 32
+  num_symbols: 6720
+  sensing_symbol_num: 120
+  zc_root: 29
+  pilot_positions:
+  - 649
+  - 699
+  - 749
+  - 799
+  - 849
+  - 899
+  - 949
+  - 999
+  - 25
+  - 75
+  - 125
+  - 175
+  - 225
+  - 275
+  - 325
+  - 375
+  midframe_pilot_symbols:
+  - 20
+  - 40
+  - 60
+  - 80
+  midframe_pilot_seed: 1296453708
+  dc_null_active_subcarriers: 792
+  dc_guard_bins_per_side: 8
+power_control:
+  mode: realtime
+  optimizer_communication_csi_source: downlink_feedback
+  csi_feedback_interval_frames: 16
+  communication_csi_max_age_frames: 64
+  communication_csi_max_age_ms: 4000.0
+  csi_feedback_group_size: 16
+  enabled: true
+  optimizer_enabled: true
+  optimizer_sensing_mode: MF
+  optimizer_sensing_csi_source: analytic
+  optimizer_monostatic_only: false
+  optimizer_standalone_monostatic: false
+  optimizer_average_power: 1.0
+  optimizer_peak_power: 2.0
+  optimizer_minimum_average_rate: 1.0
+  optimizer_ber_threshold: 0.0001
+  optimizer_coherent_symbols: 120
+  optimizer_sensing_noise: 0.0094
+  optimizer_max_solve_ms: 200.0
+  optimizer_bilevel_max_iterations: 100
+  optimizer_dual_search_rate_samples: 31
+  optimizer_dual_search_power_samples: 41
+  csi_ewma_alpha: 0.25
+  csi_min_observations: 4
+  optimizer_update_interval_frames: 128
+  csi_normalize_mean_gain: true
+  csi_target_mean_gain: 1.0
+  csi_channel_gain_floor: 1.0e-06
+  optimizer_monostatic_channel: 0
+  optimizer_activation_lead_frames: 8
+  optimizer_plan_id_base: 3000
+  dynamic_enabled: true
+  dynamic_announcement_only: false
+  dynamic_announcement_interval_frames: 8
+  dynamic_maximum_announcement_retries: 0
+  dynamic_minimum_announcements: 3
+  dynamic_announcement_guard_frames: 64
+  experiment_tx_rms: 0.0
+  optimizer_communication_noise: 0.0094
+  optimizer_joint_csi_max_age_frames: 128
+  optimizer_allowed_constellations:
+  - QPSK
+  optimizer_power_policy: optimized
+  csi_feedback_require_next_frame: false
+downlink:
+  center_freq: 3500000000
+  tx_gain: 40
+  tx_channel: 0
+  wire_format_tx: sc16
+  arq_enabled: false
+  tx_antenna: TX/RX
+uplink:
+  bbox_one:
+    enabled: true
+    bridge_port: 19029
+    switch_timeout_ms: 10
+    settle_ms: 2
+  enabled: true
+  duplex_mode: tdd
+  symbol_start: 1680
+  symbol_count: 3360
+  guard_symbols: 1680
+  dl_guard_symbols: 1680
+  idle_waveform: random_qpsk
+  ertm_to_enable: false
+  arq_enabled: false
+  bs_dl_ul_timing_diff: 310
+  rx_channel: 0
+  rx_center_freq: 3500000000
+  rx_antenna: TX/RX
+  rx_gain: 40.0
+  rx_wire_format: sc16
+  rx_device_args: ''
+  rx_clock_source: ''
+  rx_time_source: ''
+  rx_agc_enable: false
+  equalizer_mode: mmse
+  channel_tracking_mode: pilot_phase
+  equalizer_mag_floor: 1.0e-06
+  channel_tracking_min_pilot_snr: 0.0001
+sensing:
+  receiver: MF
+  rx_wire_format: sc16
+  rx_channel_count: 1
+  rx_channels:
+  - usrp_channel: 0
+    center_freq: 3500000000
+    rx_gain: 40.0
+    alignment: 204
+    rx_antenna: RX2
+    enable_system_delay_estimation: false
+    enable_sensing_output: false
+  range_fft_size: 1024
+  doppler_fft_size: 120
+  output_mode: dense
+  backend_processing_enabled: false
+  continuous_tx_during_tdd: false
+  leading_dl_only_tdd: true
+  shared_tdd_rx: true
+  symbol_stride: 14
+  symbol_offset: 3
+  paired_frame_queue_size: 4
+  mti_enabled: false
+  view_range_bins: 1024
+  view_doppler_bins: 120
+network_output:
+  udp_input_ip: 127.0.0.1
+  udp_input_port: 50000
+  mono_sensing_ip: 127.0.0.1
+  mono_sensing_port: 8888
+  mono_sensing_output_enabled: false
+  control_port: 9999
+  udp_output_ip: 127.0.0.1
+  udp_output_port: 50003
+cpu_cores:
+  affinity_mode: auto
+  reserved_physical_cores: 2
+logging:
+  default_level: warn
+  timestamps: true
+  force_error: true
+  modules:
+    config: info
+    radio: info
+    sensing: info
+    demod: info
+    mod_profiling: info
+    demod_profiling: warn
+    demod_eq_profiling: warn
+    mod_ldpc_profiling: warn
+    sensing_profiling: warn
+    udp_egress_profiling: warn
+    cuda.demod_profiling: warn
+    cuda.demod_eq_profiling: warn
+    cuda.mod_profiling: warn
+    cuda.mod_ldpc_profiling: warn
+    cuda.sensing_profiling: warn
+    ul_rx: info
+    ul_tx: info
+offline_recorder:
+  enable: true
+  output_dir: ./data/bs
+  dataset_id: 1216_02_2_realtime_bs_run01
+  node_id: bs0
+  profile: isac_full
+  queue_capacity_frames: 8
+  start_trigger: immediate
+  start_frame: 128
+  max_frames: 4
+  frame_stride: 1
+  drop_policy: stop_recording
+  yaml_snapshots:
+  - BS.yaml
+  save_raw_iq: true
+  save_grid: true
+  save_bits: false
+  save_channel: true
+  save_llr: false
+  save_rd: false
+measurement:
+  measurement_enable: false

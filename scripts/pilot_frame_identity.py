@@ -13,24 +13,26 @@ REPETITIONS = 5
 CARRIER_COUNT = WORD_BITS * REPETITIONS
 
 
-def active_carriers(fft_size, active_count=0):
+def active_carriers(fft_size, active_count=0, dc_guard_bins_per_side=0):
     """The transmitted grid definition, including explicit DC/edge nulls."""
     k = np.arange(fft_size)
+    if dc_guard_bins_per_side < 0 or (dc_guard_bins_per_side and dc_guard_bins_per_side >= active_count // 2):
+        raise ValueError('Invalid dc_guard_bins_per_side')
     if active_count == 0:
         return k
-    if active_count == fft_size - 1:
-        return k[1:]
-    if active_count <= 0 or active_count >= fft_size or active_count % 2:
+    if active_count <= 0 or active_count >= fft_size or (active_count % 2 and active_count != fft_size - 1):
         raise ValueError('Invalid dc_null_active_subcarriers')
-    return k[((k >= 1) & (k <= active_count // 2)) | (k >= fft_size - active_count // 2)]
+    distance = np.minimum(k, fft_size - k)
+    edge = fft_size // 2 if active_count == fft_size - 1 else active_count // 2
+    return k[(distance > dc_guard_bins_per_side) & (distance <= edge)]
 
 
-def decode(grid, comb_pilots, minimum_confidence=0.25, active_count=0):
+def decode(grid, comb_pilots, minimum_confidence=0.25, active_count=0, dc_guard_bins_per_side=0):
     grid = np.asarray(grid)
     if grid.ndim != 2 or grid.shape[1] <= 4 or not np.isfinite(grid[:, 3:5]).all():
         return None
     comb = np.asarray(comb_pilots, dtype=int)
-    active = active_carriers(grid.shape[0], active_count)
+    active = active_carriers(grid.shape[0], active_count, dc_guard_bins_per_side)
     if not set(comb).issubset(active):
         return None
     carriers = np.asarray([k for k in active if k not in set(comb)], dtype=int)

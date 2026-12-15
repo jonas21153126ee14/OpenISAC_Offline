@@ -1001,11 +1001,6 @@ private:
             snapshot.received_steady_ms=now;snapshot.measured_steady_ms=it->second.sent_steady_ms;
             snapshot.measurement_noise=f.noise_power;snapshot.measurement_rx_gain_db=f.rx_gain_db;
             snapshot.measurement_tx_gain_db=it->second.tx_gain_db;snapshot.candidate_scale_floor=floor;
-            const auto extrema=std::minmax_element(snapshot.channel_power_gains.begin(),snapshot.channel_power_gains.end());
-            snapshot.minimum_gain=*extrema.first;snapshot.maximum_gain=*extrema.second;
-            snapshot.raw_minimum_gain=*extrema.first;snapshot.raw_maximum_gain=*extrema.second;
-            snapshot.raw_mean_gain=std::accumulate(snapshot.channel_power_gains.begin(),snapshot.channel_power_gains.end(),0.0)/snapshot.channel_power_gains.size();
-            snapshot.normalized_mean_gain=snapshot.raw_mean_gain;
             _csi_last_accepted_token=f.probe.token;
             openisac::offline::RecorderEvent event;event.event="communication_csi_feedback_received_bs";
             event.air_frame_seq=snapshot.source_air_frame;
@@ -1060,17 +1055,25 @@ private:
                             snapshot.channel_power_gains[k] = std::min(snapshot.channel_power_gains[k],
                                 previous.channel_power_gains[k]);
                         }
-                        const auto range = std::minmax_element(
-                            snapshot.channel_power_gains.begin(), snapshot.channel_power_gains.end());
-                        snapshot.minimum_gain = snapshot.raw_minimum_gain = *range.first;
-                        snapshot.maximum_gain = snapshot.raw_maximum_gain = *range.second;
-                        snapshot.raw_mean_gain = snapshot.normalized_mean_gain =
-                            std::accumulate(snapshot.channel_power_gains.begin(),
-                                            snapshot.channel_power_gains.end(), 0.0) /
-                            snapshot.channel_power_gains.size();
                     }
                     snapshot.observation_count = ++_one_shot_communication_count;
                 }
+                // Null-only feedback groups contain a sentinel, not a channel measurement.
+                double minimum = std::numeric_limits<double>::infinity();
+                double maximum = 0.0;
+                double sum = 0.0;
+                size_t active_count = 0;
+                for (size_t k = 0; k < snapshot.channel_power_gains.size(); ++k) {
+                    if (!ofdm_subcarrier_active(_cfg.ofdm, k)) continue;
+                    const double gain = snapshot.channel_power_gains[k];
+                    minimum = std::min(minimum, gain);
+                    maximum = std::max(maximum, gain);
+                    sum += gain;
+                    ++active_count;
+                }
+                snapshot.minimum_gain = snapshot.raw_minimum_gain = minimum;
+                snapshot.maximum_gain = snapshot.raw_maximum_gain = maximum;
+                snapshot.raw_mean_gain = snapshot.normalized_mean_gain = sum / active_count;
                 _phase3_latest_communication_csi = std::move(snapshot);
                 queued = _queue_phase3_input_locked();
             }

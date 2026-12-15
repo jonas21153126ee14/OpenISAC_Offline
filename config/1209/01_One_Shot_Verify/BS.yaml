@@ -44,6 +44,7 @@ ofdm_frame:
   - 80
   midframe_pilot_seed: 1296453708
   dc_null_active_subcarriers: 1000
+  dc_guard_bins_per_side: 8  # Null -8..+8, keep outer edges at +/-500
 power_control:
   mode: one_shot
   optimizer_communication_csi_source: downlink_feedback

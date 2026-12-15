@@ -40,7 +40,8 @@ def inspect(selected, min_matches=20, min_fraction=.95):
     cfg=snapshots[0]; ofdm=cfg['ofdm_frame']; n=ofdm['fft_size']; symbols=ofdm['num_symbols']; cp=ofdm['cp_length']
     comb=ofdm['pilot_positions']; anchors_expected=[ofdm['sync_pos'],*ofdm['midframe_pilot_symbols']]
     active_count=ofdm.get('dc_null_active_subcarriers',0)
-    active=active_carriers(n,active_count); null=np.setdiff1d(np.arange(n),active)
+    guard=ofdm.get('dc_guard_bins_per_side',0)
+    active=active_carriers(n,active_count,guard); null=np.setdiff1d(np.arange(n),active)
     reference=tx[0].load_npy('tx_symbol_grid',required=True)
     identities={}; invalid=Counter(); duplicates=Counter(); id_by_air={}; ls_errors=[]
     pure=True
@@ -61,7 +62,7 @@ def inspect(selected, min_matches=20, min_fraction=.95):
                     errors.append('Invalid channel anchors: '+str(f.path));continue
                 expected=(grid[:,anchors[1:]]*np.conj(reference[:,anchors[1:]])).T
                 ls_errors.append(float(np.linalg.norm(h[1:]-expected)/max(np.linalg.norm(expected),1e-30)))
-            marker=decode(grid,comb,active_count=active_count); identity=key(marker)
+            marker=decode(grid,comb,active_count=active_count,dc_guard_bins_per_side=guard); identity=key(marker)
             if identity is None:
                 invalid[role]+=1;continue
             if identity in table:

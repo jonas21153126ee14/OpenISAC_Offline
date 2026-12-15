@@ -1052,6 +1052,8 @@ struct OfdmFrameConfig {
     // keeping all other bins (including Nyquist) at their original indices.
     // Other nonzero counts must be even and use +/-[1, count/2], including pilots.
     size_t dc_null_active_subcarriers = 0;
+    // Additional nulls on each side of DC, inside the configured outer edges.
+    size_t dc_guard_bins_per_side = 0;
     size_t cp_length = 128;            // Cyclic prefix length
     size_t num_symbols = 100;          // Number of symbols per frame
     size_t sensing_symbol_num = 100;   // Number of sensing symbols
@@ -1072,6 +1074,7 @@ inline bool ofdm_subcarrier_active(const OfdmFrameConfig& ofdm, size_t k) {
     if (k >= ofdm.fft_size) return false;
     const size_t count = ofdm.dc_null_active_subcarriers;
     if (count == 0) return true;
+    if (std::min(k, ofdm.fft_size - k) <= ofdm.dc_guard_bins_per_side) return false;
     if (count == ofdm.fft_size - 1) return k != 0;
     const size_t half = count / 2;
     return (k >= 1 && k <= half) || k >= ofdm.fft_size - half;
@@ -1079,6 +1082,10 @@ inline bool ofdm_subcarrier_active(const OfdmFrameConfig& ofdm, size_t k) {
 
 inline void validate_ofdm_subcarriers(const OfdmFrameConfig& ofdm) {
     const size_t count = ofdm.dc_null_active_subcarriers;
+    if (ofdm.dc_guard_bins_per_side > 0 && ofdm.dc_guard_bins_per_side >= count / 2) {
+        throw std::runtime_error(
+            "dc_guard_bins_per_side requires a DC-null grid with active carriers on both sides");
+    }
     if (count != 0 && (count >= ofdm.fft_size ||
             (count % 2 != 0 && count != ofdm.fft_size - 1))) {
         throw std::runtime_error(
@@ -2660,6 +2667,7 @@ inline std::uint64_t communication_csi_waveform_id(const Config& cfg) {
     const auto add=[&h](std::uint64_t value) {for(unsigned i=0;i<8;++i){h^=(value>>(8*i))&255;h*=1099511628211ULL;}};
     add(cfg.ofdm.fft_size);add(cfg.ofdm.cp_length);add(cfg.ofdm.num_symbols);
     add(cfg.ofdm.sync_pos);add(cfg.ofdm.zc_root);add(cfg.ofdm.dc_null_active_subcarriers);
+    if (cfg.ofdm.dc_guard_bins_per_side) add(cfg.ofdm.dc_guard_bins_per_side);
     add(cfg.ofdm.enable_sec_sync_symbol);add(cfg.ofdm.enable_cfo_training_sequence);
     add(cfg.ofdm.cfo_training_period_samples);add(cfg.ofdm.midframe_pilot_seed);
     if (cfg.ofdm.pilot_frame_id_enabled) add(0x50494c4f54494401ULL);
@@ -4309,6 +4317,7 @@ inline bool load_bs_config_from_yaml(Config& cfg, const std::string& filepath) {
 
         config_detail::load_value(ofdm, "fft_size", cfg.ofdm.fft_size);
         config_detail::load_value(ofdm, "dc_null_active_subcarriers", cfg.ofdm.dc_null_active_subcarriers);
+        config_detail::load_value(ofdm, "dc_guard_bins_per_side", cfg.ofdm.dc_guard_bins_per_side);
         config_detail::load_value(ofdm, "cp_length", cfg.ofdm.cp_length);
         config_detail::load_value(ofdm, "sync_pos", cfg.ofdm.sync_pos);
         config_detail::load_value(ofdm, "enable_sec_sync_symbol", cfg.ofdm.enable_sec_sync_symbol);
@@ -4825,6 +4834,7 @@ inline bool load_ue_config_from_yaml(Config& cfg, const std::string& filepath) {
 
         config_detail::load_value(ofdm, "fft_size", cfg.ofdm.fft_size);
         config_detail::load_value(ofdm, "dc_null_active_subcarriers", cfg.ofdm.dc_null_active_subcarriers);
+        config_detail::load_value(ofdm, "dc_guard_bins_per_side", cfg.ofdm.dc_guard_bins_per_side);
         config_detail::load_value(ofdm, "cp_length", cfg.ofdm.cp_length);
         config_detail::load_value(ofdm, "sync_pos", cfg.ofdm.sync_pos);
         config_detail::load_value(ofdm, "enable_sec_sync_symbol", cfg.ofdm.enable_sec_sync_symbol);
