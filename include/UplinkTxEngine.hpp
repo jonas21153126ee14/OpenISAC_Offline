@@ -334,7 +334,7 @@ public:
         }
         _tx_running.store(false, std::memory_order_release);
         if (_tx_thread.joinable()) _tx_thread.join();
-        if (_bbox_bridge && !_bbox_bridge->set_mode(false)) {
+        if (_bbox_bridge && !_bbox_bridge->set_mode_with_retry(false)) {
             LOG_G_WARN_M(UlTx) << "[UL-TX] failed to restore BBox Lite RX on stop";
         }
         _waveform_enabled.store(false, std::memory_order_release);
@@ -1235,6 +1235,15 @@ private:
                         std::this_thread::sleep_for(std::chrono::microseconds(200));
                     }
                 };
+                const auto switch_before = [&](bool tx, long long deadline) {
+                    const auto remaining = deadline - settle_ticks -
+                        _bbox_radio->time_now().to_ticks(_tick_rate);
+                    if (remaining <= 0) return false;
+                    const auto budget = std::chrono::duration_cast<BBoxLiteBridge::Clock::duration>(
+                        std::chrono::duration<double>(remaining / _tick_rate));
+                    return _bbox_bridge->set_mode_with_retry(tx, budget) &&
+                        _bbox_radio->time_now().to_ticks(_tick_rate) + settle_ticks < deadline;
+                };
                 wait_until(guard_ticks);
                 if (read_at_guard) {
                     if (_restart_requested.load(std::memory_order_acquire))
@@ -1247,11 +1256,11 @@ private:
                     result.expected_samples = send_waveform_enabled && has_frame ? _window_samples : 0;
                     result.complete = result.expected_samples == 0;
                 }
-                const bool attempted_tx = send_waveform_enabled && has_frame &&
-                    !_bbox_fault.load(std::memory_order_acquire) &&
+                const bool recovering_rx = _bbox_fault.load(std::memory_order_acquire);
+                const bool attempted_tx = send_waveform_enabled && has_frame && !recovering_rx &&
                     _tx_running.load(std::memory_order_relaxed) &&
-                    _bbox_radio->time_now().to_ticks(_tick_rate) < burst_ticks;
-                const bool can_tx = attempted_tx && _bbox_bridge->set_mode(true);
+                    _bbox_radio->time_now().to_ticks(_tick_rate) + settle_ticks < burst_ticks;
+                const bool can_tx = attempted_tx && switch_before(true, burst_ticks);
                 const long long ready_ticks =
                     _bbox_radio->time_now().to_ticks(_tick_rate) + settle_ticks;
                 if (can_tx && ready_ticks < burst_ticks) {
@@ -1281,18 +1290,18 @@ private:
                     radio::TxMetadata eob_md;
                     eob_md.end_of_burst = true;
                     _tx_stream->send(&_eob_sample, 0, eob_md, 0.1);
-                } else if (can_tx) {
-                    LOG_RT_WARN_M(UlTx) << "[UL-TX] BBox switch missed TX warmup window; burst skipped";
+                } else if (attempted_tx) {
+                    LOG_RT_WARN_M(UlTx) << "[UL-TX] BBox TX switch failed or missed warmup window; burst skipped";
                 }
                 wait_until(end_ticks);
-                if (attempted_tx || _bbox_fault.load(std::memory_order_acquire)) {
-                    if (!_bbox_bridge->set_mode(false)) {
-                        LOG_RT_ERROR_M(UlTx) << "[UL-TX] BBox RX command failed; disabling future UL TX";
-                        _bbox_fault.store(true, std::memory_order_release);
+                if (attempted_tx || recovering_rx) {
+                    const bool rx_confirmed = switch_before(false, dl_ticks);
+                    _bbox_fault.store(!rx_confirmed, std::memory_order_release);
+                    if (!rx_confirmed && !recovering_rx) {
+                        LOG_RT_ERROR_M(UlTx) << "[UL-TX] BBox RX not confirmed within guard; pausing UL TX";
+                    } else if (rx_confirmed && recovering_rx) {
+                        LOG_RT_INFO_M(UlTx) << "[UL-TX] BBox RX recovered; UL TX can resume";
                     }
-                }
-                if (_bbox_radio->time_now().to_ticks(_tick_rate) + settle_ticks >= dl_ticks) {
-                    LOG_RT_WARN_M(UlTx) << "[UL-TX] BBox RX switch exceeded UL-to-DL guard";
                 }
                 applied_shift_samples = target_shift_samples;
             } else {

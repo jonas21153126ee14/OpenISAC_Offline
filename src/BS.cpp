@@ -478,7 +478,7 @@ public:
             }
             _bbox_one = std::make_unique<BBoxLiteBridge>("127.0.0.1",
                 _cfg.uplink.bbox_one_bridge_port, _cfg.uplink.bbox_one_switch_timeout_ms);
-            if (!_bbox_one->set_mode(false)) {
+            if (!_bbox_one->set_mode_with_retry(false)) {
                 throw std::runtime_error("BS BBox One bridge failed to confirm initial RX mode");
             }
             LOG_G_INFO_M(Radio) << "[BS] BBox One TDD bridge ready on port "
@@ -4914,14 +4914,13 @@ private:
             return false;
         };
         const auto switch_bbox_before = [&](bool tx, long long deadline) {
-            const auto room_ticks = std::llround(tick_rate * 0.001 *
-                (static_cast<double>(_cfg.uplink.bbox_one_switch_timeout_ms) +
-                 _cfg.uplink.bbox_one_settle_ms));
-            if (!simulated_radio && _tx_dev->time_now().to_ticks(tick_rate) + room_ticks >= deadline)
-                return false;
-            if (!_bbox_one->set_mode(tx)) return false;
-            if (simulated_radio) return true;
-            std::this_thread::sleep_for(std::chrono::milliseconds(_cfg.uplink.bbox_one_settle_ms));
+            if (simulated_radio) return _bbox_one->set_mode_with_retry(tx);
+            const auto settle = std::chrono::milliseconds(_cfg.uplink.bbox_one_settle_ms);
+            const auto remaining = deadline - _tx_dev->time_now().to_ticks(tick_rate);
+            const auto budget = std::chrono::duration_cast<BBoxLiteBridge::Clock::duration>(
+                std::chrono::duration<double>(remaining / tick_rate) - settle);
+            if (!_bbox_one->set_mode_with_retry(tx, budget)) return false;
+            std::this_thread::sleep_for(settle);
             return _tx_dev->time_now().to_ticks(tick_rate) < deadline;
         };
 
@@ -5063,7 +5062,8 @@ private:
                 const auto submit_deadline = next_frame_ticks - std::llround(tick_rate * 0.001);
                 if (!switch_bbox_before(true, submit_deadline)) {
                     LOG_RT_WARN_M(Radio) << "[BS] BBox One TX switch failed or missed the DL guard; suppressing DL";
-                    _bbox_one->set_mode(false);
+                    if (!_bbox_one->set_mode_with_retry(false))
+                        LOG_RT_WARN_M(Radio) << "[BS] BBox One RX recovery failed after DL suppression";
                     if (simulated_radio) {
                         std::this_thread::sleep_for(std::chrono::milliseconds(100));
                     } else {
@@ -5165,7 +5165,6 @@ private:
                     wait_for_radio_tick(dl_end, true);
                     if (!switch_bbox_before(false, ul_start)) {
                         LOG_RT_WARN_M(Radio) << "[BS] BBox One RX switch failed or missed the UL guard";
-                        _bbox_one->set_mode(false);
                         bbox_restart = !simulated_radio;
                     }
                 }
@@ -5371,7 +5370,7 @@ private:
         LOG_RT_INFO_M(ModProfiling) << "TX continuity summary: idle_fallback_frames=" << fallback_count;
         md.end_of_burst = true;
         _tx_stream->send(static_cast<const std::complex<float>*>(nullptr), 0, md, 0.1);
-        if (_bbox_one && !_bbox_one->set_mode(false))
+        if (_bbox_one && !_bbox_one->set_mode_with_retry(false))
             LOG_RT_WARN_M(Radio) << "[BS] BBox One did not confirm RX at shutdown";
     }
 

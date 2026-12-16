@@ -3118,7 +3118,7 @@ private:
                 cfg_.uplink.bbox_lite_bridge_host,
                 cfg_.uplink.bbox_lite_bridge_port,
                 cfg_.uplink.bbox_lite_switch_timeout_ms);
-            if (!bridge->set_mode(false)) {
+            if (!bridge->set_mode_with_retry(false)) {
                 throw std::runtime_error("BBox Lite bridge failed to confirm initial RX mode.");
             }
             _uplink_tx->set_bbox_bridge(dev_, std::move(bridge));
