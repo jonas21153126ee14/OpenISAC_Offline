@@ -19,7 +19,7 @@ ofdm_frame:
   enable_sec_sync_symbol: false
   enable_cfo_training_sequence: true
   cfo_training_period_samples: 25
-  num_symbols: 3990
+  num_symbols: 3995
   sensing_symbol_num: 80
   frame_queue_size: 2
   zc_root: 29
@@ -78,7 +78,7 @@ uplink:
   enabled: true
   duplex_mode: tdd
   symbol_start: 1360
-  symbol_count: 1995
+  symbol_count: 2000
   guard_symbols: 635
   dl_guard_symbols: 635
   bbox_lite:

@@ -41,7 +41,7 @@ BS 預留 1 ms TX lead，UE 暖機 1 ms。為符合程式檢查，短組同步�
 |G02ms|2.1247|238|1918|3836|1|0 / 0|
 
 ## 01_DC_Null
-01 與 02 的 BS、UE 採用 1209 波形設定，125 MS/s、FFT 1250、CP 128、SCS 100 kHz。DL 與 UL 有效區各 1360 symbols，雙向 Guard 各 635 symbols（7.00024 ms），每幀 3990 symbols。BBox 指令逾時 2 ms，BS／UE 切換後等待 2／3 ms。BS、UE 的 TX、RX（含 BS 感測 RX）設定增益皆為 50 dB。
+01 與 02 的 BS、UE 採用 1209 波形設定，125 MS/s、FFT 1250、CP 128、SCS 100 kHz。DL 有效區 1360 symbols、UL 有效區 1365 symbols，雙向 Guard 各 635 symbols（7.00024 ms），每幀 3995 symbols（17 的整數倍，感測取樣跨幀維持相同相位以避開 CFO 訓練符號）。BBox 指令逾時 2 ms，BS／UE 切換後等待 2／3 ms。BS、UE 的 TX、RX（含 BS 感測 RX）設定增益皆為 50 dB。
 
 固定中心頻率，依序測 DC0（只空 bin 0）、DC8（空 −8 至 +8）。比較中心附近有效子載波 CSI、封包成功率與 plan 生效狀態。DC8 功能正常且通訊未劣化才採用，否則使用通過測試的 DC0。
 
