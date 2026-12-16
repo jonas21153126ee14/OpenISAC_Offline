@@ -1791,6 +1791,9 @@ inline Config make_uplink_config(const Config& cfg) {
             : ((dl.ul_count > dl.ul_guard) ? (dl.ul_count - dl.ul_guard) : 0));
     ul.ofdm.num_symbols = ul_syms;
     ul.ofdm.sync_pos = 0;
+    // The compact UL grid uses local symbol indices. Both engines retain the
+    // original link layout separately for TDD scheduling.
+    ul.uplink.enabled = false;
     const int sensing_pilot_root = select_distinct_zc_root(cfg.ofdm.fft_size, cfg.ofdm.zc_root);
     ul.ofdm.zc_root = select_distinct_zc_root(
         cfg.ofdm.fft_size,

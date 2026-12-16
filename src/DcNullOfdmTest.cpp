@@ -126,5 +126,19 @@ int main() {
     rejected = false;
     try { validate_ofdm_subcarriers(cfg.ofdm); } catch (const std::runtime_error&) { rejected = true; }
     check(rejected, "guard covering pilot accepted");
+
+    cfg.ofdm.dc_guard_bins_per_side = 0;
+    cfg.ofdm.num_symbols = 3995;
+    cfg.uplink.enabled = true;
+    cfg.uplink.duplex.mode = DuplexMode::TDD;
+    cfg.uplink.duplex.ul_symbol_start = 1360;
+    cfg.uplink.duplex.ul_symbol_count = 2000;
+    cfg.uplink.duplex.ul_guard_symbols = 635;
+    cfg.uplink.duplex.dl_guard_symbols = 635;
+    const auto uplink = make_uplink_config(cfg);
+    const auto uplink_grid = build_data_resource_grid_layout(uplink);
+    check(uplink_grid.num_symbols == 1365, "wrong compact uplink frame length");
+    check(uplink_grid.data_symbol_count == 1364, "compact uplink must reserve only its sync symbol");
+
     std::cout << "PASS: 1024 FFT DC-only (1007 data + 16 pilots), Nyquist retained, noise/DC isolation; 2048 symmetric layout and legacy layout\n";
 }
