@@ -141,7 +141,9 @@ class MeasurementPanel:
         if ue_config is not None:
             configs.append(("UE", ue_config))
         for row, (name, config) in enumerate(configs, start=6):
-            recorder = config["offline_recorder"]
+            recorder = config.get("offline_recorder", {})
+            if not recorder.get("enable", False):
+                continue
             path = Path(recorder.get("output_dir", "capture")) / recorder.get("dataset_id", "openisac_capture")
             ttk.Label(content, text=f"{name} 輸出  {path}", wraplength=600).grid(
                 row=row, columnspan=3, sticky="w"
@@ -202,10 +204,13 @@ class MeasurementPanel:
         ):
             if value >= 0:
                 counts.append((label, value, limit))
-        progress = "  ·  ".join(f"{label} {value}/{limit}" for label, value, limit in counts)
+        progress = "  ·  ".join(
+            f"{label} {value}/{limit}" if limit > 0 else f"{label} {value} 幀"
+            for label, value, limit in counts
+        )
+        pending = any(limit > 0 and value < limit for _, value, limit in counts)
 
         if -1 in (bs.get(b"OSRC"), bs.get(b"OSUR")):
-            self.stop_udp()
             self.record_label.set(f"錄製失敗  {progress}")
         elif self.error:
             self.record_label.set(self.error)
@@ -213,12 +218,13 @@ class MeasurementPanel:
             self.record_label.set("等待 BS 開放 UDP")
         elif state != State.MEASURING:
             self.record_label.set("等待正式量測")
-        elif self.udp is None and all(limit > 0 and value >= limit for _, value, limit in counts) and len(counts) >= 2:
-            self.record_label.set(f"量測完成，指定幀已寫入  {progress}")
+        elif self.udp is None and not pending:
+            self.record_label.set(f"量測完成  {progress}")
         elif self.finish_deadline and now > self.finish_deadline:
             self.record_label.set(f"錄製逾時，未收滿指定幀  {progress}")
         else:
-            activity = "錄製中" if 1 in (bs.get(b"OSRC"), bs.get(b"OSUR")) else "等待 UDP 觸發錄製"
+            activity = ("發送量測封包" if not counts else
+                        "錄製中" if 1 in (bs.get(b"OSRC"), bs.get(b"OSUR")) else "等待錄製")
             self.record_label.set(f"{activity}  {progress}")
 
     def tick(self):
@@ -251,8 +257,7 @@ class MeasurementPanel:
         allowed = (
             state is not None and state != State.MEASURING and not self.start_wait_until,
             state in (State.READY, State.UPLOAD_FAILED),
-            state == State.VERIFIED and not self.start_wait_until and
-            bs.get(b"OSRC") == 0 and bs.get(b"OSUR") == 0,
+            state == State.VERIFIED and not self.start_wait_until,
         )
         for button, enabled in zip(self.buttons, allowed):
             button.state(["!disabled" if enabled and bs_online else "disabled"])

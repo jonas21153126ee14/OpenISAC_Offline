@@ -43,7 +43,9 @@ BS 預留 1 ms TX lead，UE 暖機 1 ms。為符合程式檢查，短組同步�
 ## 01_DC_Null
 01 與 02 的 BS、UE 採用 1209 波形設定，125 MS/s、FFT 1250、CP 128、SCS 100 kHz。DL 有效區 1360 symbols、UL 有效區 1365 symbols，雙向 Guard 各 635 symbols（7.00024 ms），每幀 3995 symbols（17 的整數倍，感測取樣跨幀維持相同相位以避開 CFO 訓練符號）。BBox 指令逾時 2 ms，BS／UE 切換後等待 2／3 ms。BS、UE 的 TX、RX（含 BS 感測 RX）設定增益皆為 50 dB。
 
-固定中心頻率，依序測 DC0（只空 bin 0）、DC8（空 −8 至 +8）。比較中心附近有效子載波 CSI、封包成功率與 plan 生效狀態。DC8 功能正常且通訊未劣化才採用，否則使用通過測試的 DC0。
+固定中心頻率，以 `DC0_7ms` 對照 DC8（空 −8 至 +8）。比較中心附近有效子載波 CSI、封包成功率與 plan 生效狀態。DC8 功能正常且通訊未劣化才採用，否則使用通過測試的 DC0。
+
+Guard 對照用 `DC0_7ms`（635 symbols，7.00024 ms）與 `DC0_15ms`（1366 symbols，15.058784 ms）。兩組 UE 均關閉 `independent_clock_tracking`，BBox 指令逾時均為 2 ms。
 
 ## 正式量測
 兩端 dc_guard_bins_per_side 同步設成 01 選定值（預填 8）。先確認各模式運作，再收正式資料。

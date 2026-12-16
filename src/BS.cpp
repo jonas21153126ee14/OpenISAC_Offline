@@ -340,14 +340,9 @@ public:
              !power_control_dynamic_mode_enabled(_cfg.power_control) ||
              !_cfg.uplink.enabled || _cfg.power_control.fast_dl_profiles ||
              _cfg.power_control.phase4.announcement_only ||
-             _cfg.power_control.phase3.communication_csi.require_next_frame ||
-             _measurement_enabled || !_cfg.offline_recorder.enable ||
-             _cfg.offline_recorder.start_trigger != openisac::offline::StartTrigger::FirstPayload ||
-             _cfg.offline_recorder.max_frames == 0 ||
-             _cfg.offline_recorder.capture_rx_stream_raw_iq ||
-             _cfg.offline_recorder.capture_pre_sync_raw_iq)) {
+             _cfg.power_control.phase3.communication_csi.require_next_frame || _measurement_enabled)) {
             throw std::invalid_argument(
-                "one_shot BS requires joint optimizer, dynamic UE ACK, normal UDP, and a bounded first_payload recorder");
+                "one_shot BS requires joint optimization, dynamic UE ACK, normal UDP, and manual plan activation");
         }
         if (power_control_optimizer_enabled(_cfg.power_control)) {
             auto accumulator_config = _cfg.power_control.phase3;
@@ -416,10 +411,6 @@ public:
         _shared_sensing_cfg.apply_symbol_index = 0;
 
         _build_sensing_channels();
-        if (_one_shot() && !_cfg.offline_recorder.captures_tx() &&
-            (!_cfg.offline_recorder.captures_sensing() || _sensing_channels.empty())) {
-            throw std::invalid_argument("one_shot BS requires a downlink TX or sensing capture");
-        }
         _init_fftw();
         _prepare_zc_sequence();
         _init_radio();
@@ -908,10 +899,7 @@ private:
                     _one_shot_state.store(OneShotState::Uploading);
                 }
             }
-        } else if (action == 3 && state == OneShotState::Verified &&
-                   _one_shot_ue_recorder && _one_shot_ue_recorder->state ==
-                       openisac::power_control::Phase4RecorderStatus::State::Waiting &&
-                   _offline_recorder.accepting()) {
+        } else if (action == 3 && state == OneShotState::Verified) {
             if (gain == _one_shot_tx_gain) {
                 _one_shot_state.store(OneShotState::Measuring);
                 _one_shot_udp_open.store(true);
@@ -934,17 +922,22 @@ private:
         };
         const auto stats = _offline_recorder.stats();
         const auto target = _cfg.offline_recorder.max_frames;
+        const auto recorder_count = [&](CaptureRole role) {
+            return static_cast<int32_t>(std::min<std::uint64_t>(
+                _offline_recorder.committed_count(role), std::numeric_limits<int32_t>::max()));
+        };
         report("OSID", static_cast<int32_t>(collection_id));
         report("OSCM", static_cast<int32_t>(comm_count));
         report("OSSC", static_cast<int32_t>(sensing_count));
         report("OSPH", static_cast<int32_t>(plan_id >> 32));
         report("OSPL", static_cast<int32_t>(plan_id));
-        report("OSTX", _cfg.offline_recorder.captures_tx()
-            ? static_cast<int32_t>(_offline_recorder.committed_count(CaptureRole::BsDownlinkTx)) : -1);
-        report("OSSE", _cfg.offline_recorder.captures_sensing() && !_sensing_channels.empty()
-            ? static_cast<int32_t>(_offline_recorder.committed_count(CaptureRole::BsMonostaticRx)) : -1);
-        report("OSMX", static_cast<int32_t>(target));
-        report("OSRC", stats.writer_failures || stats.frames_dropped_queue_full ? -1
+        report("OSTX", _offline_recorder.enabled() && _cfg.offline_recorder.captures_tx()
+            ? recorder_count(CaptureRole::BsDownlinkTx) : -1);
+        report("OSSE", _offline_recorder.enabled() && _cfg.offline_recorder.captures_sensing() && !_sensing_channels.empty()
+            ? recorder_count(CaptureRole::BsMonostaticRx) : -1);
+        report("OSMX", target <= std::numeric_limits<int32_t>::max() ? static_cast<int32_t>(target) : 0);
+        report("OSRC", !_offline_recorder.enabled() ? -2
+                      : stats.writer_failures || stats.frames_dropped_queue_full ? -1
                       : _offline_recorder.armed() ? 1 : 0);
         using RecorderState = openisac::power_control::Phase4RecorderStatus::State;
         report("OSRX", ue_recorder ? static_cast<int32_t>(ue_recorder->committed_frames) : -1);
@@ -3592,7 +3585,8 @@ private:
                     const auto state = _one_shot_state.load();
                     if ((state == OneShotState::Acknowledged || state == OneShotState::Measuring ||
                          state == OneShotState::Verified) && _one_shot_plan &&
-                        message.recorder_status &&
+                        (message.type == openisac::power_control::Phase4MessageType::PlanAcknowledgement ||
+                         message.recorder_status) &&
                         message.plan_id == _one_shot_plan->plan_id &&
                         message.activation_frame == _one_shot_plan->activation_frame &&
                         message.plan_tag == _one_shot_plan_tag &&
@@ -3988,7 +3982,9 @@ private:
                     const bool ue_recording = state == OneShotState::Measuring &&
                         _one_shot_ue_recorder &&
                         _one_shot_ue_recorder->state != openisac::power_control::Phase4RecorderStatus::State::Failed &&
-                        _one_shot_ue_recorder->committed_frames < _one_shot_ue_recorder->target_frames;
+                        (_one_shot_ue_recorder->target_frames == 0
+                            ? _one_shot_udp_open.load()
+                            : _one_shot_ue_recorder->committed_frames < _one_shot_ue_recorder->target_frames);
                     if ((state == OneShotState::Acknowledged || ue_recording) && _one_shot_plan &&
                         _next_tx_frame_seq.load() >= _one_shot_plan->activation_frame &&
                         now - _one_shot_last_verification_ms >= 500.0) {

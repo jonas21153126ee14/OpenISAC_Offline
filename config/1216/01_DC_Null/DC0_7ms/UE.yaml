@@ -1,4 +1,4 @@
-# 1216 01_DC_Null/DC0 / UE
+# 1216 01_DC_Null/DC0_7ms / UE
 radio:
   radio_backend: uhd
 rf_sampling:
@@ -98,7 +98,7 @@ uplink:
   tx_antenna: TX/RX
 sync_tracking:
   zc_overlap_save: true
-  independent_clock_tracking: true
+  independent_clock_tracking: false
   clock_tracking_update_frames: 8
   clock_cfo_ema_alpha: 0.25
   clock_sro_ema_alpha: 0.1

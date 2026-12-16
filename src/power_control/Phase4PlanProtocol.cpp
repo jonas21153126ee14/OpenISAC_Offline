@@ -231,9 +231,9 @@ Phase4Message parse_phase4_message(
         status.committed_frames = read_u32(cursor);
         status.target_frames = read_u32(cursor);
         if (status.state > Phase4RecorderStatus::State::Failed ||
-            status.target_frames == 0 ||
             status.target_frames > static_cast<std::uint32_t>(std::numeric_limits<std::int32_t>::max()) ||
-            status.committed_frames > status.target_frames ||
+            status.committed_frames > static_cast<std::uint32_t>(std::numeric_limits<std::int32_t>::max()) ||
+            (status.target_frames != 0 && status.committed_frames > status.target_frames) ||
             (status.state == Phase4RecorderStatus::State::Waiting && status.committed_frames != 0)) {
             throw std::invalid_argument("Power_Control_Phase4 recorder status fields are invalid");
         }

@@ -3167,15 +3167,9 @@ private:
         if (cfg_.power_control.mode == PowerControlMode::OneShot) {
             if (!power_control_dynamic_mode_enabled(cfg_.power_control) ||
                 cfg_.power_control.fast_dl_profiles || !uplink_enabled(cfg_) ||
-                cfg_.power_control.phase4.announcement_only || _measurement_enabled ||
-                !cfg_.offline_recorder.enable || !cfg_.offline_recorder.captures_rx() ||
-                cfg_.offline_recorder.start_trigger != openisac::offline::StartTrigger::FirstPayload ||
-                cfg_.offline_recorder.max_frames == 0 ||
-                cfg_.offline_recorder.max_frames > std::numeric_limits<std::int32_t>::max() ||
-                cfg_.offline_recorder.capture_pre_sync_raw_iq ||
-                cfg_.offline_recorder.capture_rx_stream_raw_iq) {
+                cfg_.power_control.phase4.announcement_only || _measurement_enabled) {
                 throw std::invalid_argument(
-                    "one_shot UE requires dynamic UE ACK, normal UDP, and a bounded first_payload RX recorder");
+                    "one_shot UE requires dynamic UE ACK and normal UDP");
             }
         }
         const bool compact_mask_mode = sensing_output_mode_is_compact_mask(cfg_);
@@ -7442,16 +7436,26 @@ private:
                             message.plan_tag == mini_header.plan_tag) {
                             // The controller selected this plan by the wire tag.
                             // Re-hashing its float32 powers would produce a different tag.
+                            if (!_offline_recorder.enabled() || !cfg_.offline_recorder.captures_rx()) {
+                                _uplink_tx->inject_control_payload(
+                                    openisac::power_control::make_phase4_plan_acknowledgement(
+                                        message.plan_id, message.activation_frame, message.plan_tag),
+                                    openisac::framing::kPlanVerification);
+                                continue;
+                            }
                             using RecorderStatus = openisac::power_control::Phase4RecorderStatus;
+                            constexpr auto count_limit = std::numeric_limits<std::int32_t>::max();
                             const auto stats = _offline_recorder.stats();
                             RecorderStatus status;
+                            status.committed_frames = static_cast<std::uint32_t>(std::min<std::uint64_t>(
+                                _offline_recorder.committed_count(openisac::offline::CaptureRole::UeDownlinkRx),
+                                count_limit));
                             status.state = stats.writer_failures || stats.frames_dropped_queue_full
                                 ? RecorderStatus::State::Failed
-                                : _offline_recorder.armed() ? RecorderStatus::State::Recording
-                                                          : RecorderStatus::State::Waiting;
-                            status.committed_frames = static_cast<std::uint32_t>(
-                                _offline_recorder.committed_count(openisac::offline::CaptureRole::UeDownlinkRx));
-                            status.target_frames = static_cast<std::uint32_t>(cfg_.offline_recorder.max_frames);
+                                : (_offline_recorder.armed() || status.committed_frames > 0)
+                                    ? RecorderStatus::State::Recording : RecorderStatus::State::Waiting;
+                            status.target_frames = cfg_.offline_recorder.max_frames <= count_limit
+                                ? static_cast<std::uint32_t>(cfg_.offline_recorder.max_frames) : 0;
                             _uplink_tx->inject_control_payload(
                                 openisac::power_control::make_phase4_recorder_status(message, status),
                                 openisac::framing::kPlanVerification);
