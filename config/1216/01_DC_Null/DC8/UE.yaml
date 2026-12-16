@@ -19,7 +19,7 @@ ofdm_frame:
   enable_sec_sync_symbol: false
   enable_cfo_training_sequence: true
   cfo_training_period_samples: 25
-  num_symbols: 3995
+  num_symbols: 4539
   sensing_symbol_num: 80
   frame_queue_size: 2
   zc_root: 29
@@ -78,9 +78,9 @@ uplink:
   enabled: true
   duplex_mode: tdd
   symbol_start: 1360
-  symbol_count: 2000
-  guard_symbols: 635
-  dl_guard_symbols: 635
+  symbol_count: 2272
+  guard_symbols: 907
+  dl_guard_symbols: 907
   bbox_lite:
     enabled: true
     bridge_host: 127.0.0.1
@@ -98,7 +98,7 @@ uplink:
   tx_antenna: TX/RX
 sync_tracking:
   zc_overlap_save: true
-  independent_clock_tracking: true
+  independent_clock_tracking: false
   clock_tracking_update_frames: 8
   clock_cfo_ema_alpha: 0.25
   clock_sro_ema_alpha: 0.1
