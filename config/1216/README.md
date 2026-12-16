@@ -45,7 +45,19 @@ BS 預留 1 ms TX lead，UE 暖機 1 ms。為符合程式檢查，短組同步�
 
 固定中心頻率，以 `DC0_7ms` 對照 DC8（空 −8 至 +8）。比較中心附近有效子載波 CSI、封包成功率與 plan 生效狀態。DC8 功能正常且通訊未劣化才採用，否則使用通過測試的 DC0。
 
-Guard 對照用 `DC0_7ms`（635 symbols，7.00024 ms）與 `DC0_15ms`（1366 symbols，15.058784 ms）。兩組 UE 均關閉 `independent_clock_tracking`，BBox 指令逾時均為 2 ms。
+Guard 對照使用 `DC0_7ms` 至 `DC0_15ms`，名目間隔 1 ms。DL 固定 1360 symbols、UL 固定 1365 symbols，雙向 Guard 取最接近目標且讓整幀為 17 的倍數的值。UE 均關閉 `independent_clock_tracking`，BBox 指令逾時均為 2 ms。
+
+|設定|單向 Guard symbols|單向 Guard（ms）|
+|---|---:|---:|
+|`DC0_7ms`|635|7.000240|
+|`DC0_8ms`|720|7.937280|
+|`DC0_9ms`|822|9.061728|
+|`DC0_10ms`|907|9.998768|
+|`DC0_11ms`|992|10.935808|
+|`DC0_12ms`|1094|12.060256|
+|`DC0_13ms`|1179|12.997296|
+|`DC0_14ms`|1264|13.934336|
+|`DC0_15ms`|1366|15.058784|
 
 ## 正式量測
 兩端 dc_guard_bins_per_side 同步設成 01 選定值（預填 8）。先確認各模式運作，再收正式資料。
