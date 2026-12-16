@@ -2,7 +2,7 @@
 
 BS、UE 均使用支援 dc_guard_bins_per_side 的版本，成對載入同目錄 YAML。
 
-## 120 kHz SCS
+## 00 使用 120 kHz SCS
 122.88 MS/s，FFT 1024，固定 CP 73 samples，14 symbols 每 slot，112 symbols 約 0.99987 ms。此為 NR 時序近似。100 MHz 通道採 792 個子載波（66 RB 等量），DC8 再扣除 16 個。保留自訂導頻與 TDD 結構。每段 DL 取 120 筆感測資料。舊版 VMware 測試結果不適用。
 
 ## 校正初值（samples）
@@ -41,7 +41,9 @@ BS 預留 1 ms TX lead，UE 暖機 1 ms。為符合程式檢查，短組同步�
 |G02ms|2.1247|238|1918|3836|1|0 / 0|
 
 ## 01_DC_Null
-將 00 選定列的 guard_symbols、dl_guard_symbols、symbol_count、num_symbols 及對應的 switch_timeout_ms、settle_ms 同步套用到 01 和 02 的 BS、UE（目前沿用原 14.998 ms，須套用實測組）。固定中心頻率，依序測 DC0（只空 bin 0）、DC8（空 −8 至 +8）。比較中心附近有效子載波 CSI、封包成功率與 plan 生效狀態。DC8 功能正常且通訊未劣化才採用，否則使用通過測試的 DC0。
+01 與 02 的 BS、UE 採用 1209 波形設定，125 MS/s、FFT 1250、CP 128、SCS 100 kHz。DL 與 UL 有效區各 1360 symbols，雙向 Guard 各 635 symbols（7.00024 ms），每幀 3990 symbols。BBox 指令逾時 2 ms，BS／UE 切換後等待 2／3 ms。BS、UE 的 TX、RX（含 BS 感測 RX）設定增益皆為 50 dB。
+
+固定中心頻率，依序測 DC0（只空 bin 0）、DC8（空 −8 至 +8）。比較中心附近有效子載波 CSI、封包成功率與 plan 生效狀態。DC8 功能正常且通訊未劣化才採用，否則使用通過測試的 DC0。
 
 ## 正式量測
 兩端 dc_guard_bins_per_side 同步設成 01 選定值（預填 8）。先確認各模式運作，再收正式資料。

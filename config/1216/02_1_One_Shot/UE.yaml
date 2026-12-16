@@ -2,36 +2,36 @@
 radio:
   radio_backend: uhd
 rf_sampling:
-  sample_rate: 122880000
+  sample_rate: 125000000
   bandwidth: 100000000
   rx_agc_enable: false
-  rx_gain: 40
+  rx_gain: 50
 usrp_device:
-  device_args: type=n3xx, addr=192.168.20.2, master_clock_rate=122.88e6, num_recv_frames=2048,
+  device_args: type=n3xx, addr=192.168.20.2, master_clock_rate=125e6, num_recv_frames=2048,
     num_send_frames=2048
 clock_time:
   clock_source: internal
   time_source: internal
 ofdm_frame:
-  fft_size: 1024
-  cp_length: 73
+  fft_size: 1250
+  cp_length: 128
   sync_pos: 1
   enable_sec_sync_symbol: false
   enable_cfo_training_sequence: true
-  cfo_training_period_samples: 32
-  num_symbols: 6720
-  sensing_symbol_num: 120
+  cfo_training_period_samples: 25
+  num_symbols: 3990
+  sensing_symbol_num: 80
   frame_queue_size: 2
   zc_root: 29
   pilot_positions:
-  - 649
-  - 699
-  - 749
-  - 799
-  - 849
-  - 899
-  - 949
-  - 999
+  - 875
+  - 925
+  - 975
+  - 1025
+  - 1075
+  - 1125
+  - 1175
+  - 1225
   - 25
   - 75
   - 125
@@ -46,7 +46,7 @@ ofdm_frame:
   - 60
   - 80
   midframe_pilot_seed: 1296453708
-  dc_null_active_subcarriers: 792
+  dc_null_active_subcarriers: 1000
   dc_guard_bins_per_side: 8
 power_control:
   mode: one_shot
@@ -77,15 +77,15 @@ downlink:
 uplink:
   enabled: true
   duplex_mode: tdd
-  symbol_start: 1680
-  symbol_count: 3360
-  guard_symbols: 1680
-  dl_guard_symbols: 1680
+  symbol_start: 1360
+  symbol_count: 1995
+  guard_symbols: 635
+  dl_guard_symbols: 635
   bbox_lite:
     enabled: true
     bridge_host: 127.0.0.1
     bridge_port: 19028
-    switch_timeout_ms: 10
+    switch_timeout_ms: 2
     settle_ms: 3
     tx_warmup_ms: 1
   idle_waveform: random_qpsk
@@ -93,7 +93,7 @@ uplink:
   arq_enabled: false
   ue_timing_advance: 63
   tx_channel: 0
-  tx_gain: 40
+  tx_gain: 50
   wire_format_tx: sc16
   tx_antenna: TX/RX
 sync_tracking:
@@ -111,13 +111,13 @@ sync_tracking:
   hardware_sync: false
   desired_peak_pos: 20
 sensing:
-  symbol_stride: 14
+  symbol_stride: 17
   symbol_offset: 3
   receiver: MF
   bi_enabled: false
   backend_processing_enabled: false
-  range_fft_size: 1024
-  doppler_fft_size: 120
+  range_fft_size: 1250
+  doppler_fft_size: 80
 network_output:
   udp_output_ip: 127.0.0.1
   udp_output_port: 50001
