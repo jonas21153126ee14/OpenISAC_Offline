@@ -1,9 +1,11 @@
 #pragma once
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <complex>
 #include <cstdio>
+#include <optional>
 #include <stdexcept>
 #include <vector>
 #include "RadioBackend.hpp"
@@ -52,37 +54,52 @@ public:
         double source_pos = resampler_.source_position();
         resampler_.produce(filtered_, count);
         if (filtered_.empty()) {
-            radio::RxMetadata raw_md;
-            const size_t got = source_->recv(raw_.data(), count + 32 <= raw_.size()
-                ? count + 32 : count, raw_md, timeout, one_packet);
-            const bool discontinuity = raw_md.error_code != radio::RxError::None &&
-                raw_md.error_code != radio::RxError::Timeout;
-            const bool timestamp_gap = have_epoch_ && raw_md.has_time_spec && got > 0 &&
-                std::abs((raw_md.time_spec.get_real_secs() - epoch_s_) * fs_ -
-                         static_cast<double>(consumed_)) > 1.5;
-            if (discontinuity || timestamp_gap || raw_md.out_of_sequence) {
-                if (diagnostics_) {
-                    timestamp_gaps_ += timestamp_gap;
-                    synthesized_overflows_ += raw_md.error_code == radio::RxError::None;
+            if (finite_samples_ && consumed_ == *finite_samples_) {
+                // Flush the interpolation taps at the DL edge without asking the
+                // radio for samples in the guard or UL interval.
+                if (tail_padded_) { md.error_code = radio::RxError::BrokenChain; return 0; }
+                const std::array<radio::sample_t, 32> zeros{};
+                resampler_.append(zeros.data(), zeros.size());
+                tail_padded_ = true;
+                resampler_.produce(filtered_, count);
+            } else {
+                radio::RxMetadata raw_md;
+                size_t request = count + 32 <= raw_.size() ? count + 32 : count;
+                if (finite_samples_) request = std::min(request, *finite_samples_ - consumed_);
+                const size_t got = source_->recv(raw_.data(), request, raw_md, timeout, one_packet);
+                const bool discontinuity = raw_md.error_code != radio::RxError::None &&
+                    raw_md.error_code != radio::RxError::Timeout;
+                const bool timestamp_gap = have_epoch_ && raw_md.has_time_spec && got > 0 &&
+                    std::abs((raw_md.time_spec - epoch_).get_real_secs() * fs_ -
+                             static_cast<double>(consumed_)) > 1.5;
+                if (discontinuity || timestamp_gap || raw_md.out_of_sequence) {
+                    if (diagnostics_) {
+                        timestamp_gaps_ += timestamp_gap;
+                        synthesized_overflows_ += raw_md.error_code == radio::RxError::None;
+                    }
+                    reset_stream();
+                    md = raw_md;
+                    if (md.error_code == radio::RxError::None) md.error_code = radio::RxError::Overflow;
+                    // Never interpolate across a gap. Let the engine recover first.
+                    return 0;
                 }
-                reset_stream();
-                md = raw_md;
-                if (md.error_code == radio::RxError::None) md.error_code = radio::RxError::Overflow;
-                // Never interpolate across a gap. Let the engine recover first.
-                return 0;
+                if (got == 0) { md = raw_md; return 0; }
+                if (!have_epoch_) {
+                    have_epoch_ = raw_md.has_time_spec;
+                    epoch_ = raw_md.time_spec;
+                    if (have_epoch_ && phase_anchor_) {
+                        const double gap = (epoch_ - *phase_anchor_).get_real_secs();
+                        phasor_ *= std::polar(1.0, -6.2831853071795864769 * cfo_ * gap);
+                    }
+                }
+                consumed_ += got;
+                resampler_.append(raw_.data(), got);
+                source_pos = resampler_.source_position();
+                resampler_.produce(filtered_, count);
             }
-            if (got == 0) { md = raw_md; return 0; }
-            if (!have_epoch_) {
-                have_epoch_ = raw_md.has_time_spec;
-                epoch_s_ = raw_md.time_spec.get_real_secs();
-            }
-            consumed_ += got;
-            resampler_.append(raw_.data(), got);
-            source_pos = resampler_.source_position();
-            resampler_.produce(filtered_, count);
         }
         md.has_time_spec = have_epoch_;
-        md.time_spec = radio::TimeSpec(epoch_s_ + source_pos / fs_);
+        md.time_spec = epoch_ + radio::TimeSpec(source_pos / fs_);
         const double step_phase = -6.2831853071795864769 * cfo_ / fs_ *
             (1.0 + sro_ * 1e-6);
         const std::complex<double> step(std::cos(step_phase), std::sin(step_phase));
@@ -95,7 +112,17 @@ public:
         return filtered_.size();
     }
     void issue_stream_cmd(const radio::StreamCmd& cmd) override {
+        const bool timed = cmd.mode == radio::StreamMode::NumSampsAndDone;
+        const bool continue_phase = timed && finite_samples_ && have_epoch_;
+        const auto previous_phase = phasor_;
+        const auto previous_end = epoch_ + radio::TimeSpec(resampler_.source_position() / fs_);
         reset_stream();
+        finite_samples_.reset();
+        if (timed) finite_samples_ = cmd.num_samps;
+        if (continue_phase) {
+            phase_anchor_ = previous_end;
+            phasor_ = previous_phase;
+        }
         source_->issue_stream_cmd(cmd);
     }
 private:
@@ -104,6 +131,8 @@ private:
         filtered_.clear();
         consumed_ = produced_ = 0;
         have_epoch_ = false;
+        tail_padded_ = false;
+        phase_anchor_.reset();
         phasor_ = {1.0, 0.0};
     }
     radio::IRxStreamPtr source_;
@@ -111,8 +140,12 @@ private:
     StreamingResampler resampler_;
     std::vector<radio::sample_t> raw_, filtered_;
     std::atomic<double> target_cfo_{0.0}, target_sro_{0.0};
-    double cfo_ = 0.0, sro_ = 0.0, epoch_s_ = 0.0;
+    double cfo_ = 0.0, sro_ = 0.0;
+    radio::TimeSpec epoch_;
+    std::optional<radio::TimeSpec> phase_anchor_;
     bool have_epoch_ = false;
+    std::optional<size_t> finite_samples_;
+    bool tail_padded_ = false;
     uint64_t consumed_ = 0, produced_ = 0;
     std::complex<double> phasor_{1.0, 0.0};
     bool diagnostics_;

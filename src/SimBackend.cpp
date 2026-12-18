@@ -135,7 +135,7 @@ bool SimRxStream::_apply_pending_start(
     }
     // Receiver starts at an arbitrary point of the BS waveform, independently
     // of RF propagation delay. Returned metadata still names the actual sample.
-    requested_start += _start_offset_samples;
+    if (_mode == StreamMode::StartContinuous) requested_start += _start_offset_samples;
 
     const int64_t current = _ring->absolute_consumed();
     if (current == sim_shm::kShmTimelineUnset) {
@@ -174,6 +174,10 @@ size_t SimRxStream::recv(sample_t* buff, size_t nsamps, RxMetadata& metadata,
         metadata.error_code = RxError::Timeout;
         return 0;
     }
+    if (start_error != RxError::None) {
+        metadata.error_code = start_error;
+        return 0;
+    }
 
     // Absolute shared sample clock: timestamp of the first sample about to be
     // returned after applying any timed-start seek.
@@ -182,13 +186,18 @@ size_t SimRxStream::recv(sample_t* buff, size_t nsamps, RxMetadata& metadata,
 
     // Honor the timeout (like a real USRP) so the caller's loop can re-check its
     // own running flag and shut down even while the hub is still alive.
+    const bool finite = _mode == StreamMode::NumSampsAndDone ||
+                        _mode == StreamMode::NumSampsAndMore;
+    if (finite) nsamps = std::min(nsamps, _remaining_samples);
     const size_t got = _ring->pop_block(buff, nsamps, running, timeout);
+    if (finite) {
+        _remaining_samples -= got;
+        if (_remaining_samples == 0) _streaming = false;
+    }
 
     metadata.has_time_spec = true;
     metadata.time_spec = TimeSpec::from_ticks(first_sample, tick_rate);
-    metadata.error_code = start_error != RxError::None
-        ? start_error
-        : ((got == nsamps) ? RxError::None : RxError::Timeout);
+    metadata.error_code = (got == nsamps) ? RxError::None : RxError::Timeout;
     return got;
 }
 
@@ -201,6 +210,8 @@ void SimRxStream::issue_stream_cmd(const StreamCmd& cmd) {
     }
 
     const double tick_rate = _ctrl->tick_rate() > 0.0 ? _ctrl->tick_rate() : 1.0;
+    _mode = cmd.mode;
+    _remaining_samples = cmd.num_samps;
     _requested_start_sample = cmd.stream_now
         ? static_cast<int64_t>(_ctrl->clock_sample_index())
         : cmd.time_spec.to_ticks(tick_rate);

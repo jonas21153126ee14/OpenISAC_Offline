@@ -2,6 +2,8 @@
 
 BS、UE 均使用支援 dc_guard_bins_per_side 的版本，成對載入同目錄 YAML。
 
+UE 啟用 `downlink.timed_tdd_rx`。首次同步或失鎖重搜時連續 RX，鎖定後依 N310 時間戳只在 DL 開啟定長 RX。Guard 和 UL 停止串流。UE 的整幀 IQ 錄製在未取樣區段填零，`active_window_sample_count` 記錄有效 DL 樣本數。
+
 ## 00 使用 120 kHz SCS
 122.88 MS/s，FFT 1024，固定 CP 73 samples，14 symbols 每 slot，112 symbols 約 0.99987 ms。此為 NR 時序近似。100 MHz 通道採 792 個子載波（66 RB 等量），DC8 再扣除 16 個。保留自訂導頻與 TDD 結構。每段 DL 取 120 筆感測資料。舊版 VMware 測試結果不適用。
 

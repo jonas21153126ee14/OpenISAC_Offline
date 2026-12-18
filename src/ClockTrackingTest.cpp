@@ -10,12 +10,18 @@ public:
     double fs = 30720000.0, frequency = 0.0;
     uint64_t index = 0;
     size_t packet = 4093;
+    uint64_t end = std::numeric_limits<uint64_t>::max();
     size_t num_channels() const override { return 1; }
     size_t max_num_samps() const override { return packet; }
-    void issue_stream_cmd(const radio::StreamCmd&) override { index = 0; }
+    void issue_stream_cmd(const radio::StreamCmd& cmd) override {
+        const bool timed = cmd.mode == radio::StreamMode::NumSampsAndDone;
+        index = timed ? cmd.time_spec.to_ticks(fs) - radio::TimeSpec(23.25).to_ticks(fs) : 0;
+        end = timed ? index + cmd.num_samps : std::numeric_limits<uint64_t>::max();
+    }
     size_t recv(radio::sample_t* out, size_t n, radio::RxMetadata& md,
                 double, bool) override {
         n = std::min(n, packet);
+        n = std::min<uint64_t>(n, end - index);
         md.reset(); md.has_time_spec = true;
         md.time_spec = radio::TimeSpec(23.25 + index / fs);
         for (size_t i = 0; i < n; ++i, ++index)
@@ -23,6 +29,42 @@ public:
         return n;
     }
 };
+
+void test_timed_tone(double ppm) {
+    auto source = std::make_shared<ToneSource>();
+    source->frequency = 5000.0;
+    ClockTrackingRxStream stream(source, source->fs);
+    stream.set_cfo(source->frequency);
+    stream.set_sro(ppm);
+    constexpr size_t dl_samples = 30019;
+    std::vector<radio::sample_t> out(1777);
+    for (const int64_t start : {0, 100000}) {
+        radio::StreamCmd cmd(radio::StreamMode::NumSampsAndDone);
+        cmd.stream_now = false;
+        cmd.time_spec = radio::TimeSpec(23.25) + radio::TimeSpec::from_ticks(start, source->fs);
+        cmd.num_samps = std::ceil(dl_samples * (1.0 + ppm * 1e-6));
+        stream.begin_frame();
+        stream.issue_stream_cmd(cmd);
+        size_t received = 0;
+        while (received < dl_samples) {
+            radio::RxMetadata md;
+            const auto got = stream.recv(out.data(), std::min(out.size(), dl_samples - received), md);
+            require(got > 0 && md.error_code == radio::RxError::None, "timed RX did not complete");
+            if (!received)
+                require(md.time_spec.to_ticks(source->fs) == cmd.time_spec.to_ticks(source->fs),
+                        "timed RX used the wrong clock origin");
+            for (size_t i = 0; i < got; ++i) {
+                const auto sample = received + i;
+                if (sample >= 32 && sample + 32 < dl_samples)
+                    require(std::abs(out[i] - radio::sample_t(1.0f, 0.0f)) < 0.002f,
+                            "timed RX lost NCO phase across the UL gap");
+            }
+            received += got;
+        }
+        require(source->index == source->end, "timed RX did not consume exactly the DL burst");
+    }
+}
+
 void test_tone(double ppm, double cfo) {
     auto source = std::make_shared<ToneSource>();
     const double ratio = 1.0 + ppm * 1e-6;
@@ -98,6 +140,8 @@ int main() {
         test_tone(80.0, -35000.0);
         test_tone(-80.0, 35000.0);
         test_tone(0.0, 5000.0);
+        test_timed_tone(80.0);
+        test_timed_tone(-80.0);
         test_tx();
         require(!finite_clock_value(std::numeric_limits<double>::quiet_NaN()), "NaN gate disabled by fast math");
         require(!finite_clock_value(std::numeric_limits<double>::infinity()), "infinity gate disabled by fast math");

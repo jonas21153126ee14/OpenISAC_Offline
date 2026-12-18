@@ -72,6 +72,8 @@ private:
     std::mutex _stream_mutex;
     bool _streaming = false;
     bool _start_pending = false;
+    StreamMode _mode = StreamMode::StartContinuous;
+    size_t _remaining_samples = 0;
     int64_t _requested_start_sample = 0;
     int _start_offset_samples = 0;
 };

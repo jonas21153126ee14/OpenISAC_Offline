@@ -574,6 +574,16 @@ private:
     }
 
     enum class RxState { SYNC_SEARCH, ALIGNMENT, NORMAL };
+    struct TimedDlRx {
+        int64_t next_tick = -1;
+        double fractional_tick = 0.0;
+        double clock_advance = 0.0;
+        uint64_t windows = 0;
+        uint64_t raw_samples = 0;
+        uint64_t failures = 0;
+        bool active = false;
+    };
+    TimedDlRx _timed_dl_rx; // RX thread only
 
     Config cfg_;
     openisac::offline::RecorderManager _offline_recorder;
@@ -3038,6 +3048,15 @@ private:
         if (cfg_.uplink.bbox_lite_enabled && !uplink_enabled(cfg_)) {
             throw std::runtime_error("BBox Lite mode requires an enabled uplink window.");
         }
+        if (cfg_.downlink.timed_tdd_rx &&
+            (_duplex_layout.mode != DuplexMode::TDD || !_duplex_layout.uplink_enabled ||
+             _duplex_layout.ul_start == 0 ||
+             _duplex_layout.ul_start + _duplex_layout.ul_count + _duplex_layout.dl_guard !=
+                 _duplex_layout.num_symbols ||
+             uplink_self_channel_debug_enabled(cfg_))) {
+            throw std::runtime_error("downlink.timed_tdd_rx requires one leading TDD DL window "
+                                     "and no UL self-channel capture.");
+        }
         if (uplink_enabled(cfg_)) {
             _init_uplink_tx();
         }
@@ -3849,6 +3868,7 @@ private:
 
         issue_start(stream_start_time);
         _rx_stream_started.store(true, std::memory_order_release);
+        bool timed_rx_failed = false;
 
         while (running_.load()) {
             const bool tx_requested_restart =
@@ -3857,7 +3877,7 @@ private:
                  _handled_ul_tx_error_count.load(std::memory_order_relaxed));
             const bool stream_restart_requested =
                 _stream_restart_requested.exchange(false, std::memory_order_acq_rel);
-            if (stream_restart_requested || tx_requested_restart) {
+            if (stream_restart_requested || tx_requested_restart || timed_rx_failed) {
                 uint64_t restart_epoch = 0;
                 if (stream_restart_requested) {
                     restart_epoch =
@@ -3888,6 +3908,9 @@ private:
                         std::memory_order_relaxed);
                 }
                 issue_stop();
+                _timed_dl_rx.active = false;
+                _timed_dl_rx.next_tick = -1;
+                timed_rx_failed = false;
                 stream_start_time = _next_timed_stream_start();
                 _reset_receive_state_after_stream_restart(restart_epoch);
                 if (_uplink_tx && stream_start_time.get_real_secs() > 0.0) {
@@ -3926,6 +3949,34 @@ private:
                 continue;
             }
 
+            const auto rx_state = state_.load(std::memory_order_acquire);
+            if (cfg_.downlink.timed_tdd_rx && _timed_dl_rx.next_tick >= 0) {
+                if (rx_state == RxState::SYNC_SEARCH) {
+                    // Reacquire once the DL timing is lost. Keep the existing
+                    // UL-TX time origin for the next alignment.
+                    _timed_dl_rx.active = false;
+                    _timed_dl_rx.next_tick = -1;
+                    rx_stream_->issue_stream_cmd(radio::StreamCmd(radio::StreamMode::StartContinuous));
+                } else {
+                    const bool starting_timed_rx = !_timed_dl_rx.active;
+                    if (starting_timed_rx) {
+                        issue_stop();
+                        if (!radio_is_sim(cfg_)) {
+                            // A continuous UHD stream can still have packets in flight.
+                            std::array<radio::sample_t, 8192> pending;
+                            while (running_.load(std::memory_order_relaxed) &&
+                                   rx_stream_->recv(pending.data(), pending.size(), md, 0.002) > 0) {}
+                        }
+                        _timed_dl_rx.active = true;
+                    }
+                    timed_rx_failed = running_.load(std::memory_order_relaxed) &&
+                        !_receive_timed_dl(md, starting_timed_rx) &&
+                        running_.load(std::memory_order_relaxed);
+                    if (timed_rx_failed) ++_timed_dl_rx.failures;
+                    continue;
+                }
+            }
+
             switch (state_.load()) {
             case RxState::SYNC_SEARCH:
                 handle_sync_search(md);
@@ -3940,6 +3991,11 @@ private:
         }
 
         issue_stop();
+        if (cfg_.downlink.timed_tdd_rx) {
+            LOG_G_INFO_M(Radio) << "[UE timed DL RX] completed_windows=" << _timed_dl_rx.windows
+                << " raw_samples=" << _timed_dl_rx.raw_samples
+                << " failed_windows=" << _timed_dl_rx.failures;
+        }
     }
 
     bool _pre_sync_capture_enabled() const noexcept {
@@ -4201,6 +4257,7 @@ private:
         }
         size_t received = 0;
         int64_t frame_time_ns = -1;
+        int64_t first_tick = -1;
         while (received < total_read && running_.load()) {
             const size_t got = rx_stream_->recv(&temp_buf[received], total_read - received, md);
             bool restart_read = false;
@@ -4209,6 +4266,7 @@ private:
             }
             if (received == 0 && got > 0) {
                 frame_time_ns = metadata_time_to_ns(md);
+                if (md.has_time_spec) first_tick = md.time_spec.to_ticks(cfg_.rf_sampling.sample_rate);
             }
             received += got;
         }
@@ -4235,6 +4293,7 @@ private:
         frame.csi_rx_gain_db = std::numeric_limits<double>::quiet_NaN();
         frame.csi_received_steady_ms = 0.0;
         frame.Alignment = alignment_samples;
+        frame.timed_dl_sample_count = 0;
         if (_clock_rx) {
             frame.clock_cfo_hz = _clock_rx->applied_cfo();
             frame.clock_sro_ppm = _clock_rx->applied_sro();
@@ -4336,6 +4395,14 @@ private:
 //        LOG_G_INFO_M(Root) << "Alignment done, moving "<< discard_samples_<< " samples" << std::endl;
 //        LOG_G_INFO_M(Root) <<  discard_samples_<< std::endl;
         _set_uplink_waveform_enabled(true);
+        if (cfg_.downlink.timed_tdd_rx && first_tick >= 0) {
+            const double step = _clock_rx ? 1.0 + _clock_rx->applied_sro() * 1e-6 : 1.0;
+            const double advance = total_read * step;
+            const int64_t ticks = std::llround(advance);
+            _timed_dl_rx.next_tick = first_tick + ticks;
+            _timed_dl_rx.fractional_tick = advance - ticks;
+            _timed_dl_rx.clock_advance = 0.0;
+        }
         state_ = RxState::NORMAL;
         _pre_sync_normal_observed.store(true, std::memory_order_release);
         if (_offline_recorder.enabled()) {
@@ -4352,14 +4419,68 @@ private:
             << "[UE] receiver state NORMAL; downlink and uplink payload traffic may start.";
     }
 
+    bool _receive_timed_dl(radio::RxMetadata& md, bool starting) {
+        int32_t alignment = 0;
+        auto expected = RxState::ALIGNMENT;
+        if (state_.compare_exchange_strong(expected, RxState::NORMAL, std::memory_order_acq_rel)) {
+            alignment = discard_samples_.load(std::memory_order_relaxed);
+        } else if (expected != RxState::NORMAL) {
+            return true; // The collector requested reacquisition.
+        }
+        if (_clock_rx) _clock_rx->begin_frame();
+        const double step = _clock_rx ? 1.0 + _clock_rx->applied_sro() * 1e-6 : 1.0;
+        const double rate = cfg_.rf_sampling.sample_rate;
+        const size_t dl_samples = _duplex_layout.ul_start * (cfg_.ofdm.fft_size + cfg_.ofdm.cp_length);
+        const size_t raw_samples = static_cast<size_t>(std::ceil(dl_samples * step));
+        const double frame_ticks = cfg_.samples_per_frame() * step;
+        const double shift = alignment * step + _timed_dl_rx.fractional_tick;
+        int64_t tick = _timed_dl_rx.next_tick + std::llround(shift);
+        double remainder = shift - std::llround(shift);
+        if (starting) {
+            // Continuous acquisition can already have prefetched a few samples
+            // of the next frame. Arm the following DL on the same time grid.
+            const double periods = radio_is_sim(cfg_) ? 1.0 : std::max(1.0, std::ceil(
+                (radio_time_now().to_ticks(rate) + std::llround(rate * 0.001) - tick) / frame_ticks));
+            const double skip = periods * frame_ticks + remainder;
+            tick += std::llround(skip);
+            remainder = skip - std::llround(skip);
+            _timed_dl_rx.clock_advance += std::llround(skip) - periods * cfg_.samples_per_frame();
+        }
+        radio::StreamCmd cmd(radio::StreamMode::NumSampsAndDone);
+        cmd.stream_now = false;
+        cmd.time_spec = radio::TimeSpec::from_ticks(tick, rate);
+        cmd.num_samps = raw_samples;
+        try {
+            rx_stream_->issue_stream_cmd(cmd);
+        } catch (const std::exception& e) {
+            LOG_RT_WARN_M(Radio) << "[UE timed DL RX] stream command failed: " << e.what();
+            return false;
+        }
+        if (!handle_normal_rx(md, tick, alignment)) return false;
+
+        const double interval = frame_ticks + remainder;
+        const int64_t ticks = std::llround(interval);
+        _timed_dl_rx.next_tick = tick + ticks;
+        _timed_dl_rx.fractional_tick = interval - ticks;
+        _timed_dl_rx.clock_advance += ticks - static_cast<int64_t>(cfg_.samples_per_frame());
+        ++_timed_dl_rx.windows;
+        _timed_dl_rx.raw_samples += raw_samples;
+        if (starting || _timed_dl_rx.windows <= 5) {
+            LOG_RT_INFO_M(Radio) << "[UE timed DL RX] start_tick=" << tick
+                << " raw_samples=" << raw_samples << " next_tick=" << _timed_dl_rx.next_tick;
+        }
+        return true;
+    }
+
     /**
      * @brief Handle Normal Reception State.
      * 
      * Reads complete frames of aligned samples and pushes them to the frame queue
      * for processing.
      */
-    void handle_normal_rx(radio::RxMetadata& md) {
-        if (_clock_rx) _clock_rx->begin_frame();
+    bool handle_normal_rx(radio::RxMetadata& md, int64_t expected_tick = -1, int32_t alignment = 0) {
+        const bool timed = expected_tick >= 0;
+        if (_clock_rx && !timed) _clock_rx->begin_frame();
         const bool do_latency_profile =
             LOG_MOD_ON(DemodProfiling);
         // Acquire pre-allocated RX frame from pool
@@ -4368,12 +4489,13 @@ private:
         frame.fast_plan_announcement.reset();
         frame.csi_rx_gain_db = std::numeric_limits<double>::quiet_NaN();
         frame.csi_received_steady_ms = 0.0;
-        frame.Alignment = 0;
+        frame.Alignment = alignment;
         const auto csi_gain_start = _reported_rx_gain.load(std::memory_order_acquire);
         if (_clock_rx) {
             frame.clock_cfo_hz = _clock_rx->applied_cfo();
             frame.clock_sro_ppm = _clock_rx->applied_sro();
-            frame.clock_advance_samples = _clock_rx->clock_advance_samples();
+            frame.clock_advance_samples = timed ? _timed_dl_rx.clock_advance
+                                                : _clock_rx->clock_advance_samples();
         }
         frame.usrp_time_ns = -1;
         frame.host_enqueue_time_ns = 0;
@@ -4384,10 +4506,12 @@ private:
         const bool process_at_dl_end = (cfg_.power_control.fast_dl_profiles || cfg_.power_control.phase4.fast_dynamic_control) &&
             !_bistatic_sensing_channel && !uplink_self_channel_debug_enabled(cfg_) &&
             !_offline_recorder.config().wants_raw_iq() && !_offline_recorder.config().wants_grid();
-        const size_t receive_limit = process_at_dl_end
+        const size_t receive_limit = (timed || process_at_dl_end)
             ? _duplex_layout.ul_start * (cfg_.ofdm.fft_size + cfg_.ofdm.cp_length)
             : frame_samples;
+        frame.timed_dl_sample_count = timed ? receive_limit : 0;
         bool read_plan_prefix = false;
+        unsigned empty_reads = 0;
         while (received < receive_limit && running_.load()) {
             const size_t prefix_limit = read_plan_prefix ? _fast_plan_prefix_samples : _fast_header_prefix_samples;
             const size_t read_limit = received < prefix_limit ? std::min(receive_limit, prefix_limit) : receive_limit;
@@ -4398,6 +4522,17 @@ private:
             );
             bool restart_read = false;
             if (_handle_rx_metadata_error(md, "normal", &restart_read) && restart_read) {
+                break;
+            }
+            if (timed && got == 0 && ++empty_reads >= 50) break;
+            if (got > 0) empty_reads = 0;
+            if (timed && got > 0 && (received == 0 || !_clock_rx) &&
+                (!md.has_time_spec || md.time_spec.to_ticks(cfg_.rf_sampling.sample_rate) !=
+                    expected_tick + static_cast<int64_t>(received))) {
+                LOG_RT_WARN_M(Sync) << "[UE timed DL RX] unexpected timestamp at sample " << received
+                    << " expected_tick=" << expected_tick + static_cast<int64_t>(received)
+                    << " received_tick=" << (md.has_time_spec
+                        ? md.time_spec.to_ticks(cfg_.rf_sampling.sample_rate) : -1);
                 break;
             }
             if (received == 0 && got > 0) {
@@ -4442,15 +4577,16 @@ private:
             if (do_latency_profile) {
                 frame.host_enqueue_time_ns = host_now_ns();
             }
-            if (process_at_dl_end)
+            if (receive_limit < frame_samples)
                 std::fill(frame.frame_data.begin() + receive_limit, frame.frame_data.end(), std::complex<float>{});
             if (!frame_queue_.try_push(std::move(frame))) {
                 if (running_.load(std::memory_order_relaxed)) {
                     LOG_RT_WARN_HZ(5) << "RX frame queue full, dropping newest frame";
                 }
                 _rx_frame_pool.release(std::move(frame));
+                if (timed && alignment != 0) return false;
             }
-            if (process_at_dl_end) {
+            if (process_at_dl_end && !timed) {
                 // Keep radio time aligned while the demodulator processes the DL prefix.
                 std::array<std::complex<float>, 8192> scratch;
                 while (received < frame_samples && running_.load(std::memory_order_relaxed)) {
@@ -4462,14 +4598,16 @@ private:
                     received += n;
                 }
             }
+            return true;
         } else {
             if (received > 0 && running_.load(std::memory_order_relaxed)) {
                 LOG_RT_WARN_HZ_M(Recovery, 5)
                     << "UE normal RX read ended early; dropping partial frame"
                     << ": received_samples=" << received
-                    << ", expected_samples=" << cfg_.samples_per_frame();
+                    << ", expected_samples=" << receive_limit;
             }
             _rx_frame_pool.release(std::move(frame));
+            return false;
         }
     }
 
@@ -5369,6 +5507,7 @@ private:
             }
             capture.channel_estimator = "sync_lmmse_midframe_ls";
             capture.channel_stage = "pre_equalizer";
+            capture.active_window_sample_count = result.frame.timed_dl_sample_count;
             if (_offline_recorder.config().wants_raw_iq()) {
                 capture.artifacts.raw_iq.assign(
                     result.frame.frame_data.begin(),

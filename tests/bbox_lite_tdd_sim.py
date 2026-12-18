@@ -40,6 +40,7 @@ def main():
                         help="Use a 160-symbol, 60-ms frame for combined sensing/TDD simulation")
     args = parser.parse_args()
     args.build = args.build.resolve()
+    args.output = args.output.resolve()
     args.output.mkdir(parents=True, exist_ok=False)
     configs = {}
     session = f"bbox_tdd_{os.getpid()}"
@@ -47,8 +48,9 @@ def main():
         source = args.bs_config if role == "BS" else args.ue_config
         cfg = yaml.safe_load(source.read_text(encoding="utf-8"))
         cfg["radio"]["radio_backend"] = "sim"
-        cfg["rf_sampling"]["sample_rate"] = args.sample_rate
-        cfg["rf_sampling"]["bandwidth"] = args.sample_rate
+        if cfg["rf_sampling"]["sample_rate"] != args.sample_rate:
+            cfg["rf_sampling"]["sample_rate"] = args.sample_rate
+            cfg["rf_sampling"]["bandwidth"] = args.sample_rate
         if args.vm_fast_frame:
             if (abs(args.sample_rate - 3072000) > 1 or
                     cfg["ofdm_frame"]["fft_size"] != 1024 or
@@ -90,7 +92,8 @@ def main():
         cfg["uplink"]["ue_timing_advance"] = 0
         for channel in cfg.get("sensing", {}).get("rx_channels", []):
             channel["alignment"] = 0
-        cfg.setdefault("sync_tracking", {})["independent_clock_tracking"] = False
+        if not cfg["downlink"].get("timed_tdd_rx", False):
+            cfg.setdefault("sync_tracking", {})["independent_clock_tracking"] = False
         cfg["simulation"] = dict(
             session=session, enable_comm_rx=True,
             enable_sensing_rx=bool(cfg.get("sensing", {}).get("rx_channel_count", 0)),
@@ -139,8 +142,13 @@ def main():
     payloads = {"DL": b"BBOX_TDD_DOWNLINK" + bytes(range(128)),
                 "UL": b"BBOX_TDD_UPLINK" + bytes(range(128))}
     try:
-        commands = [
-            ("BBoxBridge", [sys.executable, str(ROOT / "scripts" / "bbox_lite_bridge.py"), "--mock"]),
+        bridge = str(ROOT / "scripts" / "bbox_lite_bridge.py")
+        commands = [("BBoxBridge", [sys.executable, bridge, "--mock"])]
+        bbox_one = configs["BS"]["uplink"].get("bbox_one", {})
+        if bbox_one.get("enabled", False):
+            commands.append(("BBoxOneBridge", [sys.executable, bridge, "--mock",
+                "--device-model", "one", "--listen-port", str(bbox_one.get("bridge_port", 19029))]))
+        commands += [
             ("ChannelSimulator", [str(args.build / "ChannelSimulator")]),
             ("BS", [str(args.build / "BS")]),
             ("UE", [str(args.build / "UE")]),
@@ -192,12 +200,17 @@ def main():
     expected_ul_freq = configs["BS"]["uplink"].get(
         "rx_center_freq", configs["BS"]["downlink"]["center_freq"])
     ul_tune = re.search(r"Uplink RX channel (\d+) center=([0-9.eE+-]+)", bs_log)
+    if configs["BS"]["sensing"].get("shared_tdd_rx", False):
+        ul_tune = re.search(r"uplink receive enabled on RX ch (\d+) @ ([0-9.eE+-]+) Hz", bs_log)
     if (ul_tune is None or
             int(ul_tune.group(1)) != configs["BS"]["uplink"]["rx_channel"] or
             abs(float(ul_tune.group(2)) - expected_ul_freq) > 1):
         raise SystemExit("BS uplink RX channel/frequency mismatch")
     for channel in configs["BS"].get("sensing", {}).get("rx_channels", []):
-        pattern = rf"Sensing RX channel {channel['usrp_channel']} center=([0-9.eE+-]+)"
+        if configs["BS"]["sensing"].get("shared_tdd_rx", False):
+            pattern = rf"Shared TDD RX channel {channel['usrp_channel']} @ ([0-9.eE+-]+) Hz"
+        else:
+            pattern = rf"Sensing RX channel {channel['usrp_channel']} center=([0-9.eE+-]+)"
         match = re.search(pattern, bs_log)
         expected = channel.get("center_freq", configs["BS"]["downlink"]["center_freq"])
         if match is None or abs(float(match.group(1)) - expected) > 1:
@@ -209,6 +222,26 @@ def main():
         )
         if "communication_csi_feedback_received_bs" not in events:
             raise SystemExit("BS did not accept UE downlink CSI feedback")
+    if configs["UE"]["downlink"].get("timed_tdd_rx", False):
+        ue_log = (args.output / "UE.log").read_text(encoding="utf-8")
+        windows = re.findall(
+            r"\[UE timed DL RX\] start_tick=(\d+) raw_samples=(\d+) next_tick=(\d+)", ue_log)
+        summary = re.search(
+            r"completed_windows=(\d+) raw_samples=(\d+) failed_windows=(\d+)", ue_log)
+        ue = configs["UE"]
+        symbol_samples = ue["ofdm_frame"]["fft_size"] + ue["ofdm_frame"]["cp_length"]
+        dl_samples = ue["uplink"]["symbol_start"] * symbol_samples
+        frame_samples = ue["ofdm_frame"]["num_symbols"] * symbol_samples
+        # The clock tracker may scale both lengths by the estimated SRO.
+        tolerance = max(1, int(frame_samples * ue.get("sync_tracking", {}).get(
+            "clock_max_sro_ppm", 0.0) * 1e-6) + 1)
+        if (summary is None or int(summary[1]) < 5 or int(summary[3]) != 0 or
+                len(windows) < 5 or any(
+                    abs(int(count) - dl_samples) > tolerance or
+                    abs(int(next_tick) - int(start) - frame_samples) > tolerance
+                    for start, count, next_tick in windows)):
+            raise SystemExit("DL-only timed RX window validation failed; inspect UE.log")
+        print(f"Timed DL RX windows={summary[1]}, raw samples={summary[2]}, failed={summary[3]}")
     modes = re.findall(r"BBox Lite mode=(TX|RX)", bridge_log)
     print(f"DL packets={received['DL']}, UL packets={received['UL']}, "
           f"BBox TX={bridge_log.count('mode=TX')}, RX={bridge_log.count('mode=RX')}")

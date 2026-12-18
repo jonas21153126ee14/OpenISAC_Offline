@@ -67,6 +67,7 @@ power_control:
 downlink:
   center_freq: 3500000000
   rx_wire_format: sc16
+  timed_tdd_rx: true
   rx_channel: 0
   rx_antenna: TX/RX
   equalizer_mode: mmse

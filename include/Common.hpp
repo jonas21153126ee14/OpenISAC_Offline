@@ -1189,6 +1189,7 @@ struct DownlinkConfig {
     size_t rx_channel = 0;             // UE downlink RX channel index
     std::string rx_antenna = "";       // UE RX port, e.g. TX/RX on N310
     std::string rx_wire_format = "sc16"; // UE downlink RX wire format
+    bool timed_tdd_rx = false; // UE: acquire continuously, then receive timed DL bursts
     EqualizerConfig equalizer;
 };
 
@@ -4931,6 +4932,7 @@ inline bool load_ue_config_from_yaml(Config& cfg, const std::string& filepath) {
 
         config_detail::load_value(downlink, "center_freq", cfg.downlink.center_freq);
         config_detail::load_value(downlink, "rx_wire_format", cfg.downlink.rx_wire_format);
+        config_detail::load_value(downlink, "timed_tdd_rx", cfg.downlink.timed_tdd_rx);
         config_detail::load_value(downlink, "rx_channel", cfg.downlink.rx_channel);
         config_detail::load_value(downlink, "rx_antenna", cfg.downlink.rx_antenna);
         config_detail::load_value(downlink, "equalizer_mode", cfg.downlink.equalizer.equalizer_mode);
@@ -5309,6 +5311,7 @@ inline int64_t metadata_time_to_ns(const uhd::rx_metadata_t& md) {
  * Contains the raw time-domain samples of a received OFDM frame and alignment information.
  */
 struct RxFrame {
+    size_t timed_dl_sample_count = 0;
     std::optional<std::uint8_t> fast_profile_tag;
     std::optional<openisac::power_control::Phase4Message> fast_plan_announcement;
     double csi_rx_gain_db = std::numeric_limits<double>::quiet_NaN();
