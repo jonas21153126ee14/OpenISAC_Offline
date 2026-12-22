@@ -4114,7 +4114,7 @@ private:
                         // Cheap retransmit: push pre-encoded QPSK directly
                         AlignedIntVector retrans = _data_packet_pool.acquire();
                         retrans.assign(entry.encoded_qpsk.begin(), entry.encoded_qpsk.end());
-                        EncodedPacket queued_retransmission;
+                        EncodedPacket queued_retransmission{};
                         queued_retransmission.mixed_payload =
                             power_control_fixed_mode_enabled(
                                 _cfg.power_control);

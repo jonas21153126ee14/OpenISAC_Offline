@@ -7194,7 +7194,7 @@ private:
         // Pipeline depth cushions workers — cooperative backoff is acceptable.
         SPSCBackoff backoff;
         while (running_.load(std::memory_order_acquire)) {
-            CpuDemodTask task;
+            CpuDemodTask task{};
             if (!slot.task_queue.try_pop(task)) {
                 backoff.pause();
                 continue;

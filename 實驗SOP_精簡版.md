@@ -14,6 +14,57 @@
 - [ ] 完成 N310 基線後再接入 UD Box／BBox。核對額外供電、控制 LAN、IF／RF、波束、Guard 與接收功率，重做 alignment 和 UL timing。
 - [ ] 先啟動 BS One 橋接 19029、UE Lite 橋接 19028，再啟動 UE 與 BS。驗證切換、UL 解碼、CSI 回報及計畫生效。One-shot 固定同一方案後量測，Realtime 核對多次更新。見詳細版第 6 節。
 
+## 常用指令
+
+各段從專案根目錄開新終端執行。純 N310 跳過橋接。
+
+### 1. Build（兩台 PC 各自執行）
+
+~~~bash
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DAFF3CT_ROOT=/opt/aff3ct
+cmake --build build --parallel
+~~~
+
+建置後將本輪配對設定分別放到 UE PC 的 `build/UE.yaml` 和 BS PC 的 `build/BS.yaml`。1216 One_Shot 使用 `config/1216/02_1_One_Shot/`。
+
+### 2. TMYTEK 橋接（先設定設備頻率，兩端橋接保持執行）
+
+~~~bash
+# BS PC｜BBox One
+read -rp 'BBox One 序號：' BS_ONE_SERIAL
+.venv/bin/python scripts/bbox_lite_bridge.py \
+  --device-model one --serial "$BS_ONE_SERIAL" --skip-frequency --listen-port 19029
+~~~
+
+~~~bash
+# UE PC｜BBox Lite
+read -rp 'BBox Lite 序號：' UE_LITE_SERIAL
+.venv/bin/python scripts/bbox_lite_bridge.py \
+  --device-model lite --serial "$UE_LITE_SERIAL" --skip-frequency --listen-port 19028
+~~~
+
+### 3. 先啟動 UE，再啟動 BS
+
+~~~bash
+# UE PC
+cd build && ./UE > UE.log 2>&1
+~~~
+
+~~~bash
+# BS PC
+cd build && ./BS > BS.log 2>&1
+~~~
+
+### 4. One_Shot 控制台（BS PC 另開終端）
+
+~~~bash
+cd build && ../.venv/bin/python ../scripts/one_shot_panel.py --bs-config BS.yaml
+~~~
+
+開始收集 CSI → 求解成功 → 上傳控制計畫 → 確認兩端相同 plan ID 生效 → 開始正式量測。
+
+## 現場紀錄
+
 | 現場欄位 | 本輪填寫 |
 | --- | --- |
 | 日期、場景、對照組、唯一變因、通過門檻 | |
