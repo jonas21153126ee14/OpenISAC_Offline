@@ -93,6 +93,40 @@ void set_candidate_metrics(Phase3PlanCandidate& candidate, const Phase3BsConfig&
 
 } // namespace
 
+bool check_one_shot_backoff(Phase3PlanCandidate& candidate,
+    const Phase3BsConfig& config, double scale) {
+    auto& csi = candidate.csi;
+    auto& result = candidate.optimization;
+    const auto& plan = result.plan;
+    const auto n = plan.power_linear.size();
+    if (!(scale > 0) || !std::isfinite(scale) || !n ||
+        csi.unit_scale_snr.size() != n || csi.channel_power_gains.size() != n ||
+        plan.constellation_ids.size() != n || result.ber_minimum_power.size() != n)
+        throw std::invalid_argument("invalid one-shot TX scale or CSI dimensions");
+    csi.candidate_scale_floor = scale;
+    for (std::size_t k = 0; k < n; ++k)
+        csi.channel_power_gains[k] = csi.unit_scale_snr[k] * scale * scale;
+    const auto& bins = config.allocation_subcarriers;
+    const auto count = bins.empty() ? n : bins.size();
+    bool passed = true;
+    double sum = 0;
+    csi.minimum_gain = std::numeric_limits<double>::infinity();
+    csi.maximum_gain = 0;
+    for (std::size_t i = 0; i < count; ++i) {
+        const auto k = bins.empty() ? i : bins[i];
+        const double snr = csi.channel_power_gains.at(k);
+        const double required = minimum_power_for_ber(
+            plan.constellation_ids[k], snr, plan.ber_threshold, 1.0);
+        result.ber_minimum_power[k] = required;
+        if (!(plan.power_linear[k] + 1e-8 >= required)) passed = false;
+        sum += snr;
+        csi.minimum_gain = std::min(csi.minimum_gain, snr);
+        csi.maximum_gain = std::max(csi.maximum_gain, snr);
+    }
+    csi.normalized_mean_gain = sum / count;
+    return passed;
+}
+
 void apply_phase3_tx_reference_scale(Phase3PlanCandidate& candidate,
     const Phase3BsConfig& config, double reference_scale) {
     if (!(reference_scale > 0.0) || !std::isfinite(reference_scale))

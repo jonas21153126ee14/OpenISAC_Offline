@@ -38,6 +38,33 @@ int main(){try {
     }
     Phase2OptimizerConfig cfg;cfg.average_power=1;cfg.peak_power=4;cfg.minimum_average_rate=2;
     cfg.bilevel_max_iterations=100;cfg.dual_search_power_samples=41;cfg.dual_search_rate_samples=31;
+    {
+        auto diagnostic = cfg;
+        diagnostic.peak_power = 2;
+        diagnostic.communication_noise = 1;
+        diagnostic.allowed_constellations = {ConstellationId::Qpsk, ConstellationId::Qam16};
+        const double q = required_symbol_snr(ConstellationId::Qpsk, diagnostic.ber_threshold);
+        const double q16 = required_symbol_snr(ConstellationId::Qam16, diagnostic.ber_threshold);
+        const auto failure = [&](std::vector<double> gains) -> std::string {
+            try {
+                (void)optimize_frequency_selective_allocation(gains, SensingFilterMode::MatchedFilter, diagnostic);
+            } catch (const std::runtime_error& e) { return e.what(); }
+            throw std::runtime_error("expected infeasible allocation");
+        };
+        const auto peak = failure({q/3, q/4, q});
+        require(peak.find("blocked_bins=2/3") != std::string::npos &&
+                peak.find("allocation_index=1") != std::string::npos, "worst bin and total blocked");
+        require(failure({q/1.2,q/1.2}).find("BER_minimum_exceeds_total_power") != std::string::npos,
+                "aggregate BER budget diagnosis");
+        diagnostic.minimum_average_rate = 4;
+        require(failure({q,q}).find("rate_unreachable_under_power_limit") != std::string::npos,
+                "peak-limited rate diagnosis");
+        require(failure({q16/1.5,q16/1.5}).find("target_rate_exceeds_total_power") != std::string::npos,
+                "joint rate and power diagnosis");
+        diagnostic.uniform_power = true;
+        require(failure({q/1.5,q}).find("uniform_power_exceeded") != std::string::npos,
+                "uniform power diagnosis");
+    }
     AllocationPlan plan;plan.plan_id=1;plan.average_power=1;plan.peak_power=4;plan.minimum_average_rate=2;
     plan.coherent_symbols=16;plan.constellation_ids.assign(16,ConstellationId::Qpsk);plan.power_linear.assign(16,1);
     plan.sensing_mode=SensingFilterMode::ReciprocalFilter;

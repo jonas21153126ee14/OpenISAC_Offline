@@ -838,11 +838,49 @@ private:
         return _cfg.power_control.mode == PowerControlMode::OneShot;
     }
 
+    std::string _csi_failure_summary(
+        const openisac::power_control::Phase3CsiSnapshot* csi) const {
+        if (!csi) return "csi_observations=0, csi_unavailable";
+        std::ostringstream out;
+        out << "csi_observations=" << csi->observation_count;
+        if (csi->communication_source ==
+            openisac::power_control::CommunicationCsiSource::DownlinkFeedback) {
+            out << ", token=" << csi->feedback_token
+                << ", latest_group_gain_min=" << csi->feedback_gain_min
+                << ", latest_group_gain_mean=" << csi->feedback_gain_mean
+                << ", latest_group_gain_max=" << csi->feedback_gain_max
+                << ", latest_noise_power=" << csi->measurement_noise
+                << ", tx_scale=" << csi->candidate_scale_floor
+                << ", effective_snr_min=" << csi->minimum_gain
+                << ", effective_snr_mean=" << csi->normalized_mean_gain
+                << ", effective_snr_max=" << csi->maximum_gain;
+        }
+        out << ", csi_raw_min=" << csi->raw_minimum_gain
+            << ", csi_raw_mean=" << csi->raw_mean_gain
+            << ", csi_raw_max=" << csi->raw_maximum_gain;
+        return out.str();
+    }
+
+    void _fail_one_shot_collection_locked(const char* reason) {
+        const auto& comm = _phase3_latest_communication_csi;
+        std::ostringstream detail;
+        detail << "reason=" << reason << ", comm_count=" << _one_shot_communication_count
+               << ", sensing_count=" << _one_shot_sensing_count
+               << ", sensing_required=" << _cfg.power_control.phase3.use_monostatic_csi
+               << ", required=" << _cfg.power_control.phase3.csi_min_observations
+               << ", " << _csi_failure_summary(comm ? &*comm : nullptr);
+        _one_shot_state.store(OneShotState::CollectionFailed);
+        openisac::offline::RecorderEvent event;
+        event.event = "one_shot_collection_failed";
+        event.detail = detail.str();
+        _offline_recorder.emit_event(std::move(event));
+        LOG_G_WARN_M(Sensing) << "[OneShot] CSI collection failed: " << detail.str();
+    }
+
     void _update_one_shot_timeout_locked(double now) {
         const auto state = _one_shot_state.load();
         if (state == OneShotState::Collecting && now > _one_shot_deadline_ms) {
-            LOG_G_WARN_M(Sensing) << "[OneShot] CSI collection timed out";
-            _one_shot_state.store(OneShotState::CollectionFailed);
+            _fail_one_shot_collection_locked("CSI collection timed out");
         } else if ((state == OneShotState::Uploading || state == OneShotState::Acknowledged) &&
                    now > _one_shot_deadline_ms) {
             _phase4_plan_controller->expire_candidate(_next_tx_frame_seq.load());
@@ -980,7 +1018,9 @@ private:
             if(f.probe.token<=_csi_last_accepted_token) throw std::runtime_error("csi_duplicate_or_out_of_order");
             const auto it=_csi_tx_history.find(f.probe.token);
             if(it==_csi_tx_history.end()) throw std::runtime_error("csi_unknown_or_unsent_probe");
-            const double now=csi_steady_ms(), floor=_feedback_scale_floor();
+            const bool measured_first = _one_shot() && !_cfg.power_control.fast_dl_profiles;
+            const double now=csi_steady_ms();
+            const double floor=measured_first ? it->second.reference_scale : _feedback_scale_floor();
             Phase3CsiSnapshot snapshot;
             auto feedback_config = _cfg.power_control.phase3.communication_csi;
             feedback_config.use_transmitted_profile = _cfg.power_control.fast_dl_profiles;
@@ -1037,16 +1077,20 @@ private:
                 if (_one_shot()) {
                     if (_one_shot_state.load() != OneShotState::Collecting ||
                         snapshot.measured_steady_ms < _one_shot_started_ms) return;
+                    snapshot.unit_scale_snr = snapshot.channel_power_gains;
+                    for (auto& snr : snapshot.unit_scale_snr) snr /= floor * floor;
                     if (_phase3_latest_communication_csi) {
                         const auto& previous = *_phase3_latest_communication_csi;
                         if (previous.measurement_rx_gain_db != snapshot.measurement_rx_gain_db ||
                             previous.measurement_tx_gain_db != snapshot.measurement_tx_gain_db) {
-                            _one_shot_state.store(OneShotState::CollectionFailed);
+                            _fail_one_shot_collection_locked("RX or TX gain changed between probes");
                             return;
                         }
                         for (size_t k = 0; k < snapshot.channel_power_gains.size(); ++k) {
                             snapshot.channel_power_gains[k] = std::min(snapshot.channel_power_gains[k],
                                 previous.channel_power_gains[k]);
+                            snapshot.unit_scale_snr[k] = std::min(snapshot.unit_scale_snr[k],
+                                previous.unit_scale_snr.at(k));
                         }
                     }
                     snapshot.observation_count = ++_one_shot_communication_count;
@@ -1056,8 +1100,13 @@ private:
                 double maximum = 0.0;
                 double sum = 0.0;
                 size_t active_count = 0;
+                snapshot.feedback_gain_min = std::numeric_limits<double>::infinity();
                 for (size_t k = 0; k < snapshot.channel_power_gains.size(); ++k) {
                     if (!ofdm_subcarrier_active(_cfg.ofdm, k)) continue;
+                    const double h2 = f.group_power_gains.at(k / f.probe.group_size);
+                    snapshot.feedback_gain_min = std::min(snapshot.feedback_gain_min, h2);
+                    snapshot.feedback_gain_max = std::max(snapshot.feedback_gain_max, h2);
+                    snapshot.feedback_gain_mean += h2;
                     const double gain = snapshot.channel_power_gains[k];
                     minimum = std::min(minimum, gain);
                     maximum = std::max(maximum, gain);
@@ -1067,6 +1116,7 @@ private:
                 snapshot.minimum_gain = snapshot.raw_minimum_gain = minimum;
                 snapshot.maximum_gain = snapshot.raw_maximum_gain = maximum;
                 snapshot.raw_mean_gain = snapshot.normalized_mean_gain = sum / active_count;
+                snapshot.feedback_gain_mean /= active_count;
                 _phase3_latest_communication_csi = std::move(snapshot);
                 queued = _queue_phase3_input_locked();
             }
@@ -1626,7 +1676,7 @@ private:
         if (_one_shot()) {
             if (_one_shot_state.load() != OneShotState::Collecting) return false;
             if (_one_shot_tx_gain != _measurement_tx_gain_x10.load()) {
-                _one_shot_state.store(OneShotState::CollectionFailed);
+                _fail_one_shot_collection_locked("TX gain changed during collection");
                 return false;
             }
             const auto minimum = _cfg.power_control.phase3.csi_min_observations;
@@ -1749,32 +1799,82 @@ private:
                 if(joint_snapshot) _validate_communication_snapshot(joint_snapshot->communication);
                 else if(snapshot) _validate_communication_snapshot(*snapshot);
                 openisac::power_control::Phase3PlanCandidate candidate;
-                if (monostatic_snapshot.has_value()) {
-                    candidate = openisac::power_control::
-                        generate_phase3_standalone_monostatic_plan_candidate(
-                            *monostatic_snapshot,
-                            _cfg.power_control.phase3);
-                } else if (joint_snapshot.has_value()) {
-                    candidate = openisac::power_control::
-                        generate_phase3_plan_candidate(
-                            *joint_snapshot, _cfg.power_control.phase3);
-                } else {
-                    candidate = openisac::power_control::
-                        generate_phase3_plan_candidate(
-                            *snapshot, _cfg.power_control.phase3);
-                }
-                const double solve_ms=openisac::power_control::csi_steady_ms()-solve_started;
                 auto& result = candidate.optimization;
-                const auto& feedback_cfg = _cfg.power_control.phase3.communication_csi;
-                const bool next_frame_required = feedback_cfg.require_next_frame &&
-                    !candidate.standalone_monostatic &&
-                    candidate.csi.communication_source ==
-                        openisac::power_control::CommunicationCsiSource::DownlinkFeedback;
-                if (next_frame_required)
-                    result.plan.activation_frame = candidate.csi.source_air_frame + 1;
-                const auto valid_until_frame = (_one_shot() || candidate.standalone_monostatic)
-                    ? std::numeric_limits<std::uint64_t>::max()
-                    : candidate.csi.source_air_frame + (next_frame_required ? 1 : feedback_cfg.max_age_frames);
+                std::shared_ptr<PreparedIdlePlan> prepared_idle;
+                bool next_frame_required = false;
+                std::uint64_t valid_until_frame = 0;
+                double solve_ms = 0;
+                constexpr unsigned max_backoff_retries = 3;
+                for (unsigned attempt = 0; ; ++attempt) {
+                    const auto attempt_started = attempt == 0 ? solve_started :
+                        openisac::power_control::csi_steady_ms();
+                    if (monostatic_snapshot.has_value()) {
+                        candidate = openisac::power_control::
+                            generate_phase3_standalone_monostatic_plan_candidate(
+                                *monostatic_snapshot,
+                                _cfg.power_control.phase3);
+                    } else if (joint_snapshot.has_value()) {
+                        candidate = openisac::power_control::
+                            generate_phase3_plan_candidate(
+                                *joint_snapshot, _cfg.power_control.phase3);
+                    } else {
+                        candidate = openisac::power_control::
+                            generate_phase3_plan_candidate(
+                                *snapshot, _cfg.power_control.phase3);
+                    }
+                    solve_ms += openisac::power_control::csi_steady_ms() - attempt_started;
+                    const auto& feedback_cfg = _cfg.power_control.phase3.communication_csi;
+                    next_frame_required = feedback_cfg.require_next_frame &&
+                        !candidate.standalone_monostatic &&
+                        candidate.csi.communication_source ==
+                            openisac::power_control::CommunicationCsiSource::DownlinkFeedback;
+                    if (next_frame_required)
+                        result.plan.activation_frame = candidate.csi.source_air_frame + 1;
+                    valid_until_frame = (_one_shot() || candidate.standalone_monostatic)
+                        ? std::numeric_limits<std::uint64_t>::max()
+                        : candidate.csi.source_air_frame + (next_frame_required ? 1 : feedback_cfg.max_age_frames);
+                    // Publish all expensive cache/IFFT work before this plan can be
+                    // announced or activated. Only modulation consumes its PRNG.
+                    prepared_idle = _phase3_idle_builder->prepare(
+                        _symbol_templates, _payload_subcarrier_indices_flat,
+                        result.plan, power_control_digital_backoff(result.plan, _cfg.power_control.phase3.allocation_subcarriers),
+                        valid_until_frame,
+                        (_one_shot() || candidate.standalone_monostatic) ? std::numeric_limits<double>::infinity() :
+                            candidate.csi.measured_steady_ms + _cfg.power_control.phase3.communication_csi.max_age_ms,
+                        candidate.standalone_monostatic ? std::numeric_limits<double>::quiet_NaN() :
+                            _measurement_tx_gain_x10.load(std::memory_order_relaxed)/10.0);
+                    if (!_one_shot() || candidate.standalone_monostatic ||
+                        candidate.csi.communication_source !=
+                            openisac::power_control::CommunicationCsiSource::DownlinkFeedback)
+                        break;
+                    const double scale = prepared_idle->fallback->reference_scale;
+                    const bool passed = openisac::power_control::check_one_shot_backoff(
+                        candidate, _cfg.power_control.phase3, scale);
+                    LOG_G_INFO_M(Sensing) << "[OneShot BER] attempt=" << attempt + 1
+                        << " tx_scale=" << scale << " passed=" << passed;
+                    if (passed) break;
+                    if (attempt >= max_backoff_retries) {
+                        std::size_t failed = 0, worst = 0;
+                        double deficit = 0;
+                        for (std::size_t k = 0; k < result.ber_minimum_power.size(); ++k) {
+                            const double gap = result.ber_minimum_power[k] - result.plan.power_linear[k];
+                            if (gap <= 1e-8) continue;
+                            ++failed;
+                            if (gap > deficit) { deficit = gap; worst = k; }
+                        }
+                        std::ostringstream reason;
+                        reason << "one_shot_ber_failed_after_backoff_retries, attempts=" << attempt + 1
+                               << ", failed_bins=" << failed << ", worst_fft_bin=" << worst
+                               << ", required_power=" << result.ber_minimum_power[worst]
+                               << ", allocated_power=" << result.plan.power_linear[worst];
+                        (joint_snapshot ? joint_snapshot->communication : *snapshot) = std::move(candidate.csi);
+                        throw std::runtime_error(reason.str());
+                    }
+                    // Preserve the original unit-scale measurements across retries.
+                    auto& input = joint_snapshot ? joint_snapshot->communication : *snapshot;
+                    input = std::move(candidate.csi);
+                    prepared_idle.reset();
+                }
                 const auto plan_id = result.plan.plan_id;
                 const auto activation_frame = result.plan.activation_frame;
                 const auto source_frame = candidate.sensing_csi.has_value()
@@ -1784,16 +1884,6 @@ private:
                     : candidate.csi.source_air_frame;
                 const auto rate = result.achieved_average_rate;
                 const auto maximum_power = result.maximum_power;
-                // Publish all expensive cache/IFFT work before this plan can be
-                // announced or activated. Only modulation consumes its PRNG.
-                auto prepared_idle = _phase3_idle_builder->prepare(
-                    _symbol_templates, _payload_subcarrier_indices_flat,
-                    result.plan, power_control_digital_backoff(result.plan, _cfg.power_control.phase3.allocation_subcarriers),
-                    valid_until_frame,
-                    (_one_shot() || candidate.standalone_monostatic) ? std::numeric_limits<double>::infinity() :
-                        candidate.csi.measured_steady_ms + _cfg.power_control.phase3.communication_csi.max_age_ms,
-                    candidate.standalone_monostatic ? std::numeric_limits<double>::quiet_NaN() :
-                        _measurement_tx_gain_x10.load(std::memory_order_relaxed)/10.0);
                 openisac::power_control::apply_phase3_tx_reference_scale(candidate,
                     _cfg.power_control.phase3, prepared_idle->fallback->reference_scale);
                 if(!candidate.standalone_monostatic) {
@@ -1802,7 +1892,7 @@ private:
                         throw std::runtime_error("csi_next_frame_deadline_missed_at_plan_ready");
                     }
                     if (!_one_shot()) _validate_communication_snapshot(candidate.csi);
-                    if(candidate.csi.communication_source==openisac::power_control::CommunicationCsiSource::DownlinkFeedback &&
+                    if(!_one_shot() && candidate.csi.communication_source==openisac::power_control::CommunicationCsiSource::DownlinkFeedback &&
                         prepared_idle->fallback->reference_scale+1e-7<candidate.csi.candidate_scale_floor)
                         throw std::runtime_error("csi_candidate_tx_scale_below_bound");
                 }
@@ -1931,7 +2021,10 @@ private:
                 }
                 openisac::offline::RecorderEvent event;
                 event.event = "power_control_candidate_failed";
-                event.detail = error.what();
+                const auto& failed_csi = joint_snapshot ? joint_snapshot->communication :
+                    monostatic_snapshot ? *monostatic_snapshot : *snapshot;
+                const auto summary = _csi_failure_summary(&failed_csi);
+                event.detail = std::string(error.what()) + ", " + summary;
                 event.air_frame_seq = monostatic_snapshot.has_value()
                     ? monostatic_snapshot->source_air_frame
                     : joint_snapshot.has_value()
@@ -1943,6 +2036,7 @@ private:
                 LOG_G_WARN_M(Sensing)
                     << "[Power_Control_Phase3] optimizer failed: "
                     << error.what();
+                LOG_G_WARN_M(Sensing) << "[Power_Control_Phase3] " << summary;
             }
         }
     }

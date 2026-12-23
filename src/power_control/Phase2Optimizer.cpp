@@ -21,15 +21,16 @@ constexpr double kFeasibilityTolerance = 1.0e-9;
 class SolveBudget {
 public:
     explicit SolveBudget(double milliseconds)
-        : enabled_(milliseconds > 0.0), deadline_(std::chrono::steady_clock::now() +
+        : limit_ms_(milliseconds), deadline_(std::chrono::steady_clock::now() +
             std::chrono::duration_cast<std::chrono::steady_clock::duration>(
                 std::chrono::duration<double, std::milli>(milliseconds))) {}
     void check() const {
-        if (enabled_ && std::chrono::steady_clock::now() >= deadline_)
-            throw std::runtime_error("power-control solve deadline exceeded; retain active plan");
+        if (limit_ms_ > 0 && std::chrono::steady_clock::now() >= deadline_)
+            throw std::runtime_error("Phase 2 solve deadline exceeded, limit_ms=" +
+                                     std::to_string(limit_ms_));
     }
 private:
-    bool enabled_;
+    double limit_ms_;
     std::chrono::steady_clock::time_point deadline_;
 };
 
@@ -179,8 +180,82 @@ void validate_config(
     if (config.minimum_average_rate >
         static_cast<double>(maximum_rate) + kFeasibilityTolerance) {
         throw std::invalid_argument(
-            "minimum_average_rate exceeds the constellation catalog");
+            "minimum_average_rate exceeds the constellation catalog, target=" +
+            std::to_string(config.minimum_average_rate) + ", max_allowed_bits=" +
+            std::to_string(maximum_rate));
     }
+}
+
+// Failure-only diagnostic. Separate provable constraint violations from a
+// search miss. All costs come from the same BER table as the solver.
+[[noreturn]] void explain_allocation_failure(const Phase2OptimizerConfig& cfg,
+                                            const std::vector<double>& lower) {
+    const auto& catalog = constellation_catalog();
+    const auto width = catalog.size();
+    const auto n = lower.size() / width;
+    const double cap = cfg.uniform_power ? cfg.average_power : cfg.peak_power;
+    const double budget = n * cfg.average_power;
+    const auto target = static_cast<std::size_t>(std::ceil(n * cfg.minimum_average_rate - 1e-9));
+    std::size_t blocked = 0, worst = 0, max_bits = 0;
+    double worst_power = 0, min_total = 0;
+    for (std::size_t k = 0; k < n; ++k) {
+        double cheapest = std::numeric_limits<double>::infinity();
+        unsigned bits = 0;
+        for (std::size_t j = 0; j < width; ++j) {
+            const double p = lower[k * width + j];
+            cheapest = std::min(cheapest, p);
+            if (p <= cap + 1e-12)
+                bits = std::max(bits, unsigned(catalog[j].bits_per_symbol));
+        }
+        if (!bits) ++blocked;
+        if (cheapest > worst_power) { worst_power = cheapest; worst = k; }
+        min_total += cheapest;
+        max_bits += bits;
+    }
+    std::ostringstream out;
+    out << "Phase 2: ";
+    if (blocked) {
+        out << "no BER-feasible constellation, reason="
+            << (cfg.uniform_power ? "uniform_power_exceeded" : "peak_power_exceeded")
+            << ", blocked_bins=" << blocked << "/" << n
+            << ", worst allocation_index=" << worst << ", min_required_power=" << worst_power
+            << ", peak_power=" << cfg.peak_power << ", power_limit=" << cap
+            << ", ber_target=" << cfg.ber_threshold;
+        throw Phase2BerFeasibilityError(worst, out.str());
+    }
+    out << "bins=" << n << ", ber_target=" << cfg.ber_threshold
+        << ", power_limit=" << cap << ", total_power_budget=" << budget
+        << ", min_total_before_rate=" << min_total << ", target_avg_bits=" << cfg.minimum_average_rate
+        << ", max_avg_bits_under_cap=" << double(max_bits) / n;
+    if (min_total > budget + kFeasibilityTolerance)
+        throw std::runtime_error(out.str() + ", reason=BER_minimum_exceeds_total_power");
+    if (max_bits < target)
+        throw std::runtime_error(out.str() + ", reason=rate_unreachable_under_power_limit");
+
+    // Exact minimum cost to reach at least target bits, using rolling rows.
+    // Bound diagnostic work for unusually large FFTs.
+    if (n > 0 && target + 1 <= 8000000 / n) {
+        const double inf = std::numeric_limits<double>::infinity();
+        std::vector<double> cost(target + 1, inf), next(target + 1, inf);
+        cost[0] = 0;
+        for (std::size_t k = 0; k < n; ++k) {
+            std::fill(next.begin(), next.end(), inf);
+            for (std::size_t j = 0; j < width; ++j) {
+                const double p = lower[k * width + j];
+                if (p > cap + 1e-12) continue;
+                for (std::size_t b = 0; b <= target; ++b) {
+                    const auto dest = std::min(target, b + catalog[j].bits_per_symbol);
+                    next[dest] = std::min(next[dest], cost[b] + p);
+                }
+            }
+            cost.swap(next);
+        }
+        out << ", min_total_at_target_rate=" << cost[target];
+        if (cost[target] > budget + kFeasibilityTolerance)
+            throw std::runtime_error(out.str() + ", reason=target_rate_exceeds_total_power");
+        throw std::runtime_error(out.str() + ", reason=search_missed_feasible_allocation");
+    }
+    throw std::runtime_error(out.str() + ", reason=search_failed_exact_check_size_limit");
 }
 
 std::vector<double> make_minimum_power_matrix(
@@ -595,13 +670,7 @@ std::pair<std::vector<std::size_t>, std::vector<double>> inner_update(
             const auto first = minimum_power.begin() + subcarrier * constellation_count;
             const double required_power = *std::min_element(first, first + constellation_count);
             if (required_power > config.peak_power + 1.0e-12) {
-                std::ostringstream detail;
-                detail << "at least one subcarrier has no BER-feasible constellation"
-                       << ", allocation_index=" << subcarrier
-                       << ", min_required_power=" << required_power
-                       << ", peak_power=" << config.peak_power
-                       << ", ber_target=" << config.ber_threshold;
-                throw Phase2BerFeasibilityError(subcarrier, detail.str());
+                explain_allocation_failure(config, minimum_power);
             }
             throw std::runtime_error("subcarrier allocation cost is non-finite");
         }
@@ -1040,8 +1109,7 @@ Phase2OptimizationResult optimize_frequency_selective_joint_allocation(
         }
     }
     if (!best.feasible) {
-        throw std::runtime_error(
-            "no feasible Phase 2 frequency-selective solution was found");
+        explain_allocation_failure(config, minimum_power);
     }
 
     Phase2OptimizationResult result;

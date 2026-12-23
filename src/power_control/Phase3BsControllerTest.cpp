@@ -195,6 +195,36 @@ int main() {
         const double rf_before=mapped.reciprocal_filter_metric;
         openisac::power_control::apply_phase3_tx_reference_scale(mapped,switched,.5);
         require(close_to(mapped.reciprocal_filter_metric,rf_before*.25,1e-8),"TX backoff not reflected in sensing metric");
+        {
+            using namespace openisac::power_control;
+            auto dl = switched;
+            dl.communication_csi.source = CommunicationCsiSource::DownlinkFeedback;
+            dl.optimizer.average_power = 1;
+            dl.optimizer.peak_power = 2;
+            auto probe = strong;
+            auto& input = probe.communication;
+            input.communication_source = dl.communication_csi.source;
+            input.channel_power_gains = {0, 1000, 0, 1000};
+            input.unit_scale_snr = input.channel_power_gains;
+            auto first = generate_phase3_plan_candidate(probe, dl);
+            require(check_one_shot_backoff(first, dl, 1.0), "strong probe failed BER");
+            const auto& p = first.optimization.plan.power_linear;
+            const auto weak = p[1] < p[3] ? 1u : 3u;
+            const double target = (p[weak] + 1.5) / 2;
+            const double threshold = required_symbol_snr(ConstellationId::Qpsk, dl.optimizer.ber_threshold);
+            input.channel_power_gains[weak] = input.unit_scale_snr[weak] = 4 * threshold / target;
+            auto trial = generate_phase3_plan_candidate(probe, dl);
+            require(!check_one_shot_backoff(trial, dl, .5), "backoff violation accepted");
+            require(close_to(trial.optimization.ber_minimum_power[weak], target, 1e-8),
+                    "incorrect squared TX scale");
+            input = trial.csi;
+            auto retry = generate_phase3_plan_candidate(probe, dl);
+            require(check_one_shot_backoff(retry, dl, .5), "reallocation failed BER");
+            require(retry.optimization.ber_minimum_power[0] == 0 &&
+                    retry.optimization.ber_minimum_power[2] == 0, "null bins included in BER");
+            require(!check_one_shot_backoff(retry, dl, .1), "new, worse backoff not rechecked");
+            require(check_one_shot_backoff(retry, dl, .5), "backoff compounded across retries");
+        }
         auto weak_payload = strong;
         weak_payload.communication.channel_power_gains[3] = 0.0;
         std::string detail;

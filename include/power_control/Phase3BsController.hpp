@@ -76,6 +76,10 @@ struct Phase3CsiSnapshot {
     double measurement_rx_gain_db = 0.0;
     double measurement_tx_gain_db = 0.0;
     double candidate_scale_floor = 1.0;
+    // One-shot DL only. Remove each probe's own amplitude before aggregating.
+    std::vector<double> unit_scale_snr;
+    // Latest feedback, before noise normalization and TX scaling.
+    double feedback_gain_min = 0, feedback_gain_mean = 0, feedback_gain_max = 0;
 };
 
 /**
@@ -126,6 +130,11 @@ struct Phase3PlanCandidate {
     std::string objective_model{"legacy_inverse_channel_proxy"};
     double metric_tx_reference_scale = 1.0;
 };
+
+// Refresh per-bin BER bounds for the prepared waveform. On failure the
+// returned CSI in candidate is the input for the next solve.
+bool check_one_shot_backoff(Phase3PlanCandidate& candidate,
+    const Phase3BsConfig& config, double scale);
 
 void apply_phase3_tx_reference_scale(Phase3PlanCandidate& candidate,
     const Phase3BsConfig& config, double reference_scale);
