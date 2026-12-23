@@ -56,7 +56,7 @@ power_control:
   optimizer_standalone_monostatic: false
   optimizer_average_power: 1.0
   optimizer_peak_power: 2.0
-  optimizer_minimum_average_rate: 1.0
+  optimizer_minimum_average_rate: 4.0
   optimizer_ber_threshold: 0.0001
   optimizer_coherent_symbols: 80
   optimizer_sensing_noise: 0.0094
@@ -84,6 +84,21 @@ power_control:
   optimizer_joint_csi_max_age_frames: 128
   optimizer_allowed_constellations:
   - QPSK
+  - 16QAM
+  - 64QAM
+  - 256QAM
+  - 8APSK
+  - 16APSK
+  - 32APSK
+  - A-64APSK
+  - B-64APSK
+  - C-64APSK
+  - D-16APSK
+  - E-16APSK
+  - F-16APSK
+  - B-64APSK-offset
+  - C-64APSK-offset
+  - D-16APSK-offset
   optimizer_power_policy: optimized
   one_shot_timeout_seconds: 120.0
   one_shot_upload_timeout_seconds: 30.0
