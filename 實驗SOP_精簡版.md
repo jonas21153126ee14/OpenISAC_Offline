@@ -21,6 +21,8 @@
 ### 1. Build（兩台 PC 各自執行）
 
 ~~~bash
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DAFF3CT_ROOT=/opt/aff3ct
 cmake --build build --parallel
 ~~~
@@ -31,14 +33,12 @@ cmake --build build --parallel
 
 ~~~bash
 # BS PC｜BBox One
-read -rp 'BBox One 序號：' BS_ONE_SERIAL
 .venv/bin/python scripts/bbox_lite_bridge.py \
   --device-model one --serial "$BS_ONE_SERIAL" --skip-frequency --listen-port 19029
 ~~~
 
 ~~~bash
 # UE PC｜BBox Lite
-read -rp 'BBox Lite 序號：' UE_LITE_SERIAL
 .venv/bin/python scripts/bbox_lite_bridge.py \
   --device-model lite --serial "$UE_LITE_SERIAL" --skip-frequency --listen-port 19028
 ~~~
@@ -47,12 +47,12 @@ read -rp 'BBox Lite 序號：' UE_LITE_SERIAL
 
 ~~~bash
 # UE PC
-cd build && ./UE > UE.log 2>&1
+./UE 2>&1 | tee 'data/UE.log'
 ~~~
 
 ~~~bash
 # BS PC
-cd build && ./BS > BS.log 2>&1
+./BS 2>&1 | tee 'data/BS.log'
 ~~~
 
 ### 4. One_Shot 控制台（BS PC 另開終端）
