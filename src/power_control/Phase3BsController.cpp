@@ -88,7 +88,11 @@ void set_candidate_metrics(Phase3PlanCandidate& candidate, const Phase3BsConfig&
     plan.sensing_mode = SensingFilterMode::ReciprocalFilter;
     candidate.reciprocal_filter_metric = evaluate_phase2_sensing_metric(optimizer, plan);
     candidate.channel_weighted_sensing_metric = 1.0 / candidate.optimization.objective;
-    if (!config.receiver_noise_weights.empty()) candidate.objective_model = "receiver_window_payload_proxy";
+    if (optimizer.paper_mf) {
+        candidate.objective_model = "paper_mf_eq51";
+        candidate.channel_weighted_sensing_metric = candidate.matched_filter_metric;
+        candidate.optimization.sensing_metric = candidate.matched_filter_metric;
+    } else if (!config.receiver_noise_weights.empty()) candidate.objective_model = "receiver_window_payload_proxy";
 }
 
 } // namespace

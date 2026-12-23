@@ -8,7 +8,7 @@
 
 namespace openisac::power_control {
 namespace {
-constexpr std::size_t max_groups = 256;
+constexpr std::size_t max_groups = 2048; // Per-tone feedback including 1250-point FFT.
 void require(bool ok, const char* reason) { if (!ok) throw std::invalid_argument(reason); }
 void put(std::vector<std::uint8_t>& b, std::uint64_t v, unsigned n) {
     for (unsigned i=0;i<n;++i) b.push_back(static_cast<std::uint8_t>(v>>(8*i)));

@@ -64,9 +64,16 @@ def main():
                     "optimizer_average_power", "optimizer_peak_power", "optimizer_ber_threshold",
                     "optimizer_sensing_csi_source", "csi_min_observations"):
             bs["power_control"][key] = pc[key]
+        bs["power_control"]["experiment_tx_rms"] = pc.get("experiment_tx_rms", 0.0)
         for cfg in (bs, ue):
             for key in ("csi_feedback_group_size", "csi_feedback_interval_frames"):
                 cfg["power_control"][key] = pc[key]
+        # One full-resolution feedback packet must fit a single UL burst.
+        if pc["csi_feedback_group_size"] == 1:
+            for cfg in (bs, ue):
+                cfg["ofdm_frame"]["num_symbols"] = 160
+                cfg["uplink"]["symbol_count"] = 70
+                cfg["rf_sampling"]["sample_rate"] = 3200000
     need_sensing = bs["power_control"]["optimizer_sensing_csi_source"] == "monostatic"
     minimum = bs["power_control"]["csi_min_observations"]
     record_bs = args.recorders in ("both", "bs")

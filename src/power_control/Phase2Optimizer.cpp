@@ -621,10 +621,14 @@ std::pair<std::vector<std::size_t>, std::vector<double>> inner_update(
     const auto& mf = mf_coefficients(config, subcarrier_count);
     std::vector<std::size_t> selection(subcarrier_count);
     std::vector<double> power(subcarrier_count);
+    struct Tie { std::size_t tone, id; double power; };
+    std::vector<Tie> ties;
     for (std::size_t subcarrier = 0;
          subcarrier < subcarrier_count;
          ++subcarrier) {
         double best_cost = std::numeric_limits<double>::infinity();
+        std::size_t high = 0;
+        double high_power = 0;
         for (std::size_t constellation = 0;
              constellation < constellation_count;
              ++constellation) {
@@ -660,10 +664,20 @@ std::pair<std::vector<std::size_t>, std::vector<double>> inner_update(
             cost -= state.rate /
                 static_cast<double>(subcarrier_count) *
                 catalog[constellation].bits_per_symbol;
-            if (cost < best_cost) {
+            const double tolerance = config.paper_mf ? 1e-12 * std::max(1.0, std::abs(cost)) : 0;
+            if (cost < best_cost - tolerance) {
                 best_cost = cost;
-                selection[subcarrier] = constellation;
-                power[subcarrier] = candidate_power;
+                high = selection[subcarrier] = constellation;
+                high_power = power[subcarrier] = candidate_power;
+            } else if (config.paper_mf && std::abs(cost - best_cost) <= tolerance) {
+                if (catalog[constellation].bits_per_symbol < catalog[selection[subcarrier]].bits_per_symbol) {
+                    selection[subcarrier] = constellation;
+                    power[subcarrier] = candidate_power;
+                }
+                if (catalog[constellation].bits_per_symbol > catalog[high].bits_per_symbol) {
+                    high = constellation;
+                    high_power = candidate_power;
+                }
             }
         }
         if (!std::isfinite(best_cost)) {
@@ -673,6 +687,18 @@ std::pair<std::vector<std::size_t>, std::vector<double>> inner_update(
                 explain_allocation_failure(config, minimum_power);
             }
             throw std::runtime_error("subcarrier allocation cost is non-finite");
+        }
+        if (config.paper_mf && high != selection[subcarrier])
+            ties.push_back({subcarrier, high, high_power});
+    }
+    // (55) permits any minimizing vertex. Split equal-cost tones at Rmin.
+    if (!ties.empty()) {
+        double missing = (config.minimum_average_rate - selection_rate(selection)) * subcarrier_count;
+        for (const auto& t : ties) {
+            if (missing <= 1e-9) break;
+            missing -= catalog[t.id].bits_per_symbol - catalog[selection[t.tone]].bits_per_symbol;
+            selection[t.tone] = t.id;
+            power[t.tone] = t.power;
         }
     }
     return {std::move(selection), std::move(power)};
@@ -708,6 +734,30 @@ CandidateSolution run_projected_subgradient(
         : median(weighted_moment) /
             (config.average_power * config.average_power);
 
+    if (config.paper_mf) {
+        // Initialize the free dual prices near the first rate transition.
+        // At fixed psi the rate selected by (55) is nondecreasing in lambda.
+        state.power = 2 * *std::min_element(mf.begin(), mf.end()) * config.average_power;
+        double lo = 0, hi = 0;
+        for (int i = 0; i < 64; ++i) {
+            if (budget) budget->check();
+            const auto point = inner_update(config, mode, minimum_power,
+                                            sensing_power_gains, {state.power, hi}, subcarrier_count);
+            if (selection_rate(point.first) >= config.minimum_average_rate - 1e-12) break;
+            lo = hi;
+            hi = hi == 0 ? 1 : 2 * hi;
+            if (i == 63) explain_allocation_failure(config, minimum_power);
+        }
+        for (int i = 0; hi > lo && i < 52; ++i) {
+            if (budget) budget->check();
+            const auto mid = (lo + hi) / 2;
+            const auto point = inner_update(config, mode, minimum_power,
+                                            sensing_power_gains, {state.power, mid}, subcarrier_count);
+            if (selection_rate(point.first) >= config.minimum_average_rate - 1e-12) hi = mid;
+            else lo = mid;
+        }
+        state.rate = hi;
+    }
     CandidateSolution best;
     const double target_power =
         static_cast<double>(subcarrier_count) * config.average_power;
@@ -739,8 +789,8 @@ CandidateSolution run_projected_subgradient(
             std::sqrt(static_cast<double>(iteration));
         const double power_error = target_power - achieved_power;
         if (mode == SensingFilterMode::MatchedFilter) {
-            state.power = std::max(
-                1.0e-12, state.power + step_power * power_error);
+            const auto updated = state.power + step_power * power_error;
+            state.power = config.paper_mf ? updated : std::max(1.0e-12, updated);
         } else {
             state.power = std::max(
                 1.0e-12,
@@ -748,7 +798,7 @@ CandidateSolution run_projected_subgradient(
         }
         state.rate = std::max(
             0.0,
-            state.rate + step_rate *
+            state.rate + (config.paper_mf ? step_power : step_rate) *
                 (config.minimum_average_rate - achieved_rate));
     }
     return best;
@@ -1075,7 +1125,15 @@ Phase2OptimizationResult optimize_frequency_selective_joint_allocation(
         communication_power_gains, config);
     CandidateSolution best;
     Phase2OptimizerDiagnostics diagnostics;
-    if (config.uniform_power) {
+    if (config.paper_mf && (mode != SensingFilterMode::MatchedFilter ||
+        coherent_variance(config) != 1.0 / config.coherent_symbols ||
+        std::any_of(sensing_power_gains.begin(), sensing_power_gains.end(),
+                    [](double v) { return v != 1.0; })))
+        throw std::invalid_argument("paper MF requires 1/M and unweighted payload carriers");
+    if (config.paper_mf && !config.uniform_power) {
+        best = run_projected_subgradient(config, mode, minimum_power, sensing_power_gains,
+                                         communication_power_gains.size(), &budget);
+    } else if (config.uniform_power) {
         best = uniform_solution(config, mode, minimum_power, sensing_power_gains, &budget);
     } else {
         best = run_projected_subgradient(

@@ -47,7 +47,7 @@ power_control:
   csi_feedback_interval_frames: 16
   communication_csi_max_age_frames: 512
   communication_csi_max_age_ms: 2000.0
-  csi_feedback_group_size: 16
+  csi_feedback_group_size: 1
   enabled: true
   optimizer_enabled: true
   optimizer_sensing_mode: MF
@@ -56,8 +56,8 @@ power_control:
   optimizer_standalone_monostatic: false
   optimizer_average_power: 1.0
   optimizer_peak_power: 2.0
-  optimizer_minimum_average_rate: 4.0
-  optimizer_ber_threshold: 0.0001
+  optimizer_minimum_average_rate: 2.1
+  optimizer_ber_threshold: 0.001
   optimizer_coherent_symbols: 80
   optimizer_sensing_noise: 0.0094
   optimizer_max_solve_ms: 200.0
@@ -79,7 +79,7 @@ power_control:
   dynamic_maximum_announcement_retries: 0
   dynamic_minimum_announcements: 3
   dynamic_announcement_guard_frames: 64
-  experiment_tx_rms: 0.0
+  experiment_tx_rms: 0.10
   optimizer_communication_noise: 0.0094
   optimizer_joint_csi_max_age_frames: 128
   optimizer_allowed_constellations:
@@ -128,7 +128,7 @@ uplink:
   rx_channel: 0
   rx_center_freq: 3500000000
   rx_antenna: TX/RX
-  rx_gain: 50
+  rx_gain: 25
   rx_wire_format: sc16
   rx_device_args: ''
   rx_clock_source: ''
@@ -143,9 +143,9 @@ sensing:
   rx_wire_format: sc16
   rx_channel_count: 1
   rx_channels:
-  - usrp_channel: 0
+  - usrp_channel: 1  # RF1–RF3 use independent gain. RF0 shares the uplink RX gain.
     center_freq: 3500000000
-    rx_gain: 50
+    rx_gain: 30
     alignment: 204
     rx_antenna: RX2
     enable_system_delay_estimation: false
@@ -156,7 +156,6 @@ sensing:
   backend_processing_enabled: false
   continuous_tx_during_tdd: false
   leading_dl_only_tdd: true
-  shared_tdd_rx: true
   symbol_stride: 17
   symbol_offset: 3
   paired_frame_queue_size: 4

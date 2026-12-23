@@ -200,14 +200,27 @@ def main():
     expected_ul_freq = configs["BS"]["uplink"].get(
         "rx_center_freq", configs["BS"]["downlink"]["center_freq"])
     ul_tune = re.search(r"Uplink RX channel (\d+) center=([0-9.eE+-]+)", bs_log)
-    if configs["BS"]["sensing"].get("shared_tdd_rx", False):
+    bs = configs["BS"]
+    shared_rx = bs["sensing"].get("shared_tdd_rx", False)
+    if bbox_one.get("enabled", False):
+        default_device = bs["usrp_device"]["device_args"]
+        tx_device = bs["downlink"].get("tx_device_args") or default_device
+        shared_rx = any(
+            ch["usrp_channel"] == bs["uplink"]["rx_channel"] and
+            (ch.get("device_args") or bs["sensing"].get("rx_device_args") or default_device) == tx_device
+            for ch in bs["sensing"].get("rx_channels", [])[:bs["sensing"]["rx_channel_count"]])
+        one_log = (args.output / "BBoxOneBridge.log").read_text(encoding="utf-8")
+        one_modes = re.findall(r"BBox One mode=(TX|RX)", one_log)
+        if "TX" not in one_modes or one_modes[-1] != "RX":
+            raise SystemExit("BS BBox One did not transmit and return to RX")
+    if shared_rx:
         ul_tune = re.search(r"uplink receive enabled on RX ch (\d+) @ ([0-9.eE+-]+) Hz", bs_log)
     if (ul_tune is None or
             int(ul_tune.group(1)) != configs["BS"]["uplink"]["rx_channel"] or
             abs(float(ul_tune.group(2)) - expected_ul_freq) > 1):
         raise SystemExit("BS uplink RX channel/frequency mismatch")
     for channel in configs["BS"].get("sensing", {}).get("rx_channels", []):
-        if configs["BS"]["sensing"].get("shared_tdd_rx", False):
+        if shared_rx:
             pattern = rf"Shared TDD RX channel {channel['usrp_channel']} @ ([0-9.eE+-]+) Hz"
         else:
             pattern = rf"Sensing RX channel {channel['usrp_channel']} center=([0-9.eE+-]+)"

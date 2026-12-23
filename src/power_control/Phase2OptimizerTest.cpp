@@ -65,6 +65,35 @@ int main(){try {
         require(failure({q/1.5,q}).find("uniform_power_exceeded") != std::string::npos,
                 "uniform power diagnosis");
     }
+    {
+        auto paper = cfg;
+        paper.paper_mf = true;
+        paper.communication_noise = 1;
+        paper.peak_power = 2;
+        paper.coherent_symbols = 80;
+        paper.ber_threshold = .001;
+        paper.allowed_constellations = {ConstellationId::Qpsk, ConstellationId::Qam16};
+        const std::vector<double> flat(20, 500);
+        auto run = [&] {return optimize_frequency_selective_allocation(flat, SensingFilterMode::MatchedFilter, paper);};
+        const auto equal = run();
+        for(double p:equal.plan.power_linear) near(p,1,1e-9,"QPSK must use uniform MF power");
+        paper.minimum_average_rate = 2.1;
+        const auto mix = run();
+        near(mix.achieved_average_rate,2.1,1e-9,"one 16QAM tone required");
+        const auto a = [](double mu) {return 20.0/80*(mu-1)+400.0/19;};
+        const double expected=400.0/(19/a(1)+1/a(1.32));
+        near(mix.objective,expected,1e-7,"Eq. 51 closed-form solution");
+        near(mix.total_power,20,1e-7,"Eq. 51 power equality");
+        double sq=0,moment=0;
+        for(size_t i=0;i<20;++i){
+            const double p=mix.plan.power_linear[i];
+            require(p>=mix.ber_minimum_power[i]-1e-9 && p<=2,"Eq. 51 BER and peak");
+            sq+=p*p;
+            if(mix.plan.constellation_ids[i]==ConstellationId::Qam16)moment+=.32*p*p;
+        }
+        near(mix.sensing_metric,(400+moment/80)/((19*moment/80+20*sq-400)/19+
+             paper.sensing_noise*20/80),1e-5,"Eq. 35 MF SINR");
+    }
     AllocationPlan plan;plan.plan_id=1;plan.average_power=1;plan.peak_power=4;plan.minimum_average_rate=2;
     plan.coherent_symbols=16;plan.constellation_ids.assign(16,ConstellationId::Qpsk);plan.power_linear.assign(16,1);
     plan.sensing_mode=SensingFilterMode::ReciprocalFilter;

@@ -16,6 +16,16 @@ int main(){try {
     CsiFeedbackConfig cfg;cfg.source=CommunicationCsiSource::DownlinkFeedback;cfg.group_size=2;
     CsiProbe probe{91,0,72,4,2};auto encoded=encode_csi_probe(probe);
     check(decode_csi_probe(encoded.data(),encoded.size()).token==91,"probe roundtrip");
+    {
+        DownlinkCsiFeedback tones;
+        tones.probe = {91,0,72,1250,1};
+        tones.noise_power = .001;
+        tones.rx_time_ns = 1;
+        for(int k=0;k<1250;++k) tones.group_power_gains.push_back(float(k+1));
+        const auto wire = encode_csi_feedback(tones);
+        check(wire.size()==5088 && decode_csi_feedback(wire.data(),wire.size()).group_power_gains
+              == tones.group_power_gains,"per-tone 1250 feedback roundtrip");
+    }
     DownlinkCsiFeedback f;f.probe=probe;f.measurement_frame=17;f.rx_time_ns=500;f.rx_gain_db=12;f.noise_power=.001;
     f.group_power_gains=conservative_csi_groups({1,.5,2,4},2);
     check(f.group_power_gains[0]==.5f && f.group_power_gains[1]==2,"group minimum");

@@ -40,11 +40,24 @@
 
 // Type aliases are now defined in Common.hpp
 
+static std::atomic<bool> stop_signal{false};
+
 namespace {
 
 std::string power_control_allocation_summary(
-    const openisac::power_control::AllocationPlan& plan)
+    const openisac::power_control::AllocationPlan& wire,
+    const std::vector<std::size_t>& payload)
 {
+    // Pilot and null bins contain wire placeholders, not selected data.
+    auto plan = wire;
+    if (!payload.empty()) {
+        plan.constellation_ids.clear();
+        plan.power_linear.clear();
+        for (const auto k : payload) {
+            plan.constellation_ids.push_back(wire.constellation_ids.at(k));
+            plan.power_linear.push_back(wire.power_linear.at(k));
+        }
+    }
     std::ostringstream summary;
     summary << "constellation_counts=";
     bool wrote_count = false;
@@ -1993,7 +2006,14 @@ private:
                        << ", average_rate=" << rate
                        << ", maximum_power=" << maximum_power
                        << ", "
-                       << power_control_allocation_summary(result.plan);
+                       << power_control_allocation_summary(result.plan,
+                              _one_shot() ? _cfg.power_control.phase3.allocation_subcarriers :
+                                            std::vector<std::size_t>{});
+                if (_cfg.power_control.phase3.optimizer.paper_mf)
+                    detail << ", objective_model=" << candidate.objective_model
+                           << ", payload_bins=" << _cfg.power_control.phase3.allocation_subcarriers.size()
+                           << ", mf_eq51_cost=" << result.objective
+                           << ", mf_eq35_sinr_linear=" << result.sensing_metric;
                 openisac::offline::RecorderEvent event;
                 event.event = "power_control_candidate_generated";
                 event.detail = detail.str();
@@ -4803,8 +4823,18 @@ private:
                 cp_write_time += std::chrono::duration<double, std::micro>(prof_step_end - prof_step_start).count();
             }
 
-            frame_scale *= static_cast<float>(openisac::power_control::normalize_tx_rms(
-                current_frame, _cfg.power_control.experiment_tx_rms));
+            try {
+                frame_scale *= static_cast<float>(openisac::power_control::normalize_tx_rms(
+                    current_frame, _cfg.power_control.experiment_tx_rms));
+            } catch (const std::runtime_error& error) {
+                if (!_one_shot()) throw;
+                // A clipped frame must not be transmitted or recorded as valid.
+                // Shut down via main so the recorder and radio threads are joined.
+                LOG_G_ERROR_M(ModProfiling) << "[OneShot TX] frame rejected: " << error.what();
+                _frame_pool.release(std::move(current_frame));
+                stop_signal.store(true);
+                return;
+            }
             prof_symbol_gen_total += symbol_gen_time;
             prof_ifft_total += ifft_time;
             prof_cp_write_total += cp_write_time;
@@ -5220,7 +5250,8 @@ private:
                 ? frame_to_send.samples : last_idle_fallback->samples;
             const uint64_t air_frame_seq = _next_tx_frame_seq.load(std::memory_order_relaxed);
             const uint64_t frame_start_symbol = _next_frame_start_symbol.load(std::memory_order_relaxed);
-            md.start_of_burst = _cfg.sensing.shared_tdd_rx || next_frame_starts_burst;
+            const bool dl_only_burst = _cfg.sensing.shared_tdd_rx || _bbox_one;
+            md.start_of_burst = dl_only_burst || next_frame_starts_burst;
             md.end_of_burst = false;
             md.has_time_spec = true;
             md.time_spec = radio::TimeSpec::from_ticks(next_frame_ticks, tick_rate);
@@ -5239,7 +5270,7 @@ private:
                     _latency_accumulator.e2e_total_ns.fetch_add(t3 - t1, std::memory_order_relaxed);
                     _latency_accumulator.count.fetch_add(1, std::memory_order_relaxed);
                 }
-                const size_t tx_samples = _cfg.sensing.shared_tdd_rx
+                const size_t tx_samples = dl_only_burst
                     ? _symbol_positions[_duplex_layout.ul_start] : samples_to_send.size();
                 const size_t sent = _send_frame_chunked(
                     samples_to_send.data(),
@@ -5248,7 +5279,7 @@ private:
                     frame_to_send.offline_capture
                         ? &frame_to_send.offline_capture->stream : nullptr);
                 const bool complete_send = sent == tx_samples;
-                if (_cfg.sensing.shared_tdd_rx && (complete_send || (_bbox_one && sent > 0))) {
+                if (dl_only_burst && (complete_send || (_bbox_one && sent > 0))) {
                     radio::TxMetadata end;
                     end.end_of_burst = true;
                     _tx_stream->send(static_cast<const std::complex<float>*>(nullptr), 0, end, 0.1);
@@ -5471,7 +5502,6 @@ private:
 };
 
 // --- Global Signal Handling ---
-std::atomic<bool> stop_signal(false);
 void signal_handler(int) { stop_signal.store(true); }
 
 int UHD_SAFE_MAIN(int argc, char *[]) {

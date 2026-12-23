@@ -2723,11 +2723,12 @@ inline void finalize_data_resource_grid_config(Config& cfg, const char* role_nam
             cfg.rf_sampling.sample_rate;
         const double switch_ms = static_cast<double>(cfg.uplink.bbox_one_switch_timeout_ms) +
             cfg.uplink.bbox_one_settle_ms;
-        if (!cfg.sensing.shared_tdd_rx || !duplex.uplink_enabled ||
+        if (!cfg.sensing.leading_dl_only_tdd || !duplex.uplink_enabled ||
+            duplex.ul_guard < 2 || duplex.dl_guard < 2 ||
             duplex.ul_start + duplex.ul_count + duplex.dl_guard != cfg.ofdm.num_symbols ||
             cfg.uplink.bbox_one_bridge_port == 0 || cfg.uplink.bbox_one_switch_timeout_ms == 0 ||
             std::min(duplex.ul_guard, duplex.dl_guard) * symbol_ms <= switch_ms + 1.0) {
-            throw std::invalid_argument("BS BBox One needs shared TDD RX and guards longer than the bridge timeout, settling and 1 ms TX lead");
+            throw std::invalid_argument("BS BBox One needs leading DL TDD and guards longer than the bridge timeout, settling and 1 ms TX lead");
         }
     }
     if (cfg.power_control.enabled && cfg.uplink.enabled)
@@ -2737,8 +2738,9 @@ inline void finalize_data_resource_grid_config(Config& cfg, const char* role_nam
         cfg.power_control.phase3.communication_csi.source == openisac::power_control::CommunicationCsiSource::DownlinkFeedback) {
         openisac::power_control::validate_csi_feedback_config(
             cfg.power_control.phase3.communication_csi,cfg.ofdm.fft_size);
-        if (cfg.power_control.experiment_tx_rms > 0.0)
-            throw std::invalid_argument("downlink_feedback currently requires experiment_tx_rms=0: per-candidate RMS scale is not bounded");
+        if (cfg.power_control.experiment_tx_rms > 0.0 &&
+            cfg.power_control.mode != PowerControlMode::OneShot)
+            throw std::invalid_argument("realtime downlink_feedback requires experiment_tx_rms=0");
         if (cfg.ofdm.pilot_positions.empty())
             throw std::invalid_argument("downlink_feedback requires pilots for noise estimation");
     }
@@ -2812,9 +2814,21 @@ inline void finalize_sensing_mask_config(Config& cfg, const char* role_name) {
         throw std::runtime_error("sensing.symbol_offset must be smaller than symbol_stride and is supported only for dense sensing");
     }
     if (!sensing_output_mode_is_compact_mask(cfg)) {
-        if (power_control_optimizer_enabled(cfg.power_control))
-            openisac::power_control::configure_phase3_receiver_window(
-                cfg.power_control.phase3, cfg.ofdm.fft_size, cfg.ofdm.sensing_symbol_num);
+        if (power_control_optimizer_enabled(cfg.power_control)) {
+            auto& pc = cfg.power_control.phase3;
+            if (cfg.power_control.mode == PowerControlMode::OneShot &&
+                !pc.use_monostatic_csi && pc.sensing_mode == openisac::power_control::SensingFilterMode::MatchedFilter) {
+                // Meng et al., (35), (51): receiver processing windows do not
+                // enter the allocation. N is the number of payload tones.
+                pc.receiver_noise_weights.clear();
+                pc.optimizer.coherent_symbols = cfg.ofdm.sensing_symbol_num;
+                pc.optimizer.coherent_variance_factor = 1.0 / pc.optimizer.coherent_symbols;
+                pc.optimizer.paper_mf = true;
+            } else {
+                openisac::power_control::configure_phase3_receiver_window(
+                    pc, cfg.ofdm.fft_size, cfg.ofdm.sensing_symbol_num);
+            }
+        }
         validate_dense_sensing_stride(
             cfg,
             cfg.sensing.symbol_stride,
@@ -4705,6 +4719,26 @@ inline void normalize_bs_sensing_channels(Config& cfg) {
     }
 
     cfg.sensing.rx_channel_count = static_cast<uint32_t>(cfg.sensing.rx_channels.size());
+    if (cfg.uplink.bbox_one_enabled) {
+        const auto& tx_args = cfg.downlink.tx_device_args.empty()
+            ? cfg.usrp_device.device_args : cfg.downlink.tx_device_args;
+        if (cfg.downlink.tx_channel != cfg.uplink.rx_channel ||
+            cfg.downlink.tx_antenna != "TX/RX" || cfg.uplink.rx_antenna != "TX/RX" ||
+            (!cfg.uplink.rx_device_args.empty() && cfg.uplink.rx_device_args != tx_args)) {
+            throw std::invalid_argument("BS BBox One needs DL and UL on the same TX/RX port");
+        }
+        // BBox switching follows DL/UL timing. Only a physical RX overlap needs antenna switching.
+        cfg.sensing.shared_tdd_rx = false;
+        for (const auto& ch : cfg.sensing.rx_channels) {
+            const auto& args = !ch.device_args.empty() ? ch.device_args :
+                (!cfg.sensing.rx_device_args.empty() ? cfg.sensing.rx_device_args : cfg.usrp_device.device_args);
+            if (args != tx_args || ch.usrp_channel != cfg.uplink.rx_channel) continue;
+            if (ch.rx_gain != cfg.uplink.rx_gain) {
+                throw std::invalid_argument("RX2 and TX/RX on the same RF channel require equal RX gains");
+            }
+            cfg.sensing.shared_tdd_rx = true;
+        }
+    }
 }
 
 inline Config make_default_ue_config() {

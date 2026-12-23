@@ -39,6 +39,7 @@ struct Phase2OptimizerConfig {
     // Empty preserves the complete, existing catalog. IDs retain wire numbering.
     std::vector<ConstellationId> allowed_constellations;
     bool uniform_power = false;
+    bool paper_mf = false; // Frequency-selective MF (51)-(58), no receiver window.
 };
 
 struct Phase2OptimizerDiagnostics {

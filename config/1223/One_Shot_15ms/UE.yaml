@@ -50,7 +50,7 @@ power_control:
   csi_feedback_interval_frames: 16
   communication_csi_max_age_frames: 512
   communication_csi_max_age_ms: 2000.0
-  csi_feedback_group_size: 16
+  csi_feedback_group_size: 1
   enabled: true
   optimizer_enabled: false
   dynamic_enabled: true
