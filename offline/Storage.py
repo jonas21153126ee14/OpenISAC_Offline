@@ -379,3 +379,63 @@ def restore_dataset(source, destination):
         return dict(report, restored_to=str(destination), byte_exact=True)
     finally:
         _discard_staging(staging, destination)
+
+
+def archive_dataset(source, destination, *, level=3):
+    """Group like files across frames in a verified, standard tar.zst archive."""
+    import tarfile
+    from .DatasetLoader import DatasetLoader
+    source, destination = _destination(source, destination)
+    loader = DatasetLoader(source)
+    if loader.manifest.get("status") not in {"complete", "complete_with_drops", "failed"}:
+        raise StorageError("Stop recording before archiving")
+
+    def inventory():
+        paths = []
+        for p in source.rglob("*"):
+            if p.is_symlink() or not (p.is_dir() or p.is_file()):
+                raise StorageError(f"Unsupported archive entry: {p}")
+            if p.is_file():
+                paths.append(p.relative_to(source).as_posix())
+        def group(name):
+            leaf = PurePosixPath(name).name
+            if leaf in {"sensing_channel_pre_mti.npy", "sensing_channel_post_mti.npy"}:
+                leaf = "sensing_channel_mti"
+            return leaf, name
+        return sorted(paths, key=group)
+
+    names = inventory()
+    # Adjacent metadata and plan entries share the compressor window. Leave
+    # logical files separate on extraction, even if the inputs were hard links.
+    compressor = _zstd().ZstdCompressor(level=level, write_checksum=True)
+    with tempfile.TemporaryDirectory(dir=destination.parent) as tmp:
+        archive = Path(tmp) / "recording.tar.zst"
+        with archive.open("xb") as raw, compressor.stream_writer(raw) as compressed:
+            with tarfile.open(fileobj=compressed, mode="w|", dereference=True) as tar:
+                for name in names:
+                    tar.add(safe_path(source, name), arcname=name, recursive=False)
+        total = 0
+        with archive.open("rb") as raw, _zstd().ZstdDecompressor().stream_reader(raw) as decoded:
+            with tarfile.open(fileobj=decoded, mode="r|") as tar:
+                for name in names:
+                    member = tar.next()
+                    if member is None or not member.isfile() or member.name != name:
+                        raise StorageError(f"Archive entry mismatch: {name}")
+                    with safe_path(source, name).open("rb") as original, tar.extractfile(member) as data:
+                        while block := data.read(CHUNK_BYTES):
+                            total += len(block)
+                            if original.read(len(block)) != block:
+                                raise StorageError(f"Archive byte mismatch: {name}")
+                        if original.read(1):
+                            raise StorageError(f"Source changed during archiving: {name}")
+                if tar.next() is not None:
+                    raise StorageError("Unexpected archive entry")
+            while decoded.read(CHUNK_BYTES):
+                pass  # Consume the Zstd checksum.
+        if inventory() != names:
+            raise StorageError("Source inventory changed during archiving")
+        stored = archive.stat().st_size
+        if destination.exists():
+            raise StorageError("Archive destination already exists")
+        archive.rename(destination)
+    return dict(byte_exact=True, files=len(names), original_bytes=total, stored_bytes=stored)

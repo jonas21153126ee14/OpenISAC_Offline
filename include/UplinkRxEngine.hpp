@@ -536,6 +536,15 @@ public:
             return false;
         }
 
+        if (positive_shift == 0) {
+            std::fill_n(out, negative_shift, std::complex<float>{});
+            const auto read = _read_exact(out + negative_shift, total_read, aligned_first_idx, &stream_start_time);
+            if (read.samples != total_read || read.metadata_error || !_running.load(std::memory_order_relaxed))
+                return false;
+            if (aligned_first_idx && *aligned_first_idx != std::numeric_limits<int64_t>::min())
+                *aligned_first_idx += correction;
+            return true;
+        }
         if (total_read > temp_buf.capacity()) {
             temp_buf = AlignedVector(total_read);
         } else {
@@ -549,26 +558,11 @@ public:
             return false;
         }
 
-        if (positive_shift > 0) {
-            std::copy(
-                temp_buf.begin() + positive_shift,
-                temp_buf.begin() + positive_shift + _period_samples,
-                out);
-        } else if (negative_shift > 0) {
-            std::fill(out, out + _period_samples, std::complex<float>(0.0f, 0.0f));
-            std::copy(temp_buf.begin(), temp_buf.end(), out + negative_shift);
-        } else {
-            std::copy(temp_buf.begin(), temp_buf.begin() + _period_samples, out);
-        }
+        std::copy_n(temp_buf.begin() + positive_shift, _period_samples, out);
 
         if (aligned_first_idx) {
-            if (raw_first_idx == std::numeric_limits<int64_t>::min()) {
-                *aligned_first_idx = raw_first_idx;
-            } else if (positive_shift > 0) {
-                *aligned_first_idx = raw_first_idx + static_cast<int64_t>(positive_shift);
-            } else {
-                *aligned_first_idx = raw_first_idx - static_cast<int64_t>(negative_shift);
-            }
+            *aligned_first_idx = raw_first_idx == std::numeric_limits<int64_t>::min()
+                ? raw_first_idx : raw_first_idx + correction;
         }
         return true;
     }

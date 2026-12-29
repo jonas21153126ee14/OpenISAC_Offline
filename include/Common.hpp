@@ -1189,6 +1189,7 @@ struct DownlinkConfig {
     size_t rx_channel = 0;             // UE downlink RX channel index
     std::string rx_antenna = "";       // UE RX port, e.g. TX/RX on N310
     std::string rx_wire_format = "sc16"; // UE downlink RX wire format
+    bool defer_control_decode = false; // UE: decode on the serial dispatch thread
     bool timed_tdd_rx = false; // UE: acquire continuously, then receive timed DL bursts
     EqualizerConfig equalizer;
 };
@@ -1201,6 +1202,7 @@ struct DownlinkPipelineConfig {
 struct UplinkConfig {
     bool enabled = false;               // UE->BS uplink master switch
     DuplexConfig duplex;                // Duplexing (TDD/FDD) + uplink frame structure
+    bool shared_tx_rx_bursts = false; // Native timed TDD on one TX/RX port, without a bridge.
     bool bbox_lite_enabled = false;     // UE LAN bridge controls external T/R switch
     std::string bbox_lite_bridge_host = "127.0.0.1";
     uint16_t bbox_lite_bridge_port = 19028;
@@ -1250,6 +1252,7 @@ struct SensingConfig {
     bool backend_processing_enabled = false;
     bool continuous_tx_during_tdd = false; // BS sends sensing-only reference in communication UL/guard slots.
     bool leading_dl_only_tdd = false; // Dense monostatic CPI uses the leading DL burst only.
+    bool bs_timed_tdd_rx = false; // opt-in dedicated UHD streams only
     bool shared_tdd_rx = false; // BS uses one RX stream with separate sensing and uplink TDD inputs.
     bool mti_enabled = true; // Initial runtime state; control commands may still change it.
     std::vector<DataResourceBlock> mask_blocks;
@@ -3065,6 +3068,7 @@ inline void load_duplex_config(const YAML::Node& config, Config& cfg) {
     if (ul["enabled"]) {
         cfg.uplink.enabled = ul["enabled"].as<bool>();
     }
+    if (ul["shared_tx_rx_bursts"]) cfg.uplink.shared_tx_rx_bursts = ul["shared_tx_rx_bursts"].as<bool>();
     if (ul["duplex_mode"]) {
         const std::string raw = ul["duplex_mode"].as<std::string>();
         DuplexMode mode = cfg.uplink.duplex.mode;
@@ -3982,6 +3986,7 @@ inline bool load_offline_recorder_config(
         load_optional_bool("save_raw_iq", recorder.save_raw_iq);
         load_optional_bool("save_grid", recorder.save_grid);
         load_optional_bool("save_bits", recorder.save_bits);
+        load_value(section, "link_identical_mti", recorder.link_identical_mti);
         load_optional_bool("save_channel", recorder.save_channel);
         load_optional_bool("save_llr", recorder.save_llr);
         load_optional_bool("save_rd", recorder.save_rd);
@@ -4387,6 +4392,7 @@ inline bool load_bs_config_from_yaml(Config& cfg, const std::string& filepath) {
             sensing, "continuous_tx_during_tdd", cfg.sensing.continuous_tx_during_tdd);
         config_detail::load_value(sensing, "leading_dl_only_tdd", cfg.sensing.leading_dl_only_tdd);
         config_detail::load_value(sensing, "shared_tdd_rx", cfg.sensing.shared_tdd_rx);
+        config_detail::load_value(sensing, "bs_timed_tdd_rx", cfg.sensing.bs_timed_tdd_rx);
         config_detail::load_value(sensing, "rx_device_args", cfg.sensing.rx_device_args);
         config_detail::load_value(sensing, "mti_enabled", cfg.sensing.mti_enabled);
         config_detail::load_value(sensing, "rx_clock_source", cfg.sensing.rx_clock_source);
@@ -4719,6 +4725,20 @@ inline void normalize_bs_sensing_channels(Config& cfg) {
     }
 
     cfg.sensing.rx_channel_count = static_cast<uint32_t>(cfg.sensing.rx_channels.size());
+    if (cfg.uplink.shared_tx_rx_bursts) {
+        const auto d = build_duplex_frame_layout(cfg);
+        const auto& tx_args = cfg.downlink.tx_device_args.empty()
+            ? cfg.usrp_device.device_args : cfg.downlink.tx_device_args;
+        if (!d.uplink_enabled || cfg.uplink.duplex.mode != DuplexMode::TDD ||
+            !d.ul_start || !d.ul_guard || !d.dl_guard ||
+            d.ul_start + d.ul_count + d.dl_guard != cfg.ofdm.num_symbols ||
+            cfg.uplink.bbox_one_enabled || cfg.uplink.bbox_lite_enabled ||
+            !cfg.sensing.leading_dl_only_tdd || cfg.sensing.continuous_tx_during_tdd ||
+            cfg.sensing.shared_tdd_rx || cfg.downlink.tx_channel != cfg.uplink.rx_channel ||
+            cfg.downlink.tx_antenna != "TX/RX" || cfg.uplink.rx_antenna != "TX/RX" ||
+            (!cfg.uplink.rx_device_args.empty() && cfg.uplink.rx_device_args != tx_args))
+            throw std::invalid_argument("BS shared_tx_rx_bursts requires guarded TDD on one TX/RX port with independent sensing and no BBox");
+    }
     if (cfg.uplink.bbox_one_enabled) {
         const auto& tx_args = cfg.downlink.tx_device_args.empty()
             ? cfg.usrp_device.device_args : cfg.downlink.tx_device_args;
@@ -4967,6 +4987,7 @@ inline bool load_ue_config_from_yaml(Config& cfg, const std::string& filepath) {
         config_detail::load_value(downlink, "center_freq", cfg.downlink.center_freq);
         config_detail::load_value(downlink, "rx_wire_format", cfg.downlink.rx_wire_format);
         config_detail::load_value(downlink, "timed_tdd_rx", cfg.downlink.timed_tdd_rx);
+        config_detail::load_value(downlink, "defer_control_decode", cfg.downlink.defer_control_decode);
         config_detail::load_value(downlink, "rx_channel", cfg.downlink.rx_channel);
         config_detail::load_value(downlink, "rx_antenna", cfg.downlink.rx_antenna);
         config_detail::load_value(downlink, "equalizer_mode", cfg.downlink.equalizer.equalizer_mode);
@@ -5345,6 +5366,9 @@ inline int64_t metadata_time_to_ns(const uhd::rx_metadata_t& md) {
  * Contains the raw time-domain samples of a received OFDM frame and alignment information.
  */
 struct RxFrame {
+    // The pool returns the same buffer with its zero suffix intact.
+    size_t zero_suffix_start = 0;
+    size_t deferred_prefix_limit = 0;
     size_t timed_dl_sample_count = 0;
     std::optional<std::uint8_t> fast_profile_tag;
     std::optional<openisac::power_control::Phase4Message> fast_plan_announcement;

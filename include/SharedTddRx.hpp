@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Common.hpp"
+#include "RadioBackend.hpp"
 
 // The sensing ingest owns the radio stream. The uplink ingest reads a bounded
 // copy of its timeline and independently extracts the scheduled UL samples.
@@ -8,7 +9,9 @@ class SharedTddRx {
 public:
     class Uplink final : public radio::IRxStream {
     public:
-        explicit Uplink(double rate) : _rate(rate), _blocks(256, [] { return Block{}; }) {}
+        // Blank DL/guard blocks need timestamps only. Reserve IQ capacity
+        // for actual UL samples without growing the 32 MiB sample pool.
+        explicit Uplink(double rate) : _rate(rate), _timeline(1024), _samples(256) {}
 
         size_t num_channels() const override { return 1; }
         size_t max_num_samps() const override { return block_size; }
@@ -20,20 +23,26 @@ public:
 
         void publish(const radio::sample_t* samples, size_t count, const radio::RxMetadata& md,
                      bool uplink_selected = true) {
-            auto* slot = _blocks.producer_slot();
-            if (!slot) return; // The next received timestamp reports the gap.
-            if (uplink_selected) std::copy_n(samples, count, slot->samples.data());
+            auto* slot = _timeline.producer_slot();
+            if (!slot || count > block_size) return; // Next timestamp reports the gap.
+            uplink_selected = uplink_selected && count != 0;
+            if (uplink_selected) {
+                auto* data = _samples.producer_slot();
+                if (!data) return;
+                std::copy_n(samples, count, data->data());
+                _samples.producer_commit();
+            }
             slot->md = md;
             slot->count = count;
             slot->has_uplink = uplink_selected;
-            _blocks.producer_commit();
+            _timeline.producer_commit();
         }
 
         size_t recv(radio::sample_t* samples, size_t count, radio::RxMetadata& md,
                     double timeout, bool) override {
             const auto deadline = std::chrono::steady_clock::now() + std::chrono::duration<double>(timeout);
             while (std::chrono::steady_clock::now() < deadline) {
-                auto* slot = _blocks.consumer_slot();
+                auto* slot = _timeline.consumer_slot();
                 if (!slot) {
                     std::this_thread::sleep_for(std::chrono::microseconds(50));
                     continue;
@@ -60,7 +69,7 @@ public:
                 }
                 const auto n = std::min(count, slot->count - _offset);
                 if (slot->has_uplink) {
-                    std::copy_n(slot->samples.data() + _offset, n, samples);
+                    std::copy_n(_samples.consumer_slot()->data() + _offset, n, samples);
                 } else {
                     std::fill_n(samples, n, radio::sample_t{});
                 }
@@ -79,7 +88,6 @@ public:
 
     private:
         struct Block {
-            std::array<radio::sample_t, block_size> samples{};
             radio::RxMetadata md;
             size_t count = 0;
             bool has_uplink = false;
@@ -87,11 +95,13 @@ public:
 
         void pop() {
             _offset = 0;
-            _blocks.consumer_pop();
+            if (_timeline.consumer_slot()->has_uplink) _samples.consumer_pop();
+            _timeline.consumer_pop();
         }
 
         double _rate;
-        SPSCRingBuffer<Block> _blocks;
+        SPSCRingBuffer<Block> _timeline;
+        SPSCRingBuffer<std::array<radio::sample_t, block_size>> _samples;
         size_t _offset = 0;
         int64_t _minimum = 0;
         std::optional<int64_t> _expected;
@@ -144,8 +154,10 @@ public:
                 if (discarding) limit = std::min(limit, static_cast<size_t>(_epoch - _next));
                 const auto n = receive_block(samples, limit, md, timeout, one_packet);
                 if (n == 0) return 0;
-                if (discarding && _next <= _epoch) continue;
+                // A sensing-only startup rebase must not punch a hole in
+                // the UL clock. The UL consumer applies its own start tick.
                 _uplink->publish(samples, n, md, _on_uplink);
+                if (discarding && _next <= _epoch) continue;
                 if (_on_uplink) std::fill_n(samples, n, radio::sample_t{});
                 return n;
             }
@@ -154,7 +166,18 @@ public:
     private:
         size_t receive_block(radio::sample_t* samples, size_t count, radio::RxMetadata& md,
                              double timeout, bool one_packet) {
-            const auto n = _input->recv(samples, count, md, timeout, one_packet);
+            // The simulator may pause between the sensing and UL writes at
+            // startup. Retry the same timestamp instead of consuming a second
+            // sensing block and leaving the two feeds permanently out of phase.
+            const bool retry = _pending_count != 0;
+            size_t n;
+            if (retry) {
+                n = std::min(count, _pending_count);
+                md = _pending_md;
+                std::copy_n(_pending_samples.data() + _pending_offset, n, samples);
+            } else {
+                n = _input->recv(samples, count, md, timeout, one_packet);
+            }
             if (md.error_code == radio::RxError::Timeout && n != 0)
                 md.error_code = radio::RxError::None;
             if (md.error_code != radio::RxError::None) {
@@ -167,7 +190,6 @@ public:
                 md.time_spec = radio::TimeSpec::from_ticks(_next, _rate);
             }
             const auto first = md.time_spec.to_ticks(_rate);
-            _next = first + static_cast<int64_t>(n);
             if (_simulated_uplink) {
                 // The hub produces the two antenna feeds independently on the
                 // same BS clock. Consume both and select one as on the radio.
@@ -175,10 +197,30 @@ public:
                     radio::RxMetadata ul_md;
                     const auto read = _simulated_uplink->recv(_sim_samples.data() + got,
                         n - got, ul_md, timeout, false);
+                    if (!read && ul_md.error_code == radio::RxError::Timeout) {
+                        // Save only the unpaired suffix. Return any matched
+                        // prefix now, with its original timestamp.
+                        if (!retry) {
+                            std::copy_n(samples + got, n - got, _pending_samples.data());
+                            _pending_count = n - got;
+                            _pending_offset = 0;
+                            _pending_md = md;
+                        } else {
+                            _pending_offset += got;
+                            _pending_count -= got;
+                        }
+                        _next = first + static_cast<int64_t>(got);
+                        _pending_md.time_spec = radio::TimeSpec::from_ticks(_next, _rate);
+                        if (!got) md.error_code = radio::RxError::Timeout;
+                        if (_on_uplink) std::copy_n(_sim_samples.data(), got, samples);
+                        return got;
+                    }
                     if (read == 0 || (ul_md.error_code != radio::RxError::None &&
                         ul_md.error_code != radio::RxError::Timeout) ||
                         !ul_md.has_time_spec ||
                         ul_md.time_spec.to_ticks(_rate) != first + static_cast<int64_t>(got)) {
+                        _pending_count = 0;
+                        _next = first + static_cast<int64_t>(n);
                         md.error_code = radio::RxError::Alignment;
                         _uplink->publish(samples, 0, md);
                         return 0;
@@ -186,6 +228,12 @@ public:
                     got += read;
                 }
                 if (_on_uplink) std::copy_n(_sim_samples.data(), n, samples);
+            }
+            _next = first + static_cast<int64_t>(n);
+            if (retry) {
+                _pending_count -= n;
+                _pending_offset += n;
+                _pending_md.time_spec = radio::TimeSpec::from_ticks(_next, _rate);
             }
             return n;
         }
@@ -214,6 +262,9 @@ public:
         int64_t _next = 0;
         bool _on_uplink = false;
         bool _sim_started = false;
+        size_t _pending_count = 0, _pending_offset = 0;
+        radio::RxMetadata _pending_md;
+        std::array<radio::sample_t, Uplink::block_size> _pending_samples{};
         std::array<radio::sample_t, Uplink::block_size> _sim_samples{};
     };
 };

@@ -33,6 +33,8 @@ def main():
     p.add_argument("--fixed-constellation", default="A-64APSK")
     p.add_argument("--cfo-hz", type=float, default=0)
     p.add_argument("--capture-constellation", action="store_true")
+    p.add_argument("--optimized-io", action="store_true",
+                   help="Exercise deferred UE control decode and identical MTI file links")
     args = p.parse_args()
     args.output.mkdir(parents=True, exist_ok=False)
     allowed = sorted(os.sched_getaffinity(0))
@@ -85,6 +87,11 @@ def main():
                     max_frames=16, frame_stride=1,
                     save_raw_iq=False, save_grid=False, save_bits=False, save_channel=True,
                     save_llr=False, save_rd=True)
+        if args.optimized_io:
+            if name == "UE":
+                cfg.setdefault("downlink", {})["defer_control_decode"] = True
+            elif args.record_sensing:
+                cfg["offline_recorder"]["link_identical_mti"] = True
         (args.output / (name + ".yaml")).write_text(yaml.safe_dump(cfg, sort_keys=False))
     env = dict(os.environ, OPENISAC_ASSET_DIR=str(ROOT), OMP_NUM_THREADS="1")
     env.pop("OPENISAC_CPU_AFFINITY", None)

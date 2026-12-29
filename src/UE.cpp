@@ -318,6 +318,7 @@ public:
           _rx_frame_pool(0, [this]() {
               RxFrame frame;
               frame.frame_data.resize(cfg_.samples_per_frame());
+              frame.zero_suffix_start = frame.frame_data.size();
               frame.Alignment = 0;
               return frame;
           }),
@@ -1271,6 +1272,18 @@ private:
         std::copy_n(frame.frame_data.data() + symbol * symbol_samples + cfg_.ofdm.cp_length,
                     cfg_.ofdm.fft_size, _fast_header_fft_input.begin());
         fftwf_execute(_fast_header_fft.get());
+    }
+
+    bool _read_control_prefix(RxFrame& frame) {
+        if (const auto header = _decode_control_header(frame)) {
+            if (cfg_.power_control.fast_dl_profiles && header->payload_len == 0 &&
+                LdpcPacketFraming::is_power_control(*header) && _find_fast_dl_profile(header->plan_tag))
+                frame.fast_profile_tag = header->plan_tag;
+            return cfg_.power_control.phase4.fast_dynamic_control &&
+                LdpcPacketFraming::is_power_control_update(*header) &&
+                header->payload_len == _fast_plan_payload_bytes;
+        }
+        return false;
     }
 
     std::optional<LdpcMiniHeader> _decode_control_header(const RxFrame& frame) {
@@ -3045,6 +3058,16 @@ private:
                          << "', no USRP).";
         }
 
+        if (cfg_.uplink.shared_tx_rx_bursts &&
+            (!uplink_enabled(cfg_) || cfg_.uplink.duplex.mode != DuplexMode::TDD ||
+             cfg_.uplink.bbox_lite_enabled || cfg_.uplink.bbox_one_enabled ||
+             cfg_.uplink.tx_channel != cfg_.downlink.rx_channel ||
+             cfg_.downlink.rx_antenna != "TX/RX" || cfg_.uplink.tx_antenna != "TX/RX" ||
+             !_duplex_layout.ul_start || !_duplex_layout.ul_guard || !_duplex_layout.dl_guard ||
+             _duplex_layout.ul_start + _duplex_layout.ul_count + _duplex_layout.dl_guard != cfg_.ofdm.num_symbols ||
+             !dev_->supports(radio::Capability::TimedTx))) {
+            throw std::runtime_error("UE shared_tx_rx_bursts requires guarded timed TDD on one TX/RX port without BBox.");
+        }
         if (cfg_.uplink.bbox_lite_enabled && !uplink_enabled(cfg_)) {
             throw std::runtime_error("BBox Lite mode requires an enabled uplink window.");
         }
@@ -3142,6 +3165,7 @@ private:
             }
             _uplink_tx->set_bbox_bridge(dev_, std::move(bridge));
         }
+        if (cfg_.uplink.shared_tx_rx_bursts) _uplink_tx->set_burst_clock(dev_);
         _uplink_tx->set_offline_recorder(&_offline_recorder);
         auto uplink_stream = dev_->get_tx_stream(tx_args);
         if (_clock_rx) {
@@ -4250,16 +4274,17 @@ private:
             ? static_cast<size_t>(alignment_samples)
             : 0;
         const size_t total_read = frame_samples + positive_shift - negative_shift;
-        // The RX thread owns this buffer in both sync search and alignment.
+        // Receive straight into the pool when there is no leading discard.
+        RxFrame frame = _rx_frame_pool.acquire();
+        frame.zero_suffix_start = frame_samples;
         auto& temp_buf = _rx_scratch_buffer;
-        if (temp_buf.size() < total_read) {
-            temp_buf.resize(total_read);
-        }
+        if (positive_shift && temp_buf.size() < total_read) temp_buf.resize(total_read);
+        auto* destination = positive_shift ? temp_buf.data() : frame.frame_data.data() + negative_shift;
         size_t received = 0;
         int64_t frame_time_ns = -1;
         int64_t first_tick = -1;
         while (received < total_read && running_.load()) {
-            const size_t got = rx_stream_->recv(&temp_buf[received], total_read - received, md);
+            const size_t got = rx_stream_->recv(destination + received, total_read - received, md);
             bool restart_read = false;
             if (_handle_rx_metadata_error(md, "alignment", &restart_read) && restart_read) {
                 break;
@@ -4284,16 +4309,16 @@ private:
                               << ", restart_pending="
                               << _stream_restart_requested.load(std::memory_order_acquire);
             }
+            _rx_frame_pool.release(std::move(frame));
             return;
         }
-        // Acquire pre-allocated RX frame from pool
-        RxFrame frame = _rx_frame_pool.acquire();
         frame.fast_profile_tag.reset();
         frame.fast_plan_announcement.reset();
         frame.csi_rx_gain_db = std::numeric_limits<double>::quiet_NaN();
         frame.csi_received_steady_ms = 0.0;
         frame.Alignment = alignment_samples;
         frame.timed_dl_sample_count = 0;
+        frame.deferred_prefix_limit = 0;
         if (_clock_rx) {
             frame.clock_cfo_hz = _clock_rx->applied_cfo();
             frame.clock_sro_ppm = _clock_rx->applied_sro();
@@ -4344,15 +4369,8 @@ private:
                     temp_buf.begin() + positive_shift + frame_samples,
                     frame.frame_data.begin());
         } else if (negative_shift > 0) {
-            std::fill(frame.frame_data.begin(), frame.frame_data.end(),
+            std::fill_n(frame.frame_data.begin(), negative_shift,
                       std::complex<float>(0.0f, 0.0f));
-            std::copy(temp_buf.begin(),
-                    temp_buf.begin() + total_read,
-                    frame.frame_data.begin() + negative_shift);
-        } else {
-            std::copy(temp_buf.begin(),
-                    temp_buf.begin() + frame_samples,
-                    frame.frame_data.begin());
         }
 
         if (!frame_queue_.try_push(std::move(frame))) {
@@ -4510,10 +4528,14 @@ private:
             ? _duplex_layout.ul_start * (cfg_.ofdm.fft_size + cfg_.ofdm.cp_length)
             : frame_samples;
         frame.timed_dl_sample_count = timed ? receive_limit : 0;
+        // Mark dirty before recv, including aborted frames returned to the pool.
+        const size_t previous_end = frame.zero_suffix_start;
+        frame.zero_suffix_start = std::max(previous_end, receive_limit);
+        frame.deferred_prefix_limit = cfg_.downlink.defer_control_decode ? receive_limit : 0;
         bool read_plan_prefix = false;
         unsigned empty_reads = 0;
         while (received < receive_limit && running_.load()) {
-            const size_t prefix_limit = read_plan_prefix ? _fast_plan_prefix_samples : _fast_header_prefix_samples;
+            const size_t prefix_limit = frame.deferred_prefix_limit ? receive_limit : read_plan_prefix ? _fast_plan_prefix_samples : _fast_header_prefix_samples;
             const size_t read_limit = received < prefix_limit ? std::min(receive_limit, prefix_limit) : receive_limit;
             const size_t got = rx_stream_->recv(
                 &frame.frame_data[received],
@@ -4539,15 +4561,8 @@ private:
                 frame.usrp_time_ns = metadata_time_to_ns(md);
             }
             received += got;
-            if (got && received == _fast_header_prefix_samples) {
-                if (const auto header = _decode_control_header(frame)) {
-                    if (cfg_.power_control.fast_dl_profiles && header->payload_len == 0 &&
-                        LdpcPacketFraming::is_power_control(*header) && _find_fast_dl_profile(header->plan_tag))
-                        frame.fast_profile_tag = header->plan_tag;
-                    read_plan_prefix = cfg_.power_control.phase4.fast_dynamic_control &&
-                        LdpcPacketFraming::is_power_control_update(*header) &&
-                        header->payload_len == _fast_plan_payload_bytes;
-                }
+            if (!frame.deferred_prefix_limit && got && received == _fast_header_prefix_samples) {
+                read_plan_prefix = _read_control_prefix(frame);
             }
             if (got && read_plan_prefix && received == _fast_plan_prefix_samples)
                 frame.fast_plan_announcement = _decode_fast_plan_prefix(frame);
@@ -4577,8 +4592,10 @@ private:
             if (do_latency_profile) {
                 frame.host_enqueue_time_ns = host_now_ns();
             }
-            if (receive_limit < frame_samples)
-                std::fill(frame.frame_data.begin() + receive_limit, frame.frame_data.end(), std::complex<float>{});
+            if (receive_limit < previous_end)
+                std::fill(frame.frame_data.begin() + receive_limit,
+                          frame.frame_data.begin() + previous_end, std::complex<float>{});
+            frame.zero_suffix_start = receive_limit;
             if (!frame_queue_.try_push(std::move(frame))) {
                 if (running_.load(std::memory_order_relaxed)) {
                     LOG_RT_WARN_HZ(5) << "RX frame queue full, dropping newest frame";
@@ -5171,6 +5188,10 @@ private:
                     continue;
                 }
                 const int64_t frame_dequeue_time_ns = do_latency_profile ? host_now_ns() : 0;
+                // One serial consumer, before dispatch to concurrent FFT workers.
+                if (_fast_header_prefix_samples && frame.deferred_prefix_limit >= _fast_header_prefix_samples &&
+                    _read_control_prefix(frame) && _fast_plan_prefix_samples <= frame.deferred_prefix_limit)
+                    frame.fast_plan_announcement = _decode_fast_plan_prefix(frame);
                 const float llr_scale_snapshot =
                     _llr_scale_snapshot.load(std::memory_order_acquire);
                 std::optional<std::uint64_t> offline_capture_index;

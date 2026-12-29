@@ -35,6 +35,22 @@ public:
         return false;
     }
 
+    // Simulated radio time can advance much slower than host time.
+    // Keep the RF deadline on its own clock; bound stalled TCP separately.
+    template<class RadioSeconds>
+    bool set_mode_simulated(bool tx, RadioSeconds now, double budget_s) const {
+        const double limit = now() + budget_s;
+        const double attempt_s = std::chrono::duration<double>(timeout_).count();
+        for (int i = 0; i < 2; ++i) {
+            const double start = now();
+            if (start >= limit) break;
+            const double deadline = std::min(start + attempt_s, limit);
+            const bool acknowledged = set_mode_until(tx, Clock::now() + std::chrono::milliseconds(100));
+            if (acknowledged && now() < deadline) return true;
+        }
+        return false;
+    }
+
 private:
     bool set_mode_until(bool tx, Clock::time_point deadline) const {
         const int fd = ::socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);

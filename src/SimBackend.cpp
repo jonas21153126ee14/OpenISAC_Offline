@@ -169,6 +169,11 @@ size_t SimRxStream::recv(sample_t* buff, size_t nsamps, RxMetadata& metadata,
     std::atomic<int>* running = _ctrl->valid() ? &_ctrl->block()->running : nullptr;
 
     metadata.reset();
+    // After hub shutdown the ring returns immediately. Give the receiver
+    // owner time to process its stop signal without spinning on an empty seek.
+    if (running && !running->load(std::memory_order_acquire) && timeout > 0) {
+        std::this_thread::sleep_for(std::chrono::duration<double>(std::min(timeout, 0.01)));
+    }
     RxError start_error = RxError::None;
     if (!_apply_pending_start(running, timeout, start_error)) {
         metadata.error_code = RxError::Timeout;

@@ -130,6 +130,7 @@ struct RecorderConfig {
     std::optional<bool> save_raw_iq;
     std::optional<bool> save_grid;
     std::optional<bool> save_bits;
+    bool link_identical_mti = false; // read-only datasets on hard-link capable filesystems
     std::optional<bool> save_channel;
     std::optional<bool> save_llr;
     std::optional<bool> save_rd;

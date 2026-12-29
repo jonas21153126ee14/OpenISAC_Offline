@@ -908,9 +908,10 @@ CandidateSolution refine_dual_solution(
         }
 
         std::vector<std::size_t> last_selection;
+        std::vector<std::size_t> selection(subcarrier_count);
         for (const double rate_dual : rate_grid) {
             if (budget) budget->check();
-            std::vector<std::size_t> selection(subcarrier_count);
+            std::fill(selection.begin(), selection.end(), 0);
             bool valid = true;
             for (std::size_t subcarrier = 0;
                  subcarrier < subcarrier_count;

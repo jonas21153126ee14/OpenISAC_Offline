@@ -27,6 +27,7 @@
 #include "OFDMCore.hpp"
 #include "SensingChannel.hpp"
 #include "SharedTddRx.hpp"
+#include "TimedBsRx.hpp"
 #include "BBoxLiteBridge.hpp"
 #include "IdleTxFallback.hpp"
 #include "RadioBackend.hpp"
@@ -637,6 +638,12 @@ public:
             shutdown(udp_sock, SHUT_RDWR);
         }
 
+        if (_timed_sensing && _timed_ul) {
+            LOG_G_INFO_M(Radio) << "[BS timed RX] sensing_windows=" << _timed_sensing->windows()
+                << " ul_windows=" << _timed_ul->windows()
+                << " empty_timeouts=" << _timed_sensing->empty_timeouts() + _timed_ul->empty_timeouts()
+                << " error_fallbacks=" << _timed_sensing->errors() + _timed_ul->errors();
+        }
         if (_mod_thread.joinable()) _mod_thread.join();
         if (_tx_thread.joinable()) _tx_thread.join();
         if (_udp_recv_thread.joinable()) _udp_recv_thread.join();
@@ -714,6 +721,7 @@ private:
         _offline_recorder.emit_event(std::move(event));
     }
     const DuplexFrameLayout _duplex_layout;
+    std::shared_ptr<TimedBsRx> _timed_sensing, _timed_ul;
     const DataResourceGridLayout _data_resource_layout;
     SymbolVector _symbol_templates;
     std::vector<bool> _fixed_tdd_sensing_pilots;
@@ -2180,6 +2188,8 @@ private:
             LOG_G_WARN_M(Sensing) << "Invalid sensing channel id for ALGN: " << ch_id;
             return;
         }
+        if (_timed_sensing && value != _cfg.sensing.rx_channels.front().alignment)
+            _timed_sensing->use_continuous();
         _sensing_channels[ch_id]->set_alignment(value);
     }
 
@@ -2284,6 +2294,8 @@ private:
                 return;
             }
             _last_duti_ns.store(now, std::memory_order_relaxed);
+            if (_timed_ul && value != _cfg.uplink.bs_dl_ul_timing_diff)
+                _timed_ul->use_continuous();
             _bs_dl_ul_timing_diff.store(value, std::memory_order_relaxed);
             if (_uplink_rx) {
                 _uplink_rx->dl_ul_timing_diff().store(value, std::memory_order_relaxed);
@@ -2718,6 +2730,36 @@ private:
                                 << " Hz, actual RF=" << ul_tune.actual_rf_freq << " Hz";
             ul_rx_dev->set_rx_gain(_cfg.uplink.rx_gain, ul_rx_ch);
             uplink_stream = ul_rx_dev->get_rx_stream(ul_rx_args);
+        }
+        if (_cfg.sensing.bs_timed_tdd_rx) {
+            const auto& d = _duplex_layout;
+            const auto& channels = _cfg.sensing.rx_channels;
+            const size_t sym = _cfg.ofdm.fft_size + _cfg.ofdm.cp_length;
+            const size_t margin = 4 * sym;
+            const double fs = _cfg.rf_sampling.sample_rate;
+            const size_t period = _cfg.samples_per_frame();
+            const auto& recorder = _cfg.offline_recorder;
+            if (shared_tx_device && !_cfg.sensing.shared_tdd_rx &&
+                d.mode == DuplexMode::TDD && d.ul_start && d.ul_count > d.ul_guard &&
+                d.ul_guard > 8 && d.dl_guard > 4 && d.ul_start + d.ul_count + d.dl_guard == _cfg.ofdm.num_symbols &&
+                _cfg.sensing.leading_dl_only_tdd && channels.size() == 1 && _sensing_channels.size() == 1 &&
+                !channels.front().enable_system_delay_estimation && channels.front().usrp_channel != ul_rx_ch &&
+                std::abs(int64_t(channels.front().alignment)) < int64_t(margin) &&
+                std::abs(int64_t(_cfg.uplink.bs_dl_ul_timing_diff)) < int64_t(margin) &&
+                channels.front().alignment >= 0 &&
+                (!recorder.enable || (!recorder.wants_raw_iq() && !recorder.wants_grid())) &&
+                ul_rx_dev->get_rx_rate(ul_rx_ch) == fs && _sensing_channels.front()->rx_rate() == fs) {
+                auto& ch = *_sensing_channels.front();
+                _timed_sensing = std::make_shared<TimedBsRx>(ch.rx_stream(), fs, period, 0,
+                    d.ul_start * sym + margin);
+                _timed_ul = std::make_shared<TimedBsRx>(uplink_stream, fs, period,
+                    d.ul_sample_offset(_cfg) - margin, (d.ul_start + d.ul_count) * sym + margin);
+                ch.set_rx_stream(_timed_sensing);
+                uplink_stream = _timed_ul;
+                LOG_G_INFO_M(Radio) << "BS timed TDD RX configured for dedicated sensing and UL streams";
+            } else {
+                LOG_G_WARN_M(Radio) << "BS timed TDD RX unavailable for this configuration; retaining continuous RX";
+            }
         }
         _uplink_rx = std::make_unique<UplinkRxEngine>(_cfg);
         _uplink_rx->set_offline_recorder(&_offline_recorder);
@@ -5038,7 +5080,11 @@ private:
             return false;
         };
         const auto switch_bbox_before = [&](bool tx, long long deadline) {
-            if (simulated_radio) return _bbox_one->set_mode_with_retry(tx);
+            if (simulated_radio) {
+                return _bbox_one->set_mode_simulated(tx,
+                    [&] { return _tx_dev->time_now().get_real_secs(); },
+                    0.002 * _cfg.uplink.bbox_one_switch_timeout_ms);
+            }
             const auto settle = std::chrono::milliseconds(_cfg.uplink.bbox_one_settle_ms);
             const auto remaining = deadline - _tx_dev->time_now().to_ticks(tick_rate);
             const auto budget = std::chrono::duration_cast<BBoxLiteBridge::Clock::duration>(
@@ -5250,7 +5296,7 @@ private:
                 ? frame_to_send.samples : last_idle_fallback->samples;
             const uint64_t air_frame_seq = _next_tx_frame_seq.load(std::memory_order_relaxed);
             const uint64_t frame_start_symbol = _next_frame_start_symbol.load(std::memory_order_relaxed);
-            const bool dl_only_burst = _cfg.sensing.shared_tdd_rx || _bbox_one;
+            const bool dl_only_burst = _cfg.sensing.shared_tdd_rx || _bbox_one || _cfg.uplink.shared_tx_rx_bursts;
             md.start_of_burst = dl_only_burst || next_frame_starts_burst;
             md.end_of_burst = false;
             md.has_time_spec = true;
@@ -5279,7 +5325,7 @@ private:
                     frame_to_send.offline_capture
                         ? &frame_to_send.offline_capture->stream : nullptr);
                 const bool complete_send = sent == tx_samples;
-                if (dl_only_burst && (complete_send || (_bbox_one && sent > 0))) {
+                if (dl_only_burst && (complete_send || ((_bbox_one || _cfg.uplink.shared_tx_rx_bursts) && sent > 0))) {
                     radio::TxMetadata end;
                     end.end_of_burst = true;
                     _tx_stream->send(static_cast<const std::complex<float>*>(nullptr), 0, end, 0.1);

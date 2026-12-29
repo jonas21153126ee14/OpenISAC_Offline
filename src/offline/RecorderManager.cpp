@@ -1447,19 +1447,19 @@ void RecorderManager::write_record(CaptureRecord& record) {
         add_artifact("sensing_channel_pre_mti", json.str());
     }
 
-    if (!record.artifacts.sensing_channel_post_mti.empty()) {
+    if (record.artifacts.post_mti_is_pre || !record.artifacts.sensing_channel_post_mti.empty()) {
+        const auto& post = record.artifacts.post_mti_is_pre ?
+            record.artifacts.sensing_channel_pre_mti : record.artifacts.sensing_channel_post_mti;
         const std::size_t rows = record.sensing.symbol_count;
         const std::size_t cols = record.sensing.range_fft_size;
-        if (rows == 0 || cols == 0 ||
-            record.artifacts.sensing_channel_post_mti.size() != rows * cols) {
-            throw std::invalid_argument(
-                "sensing post-MTI channel size does not match sensing dimensions");
-        }
-        NpyWriter::write_complex64(
-            partial_dir / "sensing_channel_post_mti.npy",
-            record.artifacts.sensing_channel_post_mti.data(),
-            record.artifacts.sensing_channel_post_mti.size(),
-            {rows, cols});
+        if (!rows || !cols || post.size() != rows * cols)
+            throw std::invalid_argument("sensing post-MTI channel size does not match sensing dimensions");
+        const auto path = partial_dir / "sensing_channel_post_mti.npy";
+        std::error_code ec;
+        if (record.artifacts.post_mti_is_pre)
+            std::filesystem::create_hard_link(partial_dir / "sensing_channel_pre_mti.npy", path, ec);
+        if (!record.artifacts.post_mti_is_pre || ec)
+            NpyWriter::write_complex64(path, post.data(), post.size(), {rows, cols});
         std::ostringstream json;
         json << "{\"path\": \"sensing_channel_post_mti.npy\", "
              << "\"dtype\": \"<c8\", \"shape\": [" << rows << ", " << cols

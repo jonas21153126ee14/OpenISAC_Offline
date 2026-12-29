@@ -75,6 +75,19 @@ class LosslessStorageTests(unittest.TestCase):
         self.source = fixture(self.base / "source")
         self.target = self.base / "compact"
 
+    def test_archive_exact(self):
+        import tarfile
+        import zstandard
+        from offline.Storage import archive_dataset
+        report = archive_dataset(self.source, self.target)
+        self.assertTrue(report["byte_exact"])
+        with self.target.open("rb") as stream, zstandard.ZstdDecompressor().stream_reader(stream) as decoded:
+            with tarfile.open(fileobj=decoded, mode="r|") as tar:
+                actual = {m.name: digest(tar.extractfile(m).read()) for m in tar}
+        self.assertEqual(actual, hashes(self.source))
+        with self.assertRaises(StorageError):
+            archive_dataset(self.source, self.target)
+
     def pack(self):
         return compact_dataset(self.source, self.target)
 

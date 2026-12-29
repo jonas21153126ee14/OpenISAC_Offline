@@ -1450,8 +1450,14 @@ void SensingChannel::_capture_post_mti_batch(
         channel_buffer.size() < symbol_count * range_stride) {
         return;
     }
-    auto& artifact =
-        _compute.pending_offline_capture->artifacts.sensing_channel_post_mti;
+    auto& artifacts = _compute.pending_offline_capture->artifacts;
+    // apply_mti(false) is a no-op. Keep the two logical artifacts.
+    if (!_compute.active_enable_mti && _offline_recorder->config().link_identical_mti &&
+        artifacts.sensing_channel_pre_mti.size() == symbol_count * range_stride) {
+        artifacts.post_mti_is_pre = true;
+        return;
+    }
+    auto& artifact = artifacts.sensing_channel_post_mti;
     artifact.assign(
         channel_buffer.begin(),
         channel_buffer.begin() +
@@ -2438,6 +2444,7 @@ void SensingChannel::_handle_alignment(AlignedVector& temp_buf) {
                       << "] alignment total_read <= 0 (discard=" << discard
                       << ", frame_samples=" << _cfg.samples_per_frame()
                       << "). This can manifest as integer-frame TX/RX offset.";
+        return;
     }
     const size_t total_read = static_cast<size_t>(total_read_signed);
     if (total_read > temp_buf.capacity()) {
@@ -2481,24 +2488,6 @@ void SensingChannel::_handle_alignment(AlignedVector& temp_buf) {
         _rx_io.restart_requested.load(std::memory_order_acquire) ||
         frame_generation != _rx_io.pairing_generation.load(std::memory_order_acquire)) return;
 
-    AlignedVector aligned_frame = _rx_io.rx_frame_pool.acquire();
-    if (discard >= 0) {
-        const size_t positive_discard = static_cast<size_t>(discard);
-        std::copy(
-            temp_buf.begin() + positive_discard,
-            temp_buf.begin() + positive_discard + _cfg.samples_per_frame(),
-            aligned_frame.begin()
-        );
-    } else {
-        const size_t shift = static_cast<size_t>(-discard);
-        std::fill(aligned_frame.begin(), aligned_frame.end(), std::complex<float>(0.0f, 0.0f));
-        std::copy(
-            temp_buf.begin(),
-            temp_buf.begin() + total_read,
-            aligned_frame.begin() + shift
-        );
-    }
-
     const uint64_t frame_seq = have_first_time
         ? (_rx_io.rx_frame_seq_base + compute_rx_frame_seq_from_time(
             first_time_spec,
@@ -2516,13 +2505,32 @@ void SensingChannel::_handle_alignment(AlignedVector& temp_buf) {
     // stale RX items at the queue head and guarantees seq-mismatch drops.
     if (!_rx_io.startup_epoch_synchronized.load(std::memory_order_acquire)) {
         _rx_io.next_rx_frame_seq = frame_seq + 1;
-        _rx_io.rx_frame_pool.release(std::move(aligned_frame));
         _rx_io.rx_state.store(RxState::NORMAL, std::memory_order_release);
         LOG_RT_INFO_M(Sensing) << "[Sensing CH " << _rx_io.logical_id
                       << "] initial RX epoch observed at frame_seq=" << frame_seq
                       << "; waiting for TX epoch confirmation at next_rx_frame_seq="
                       << (frame_seq + 1);
         return;
+    }
+
+    AlignedVector aligned_frame = _rx_io.rx_frame_pool.acquire();
+    if (discard == 0) {
+        aligned_frame.swap(temp_buf);
+    } else if (discard > 0) {
+        const size_t positive_discard = static_cast<size_t>(discard);
+        std::copy(
+            temp_buf.begin() + positive_discard,
+            temp_buf.begin() + positive_discard + _cfg.samples_per_frame(),
+            aligned_frame.begin()
+        );
+    } else {
+        const size_t shift = static_cast<size_t>(-discard);
+        std::fill_n(aligned_frame.begin(), shift, std::complex<float>(0.0f, 0.0f));
+        std::copy(
+            temp_buf.begin(),
+            temp_buf.begin() + total_read,
+            aligned_frame.begin() + shift
+        );
     }
 
     RxSymbolsFrame rx_item;

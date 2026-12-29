@@ -7,7 +7,7 @@
 // compact OFDM frame (ZC sync at symbol 0, comb pilots, LDPC/QPSK payload) using
 // the uplink config derived by make_uplink_config(), then places that frame at
 // the uplink symbol window of the downlink frame period and streams it. With
-// BBox Lite TDD enabled, it sends only the timed UL window as a separate burst. The UE
+// BBox Lite or native shared-port TDD enabled, it sends only the timed UL window as a separate burst. The UE
 // can gate the whole uplink waveform to zero until downlink synchronization is locked.
 //
 // It deliberately reuses only the pure DSP primitives from OFDMCore.hpp
@@ -128,9 +128,10 @@ public:
     UplinkTxEngine& operator=(const UplinkTxEngine&) = delete;
 
     void set_tx_stream(radio::ITxStreamPtr stream) { _tx_stream = std::move(stream); }
+    void set_burst_clock(radio::IDevicePtr dev) { _burst_radio = std::move(dev); }
     void set_bbox_bridge(radio::IDevicePtr radio_device,
                          std::shared_ptr<BBoxLiteBridge> bridge) {
-        _bbox_radio = std::move(radio_device);
+        _burst_radio = std::move(radio_device);
         _bbox_bridge = std::move(bridge);
     }
     radio::ITxStreamPtr tx_stream() const { return _tx_stream; }
@@ -141,8 +142,8 @@ public:
     // Enable timed (real-USRP) transmission scheduled on the radio clock. When
     // not enabled (sim), frames are streamed back-to-back, paced by the shm ring.
     void set_timed_tx(radio::TimeSpec start_time, double tick_rate, double tx_sample_rate) {
-        if (_bbox_bridge && tick_rate <= 0.0) {
-            throw std::runtime_error("BBox Lite requires a positive radio tick rate.");
+        if ((_bbox_bridge || _link_cfg.uplink.shared_tx_rx_bursts) && tick_rate <= 0.0) {
+            throw std::runtime_error("Timed UL bursts require a positive radio tick rate.");
         }
         std::lock_guard<std::mutex> lock(_timing_mutex);
         _start_time = start_time;
@@ -1098,6 +1099,7 @@ private:
         int64_t applied_shift_samples = 0;
         bool first = true;
         uint64_t tx_period_seq = 0;
+        bool retried_slot = false;
         uint64_t active_restart_epoch = 0;
         uint32_t recovery_log_periods_remaining = 0;
         int64_t last_logged_target_shift = std::numeric_limits<int64_t>::min();
@@ -1111,6 +1113,7 @@ private:
 
         while (_tx_running.load(std::memory_order_relaxed)) {
             if (_use_timed_tx && _restart_requested.exchange(false, std::memory_order_acq_rel)) {
+                retried_slot = false;
                 radio::TxMetadata eob_md;
                 eob_md.start_of_burst = false;
                 eob_md.end_of_burst = true;
@@ -1162,8 +1165,9 @@ private:
 
             QueuedUplinkPeriod* frame = _period_queue.consumer_slot();
             bool has_frame = (frame != nullptr);
-            const bool read_at_guard = _bbox_bridge && (_link_cfg.power_control.fast_dl_profiles ||
-                _link_cfg.power_control.phase4.fast_dynamic_control);
+            const bool native_burst = _link_cfg.uplink.shared_tx_rx_bursts;
+            const bool read_at_guard = native_burst || (_bbox_bridge &&
+                (_link_cfg.power_control.fast_dl_profiles || _link_cfg.power_control.phase4.fast_dynamic_control));
             if (!has_frame && !read_at_guard) {
                 LOG_RT_WARN_HZ_M(UlTx, 5) << "[UL-TX] blank period injected (period queue empty)";
             }
@@ -1203,8 +1207,9 @@ private:
             }
 
             SendResult result;
-            bool submitted_bbox_burst = false;
-            if (_bbox_bridge) {
+            bool submitted_burst = false;
+            bool retry_unsent_slot = false;
+            if (_bbox_bridge || native_burst) {
                 // Separate UHD bursts leave the N310 TX/RX port in RX between UL slots.
                 // The external switch is commanded only inside the blank guards.
                 result.expected_samples = send_waveform_enabled ? _window_samples : 0;
@@ -1216,12 +1221,12 @@ private:
                                       static_cast<int64_t>(_cfg.ofdm.fft_size + _cfg.ofdm.cp_length));
                 const long long tx_ticks = frame_ticks +
                     _samples_to_ticks(static_cast<int64_t>(_window_offset));
-                const size_t warmup_samples = static_cast<size_t>(std::llround(
+                const size_t warmup_samples = native_burst ? 0 : static_cast<size_t>(std::llround(
                     _tx_sample_rate * _link_cfg.uplink.bbox_lite_tx_warmup_ms / 1000.0));
                 const long long warmup_ticks = _samples_to_ticks(
                     static_cast<int64_t>(warmup_samples));
                 const long long burst_ticks = tx_ticks - warmup_ticks;
-                const long long settle_ticks = std::llround(
+                const long long settle_ticks = native_burst ? 0 : std::llround(
                     _tick_rate * _link_cfg.uplink.bbox_lite_settle_ms / 1000.0);
                 md.time_spec = radio::TimeSpec::from_ticks(tx_ticks, _tick_rate);
                 md.start_of_burst = true;
@@ -1231,18 +1236,24 @@ private:
                 const auto wait_until = [&](long long ticks) {
                     const double deadline = radio::TimeSpec::from_ticks(ticks, _tick_rate).get_real_secs();
                     while (_tx_running.load(std::memory_order_relaxed) &&
-                           _bbox_radio->time_now().get_real_secs() < deadline) {
+                           _burst_radio->time_now().get_real_secs() < deadline) {
                         std::this_thread::sleep_for(std::chrono::microseconds(200));
                     }
                 };
                 const auto switch_before = [&](bool tx, long long deadline) {
+                    if (native_burst) return true; // UHD SOB/EOB controls the port.
                     const auto remaining = deadline - settle_ticks -
-                        _bbox_radio->time_now().to_ticks(_tick_rate);
+                        _burst_radio->time_now().to_ticks(_tick_rate);
                     if (remaining <= 0) return false;
                     const auto budget = std::chrono::duration_cast<BBoxLiteBridge::Clock::duration>(
                         std::chrono::duration<double>(remaining / _tick_rate));
-                    return _bbox_bridge->set_mode_with_retry(tx, budget) &&
-                        _bbox_radio->time_now().to_ticks(_tick_rate) + settle_ticks < deadline;
+                    const bool confirmed = radio_is_sim(_link_cfg)
+                        ? _bbox_bridge->set_mode_simulated(tx,
+                            [&] { return _burst_radio->time_now().get_real_secs(); },
+                            remaining / _tick_rate)
+                        : _bbox_bridge->set_mode_with_retry(tx, budget);
+                    return confirmed &&
+                        _burst_radio->time_now().to_ticks(_tick_rate) + settle_ticks < deadline;
                 };
                 wait_until(guard_ticks);
                 if (read_at_guard) {
@@ -1259,17 +1270,17 @@ private:
                 const bool recovering_rx = _bbox_fault.load(std::memory_order_acquire);
                 const bool attempted_tx = send_waveform_enabled && has_frame && !recovering_rx &&
                     _tx_running.load(std::memory_order_relaxed) &&
-                    _bbox_radio->time_now().to_ticks(_tick_rate) + settle_ticks < burst_ticks;
+                    _burst_radio->time_now().to_ticks(_tick_rate) + settle_ticks < burst_ticks;
                 const bool can_tx = attempted_tx && switch_before(true, burst_ticks);
                 const long long ready_ticks =
-                    _bbox_radio->time_now().to_ticks(_tick_rate) + settle_ticks;
+                    _burst_radio->time_now().to_ticks(_tick_rate) + settle_ticks;
                 if (can_tx && ready_ticks < burst_ticks) {
                     wait_until(ready_ticks);
                 }
                 if (can_tx && _tx_running.load(std::memory_order_relaxed) &&
                     ready_ticks < burst_ticks &&
-                    _bbox_radio->time_now().to_ticks(_tick_rate) < burst_ticks) {
-                    submitted_bbox_burst = true;
+                    _burst_radio->time_now().to_ticks(_tick_rate) < burst_ticks) {
+                    submitted_burst = true;
                     radio::TxMetadata burst_md;
                     burst_md.has_time_spec = true;
                     burst_md.time_spec = radio::TimeSpec::from_ticks(burst_ticks, _tick_rate);
@@ -1290,11 +1301,11 @@ private:
                     radio::TxMetadata eob_md;
                     eob_md.end_of_burst = true;
                     _tx_stream->send(&_eob_sample, 0, eob_md, 0.1);
-                } else if (attempted_tx) {
+                } else if (attempted_tx && !native_burst) {
                     LOG_RT_WARN_M(UlTx) << "[UL-TX] BBox TX switch failed or missed warmup window; burst skipped";
                 }
                 wait_until(end_ticks);
-                if (attempted_tx || recovering_rx) {
+                if (!native_burst && (attempted_tx || recovering_rx)) {
                     const bool rx_confirmed = switch_before(false, dl_ticks);
                     _bbox_fault.store(!rx_confirmed, std::memory_order_release);
                     if (!rx_confirmed && !recovering_rx) {
@@ -1303,6 +1314,10 @@ private:
                         LOG_RT_INFO_M(UlTx) << "[UL-TX] BBox RX recovered; UL TX can resume";
                     }
                 }
+                // Keep an unsent One Shot payload for the next independent
+                // burst only when the return to RX was acknowledged.
+                retry_unsent_slot = !retried_slot && _link_cfg.power_control.mode == PowerControlMode::OneShot &&
+                    attempted_tx && !submitted_burst && !_bbox_fault.load(std::memory_order_acquire);
                 applied_shift_samples = target_shift_samples;
             } else {
                 const auto& period_src = has_frame ? frame->samples : _blank_period_frame;
@@ -1347,7 +1362,7 @@ private:
             if (!result.complete && _running.load(std::memory_order_relaxed)) {
                 // An unsent fast-profile slot can be retried at the next
                 // independent timed burst without dropping DL synchronization.
-                if (!read_at_guard || submitted_bbox_burst ||
+                if ((!read_at_guard && !retry_unsent_slot) || submitted_burst ||
                     _bbox_fault.load(std::memory_order_acquire))
                     _tx_error_count.fetch_add(1, std::memory_order_relaxed);
                 if (_bbox_bridge) {
@@ -1361,7 +1376,8 @@ private:
                                   << " due to underflow";
                 }
             }
-            if (read_at_guard && has_frame && !result.complete && !submitted_bbox_burst &&
+            retried_slot = retry_unsent_slot;
+            if ((read_at_guard || retry_unsent_slot) && has_frame && !result.complete && !submitted_burst &&
                 !_bbox_fault.load(std::memory_order_acquire))
                 continue;
             if (first && active_restart_epoch != 0 && result.sent_samples > 0) {
@@ -1674,7 +1690,7 @@ private:
     std::thread _udp_recv_thread;
 
     radio::ITxStreamPtr _tx_stream;
-    radio::IDevicePtr _bbox_radio;
+    radio::IDevicePtr _burst_radio;
     std::shared_ptr<BBoxLiteBridge> _bbox_bridge;
     std::atomic<bool> _bbox_fault{false};
     bool _use_timed_tx = false;

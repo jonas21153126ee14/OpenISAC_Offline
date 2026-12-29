@@ -203,6 +203,7 @@ struct CaptureArtifacts {
     // before range/Doppler windows or FFTs. Recording this state makes an
     // exact RD replay possible even when capture begins after MTI has already
     // accumulated history.
+    bool post_mti_is_pre = false;
     std::vector<std::complex<float>> sensing_channel_post_mti;
     // Optional runtime range-Doppler matrix, contiguous
     // [doppler_bin][range_bin]. It is captured after the same MTI/window/FFT

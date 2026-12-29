@@ -97,6 +97,7 @@ public:
     uint32_t logical_id() const;
     int32_t target_alignment() const;
     const SensingRxChannelConfig& channel_cfg() const;
+    double rx_rate() const { return _rx_io.rx_sample_rate; }
     radio::IRxStreamPtr rx_stream() const { return _rx_io.rx_stream; }
     void set_rx_stream(radio::IRxStreamPtr stream) { _rx_io.rx_stream = std::move(stream); }
 
