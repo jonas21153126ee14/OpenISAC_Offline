@@ -165,8 +165,8 @@ offline_recorder:
   node_id: ue0
   profile: isac_full
   queue_capacity_frames: 8
-  start_trigger: immediate
-  start_frame: 20
+  start_trigger: first_payload
+  start_frame: 0
   max_frames: 0
   frame_stride: 1
   drop_policy: drop_newest

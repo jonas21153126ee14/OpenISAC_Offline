@@ -128,7 +128,7 @@ uplink:
   rx_channel: 0
   rx_center_freq: 3500000000
   rx_antenna: TX/RX
-  rx_gain: 25
+  rx_gain: 50
   rx_wire_format: sc16
   rx_device_args: ''
   rx_clock_source: ''
@@ -145,7 +145,7 @@ sensing:
   rx_channels:
   - usrp_channel: 1  # RF1–RF3 use independent gain. RF0 shares the uplink RX gain.
     center_freq: 3500000000
-    rx_gain: 30
+    rx_gain: 50
     alignment: 204
     rx_antenna: RX2
     enable_system_delay_estimation: false
@@ -205,8 +205,8 @@ offline_recorder:
   node_id: bs0
   profile: isac_full
   queue_capacity_frames: 16
-  start_trigger: immediate
-  start_frame: 20
+  start_trigger: first_payload
+  start_frame: 0
   max_frames: 0
   frame_stride: 1
   drop_policy: stop_recording

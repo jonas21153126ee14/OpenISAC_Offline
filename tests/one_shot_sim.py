@@ -48,6 +48,7 @@ def main():
     parser.add_argument("--expect-failure", help="Check a specific Phase 2 failure reason instead of uploading")
     parser.add_argument("--source", choices=["downlink_feedback", "uplink_reciprocity"],
                         default="downlink_feedback")
+    parser.add_argument("--unlimited", action="store_true", help="test timed stop without a frame limit")
     parser.add_argument("--recorders", choices=["both", "bs", "ue", "neither"], default="both")
     args = parser.parse_args()
     if args.expect_failure and (args.source != "downlink_feedback" or args.recorders not in ("both", "bs")):
@@ -81,7 +82,9 @@ def main():
     for name, cfg in (("BS", bs), ("UE", ue)):
         cfg["power_control"]["mode"] = "one_shot"
         cfg["offline_recorder"].update(enable=record_bs if name == "BS" else record_ue,
-                                       start_trigger="first_payload", max_frames=3, frame_stride=1)
+                                       start_trigger="first_payload", start_frame=0, max_frames=0 if args.unlimited else 3, frame_stride=1)
+        if args.unlimited:
+            cfg["offline_recorder"]["save_grid"] = False
         (output / f"{name}.yaml").write_text(yaml.safe_dump(cfg, sort_keys=False))
 
     def connect(cfg):
@@ -173,6 +176,9 @@ def main():
             assert plan_id(second) != plan_id(ready)
             assert bs_status(2)[b"OSST"] in (4, 5)
             assert plan_id(wait_for(6)) == plan_id(second)
+            before = bs_status()
+            assert all(before[k] <= 0 for k in (b"OSTX", b"OSSE", b"OSRX")), before
+            started = time.monotonic()
             assert bs_status(3)[b"OSST"] == 7
 
             limit = time.monotonic() + 10
@@ -187,13 +193,33 @@ def main():
                 assert -1 not in (bs_stats[b"OSRC"], bs_stats[b"OSUR"])
                 bs_target = 3 if record_bs else -1
                 ue_target = 3 if record_ue else -1
+                if args.unlimited and received and all(bs_stats[k] == -1 or bs_stats[k] >= 3
+                                                       for k in (b"OSTX", b"OSSE", b"OSRX")):
+                    break
                 if (received and bs_stats[b"OSTX"] == bs_stats[b"OSSE"] == bs_target
                         and bs_stats[b"OSRX"] == ue_target):
                     break
                 time.sleep(0.05)
             else:
                 raise TimeoutError(f"recordings did not finish: {bs_stats}")
-            bs_status(4)
+            if args.unlimited:
+                # Simulate losing the panel. The BS must issue stop on its own.
+                time.sleep(max(0, started + 14 - time.monotonic()))
+                assert bs_status()[b"OSRC"] == (1 if record_bs else -2)
+            else:
+                bs_status(4)
+            limit = time.monotonic() + 10
+            while time.monotonic() < limit:
+                stopped = bs_status()
+                if all(stopped[k] in (2, -2) for k in (b"OSRC", b"OSUR")):
+                    break
+                time.sleep(0.1)
+            else:
+                raise TimeoutError(f"stop not confirmed: {stopped}")
+            time.sleep(1)
+            final = bs_status()
+            assert all(final[k] == stopped[k] for k in (b"OSTX", b"OSSE", b"OSRX")), (stopped, final)
+            print("Stopped", final, "elapsed including stability check", time.monotonic() - started)
         finally:
             for process in reversed(processes):
                 if process.poll() is None:

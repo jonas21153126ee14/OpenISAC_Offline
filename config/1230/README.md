@@ -5,26 +5,28 @@
 | TMYTEK 28 GHz | [主設定](TMYTEK_28GHz/One_Shot_15ms/) | [Timed](TMYTEK_28GHz/One_Shot_15ms_BS_Timed/) |
 | 全向天線 2.8 GHz | [主設定](Omni_2p8GHz/One_Shot_15ms/) | [Timed](Omni_2p8GHz/One_Shot_15ms_BS_Timed/) |
 
-每組配對使用同一目錄的 BS.yaml 與 UE.yaml。UE 均使用分時接收。四組 dataset_id 各自獨立。原路徑保留供舊指令使用，對應下方原始 TMYTEK 設定。
+每組配對使用同一目錄的 BS.yaml 與 UE.yaml。UE 均使用分時接收。每組 dataset_id 各自獨立。
+
+兩種設備各提供 10 組主設定，目錄為 `One_Shot_15ms_R<數值>`。BS 的 `optimizer_minimum_average_rate` 可選 2.0、2.1、3.0、3.1、4.0、4.1、5.0、5.1、6.0、6.1。原主設定與 Timed 維持 2.1。
 
 - 28 GHz 維持 N310 3.5 GHz IF，經 UD Box 轉至 28 GHz，使用 BS BBox One 與 UE BBox Lite。
 - 2.8 GHz 由 N310 直接收發，關閉兩端 BBox。BS、UE 各用一支 RF0 TX/RX 天線分時收發，BS 另用 RF1 RX2 感測，共三支全向天線。兩端啟用 `uplink.shared_tx_rx_bursts`，BS 僅發射 DL，UE 僅發射 UL，每段結束即送出 EOB。此選項預設關閉，請搭配新版 BS 和 UE 使用。BS alignment 85、DUTI 63、UE TA 63 samples 為待實機校準初值。其餘增益、幀結構、演算法與錄製選項沿用下表。
 
-## 原始 TMYTEK 設定（舊路徑）
+## TMYTEK 設定
 | 組別 | BS | UE | BS 接收方式 |
 |---|---|---|---|
-| 主設定 | [BS.yaml](One_Shot_15ms/BS.yaml) | [UE.yaml](One_Shot_15ms/UE.yaml) | 連續接收 |
-| 分時對照 | [BS.yaml](One_Shot_15ms_BS_Timed/BS.yaml) | [UE.yaml](One_Shot_15ms_BS_Timed/UE.yaml) | 啟用實驗性分時接收，條件不符會回到連續接收 |
+| 主設定 | [BS.yaml](TMYTEK_28GHz/One_Shot_15ms/BS.yaml) | [UE.yaml](TMYTEK_28GHz/One_Shot_15ms/UE.yaml) | 連續接收 |
+| 分時對照 | [BS.yaml](TMYTEK_28GHz/One_Shot_15ms_BS_Timed/BS.yaml) | [UE.yaml](TMYTEK_28GHz/One_Shot_15ms_BS_Timed/UE.yaml) | 啟用實驗性分時接收，條件不符會回到連續接收 |
 
-兩組均為 One Shot。對照組只改 BS 的 `sensing.bs_timed_tdd_rx` 和兩端的 `dataset_id`，UE 均採分時接收。對照組的資料集名稱為 `1230_one_shot_15ms_bs_timed_bs_run01` 和 `1230_one_shot_15ms_bs_timed_ue_run01`。BS 分時接收尚未以 N310 實測。
+兩組均為 One Shot。對照組只改 BS 的 `sensing.bs_timed_tdd_rx` 和兩端的 `dataset_id`，UE 均採分時接收。對照組的資料集名稱為 `1230_tmytek_28ghz_one_shot_15ms_bs_timed_bs_run01` 和 `1230_tmytek_28ghz_one_shot_15ms_bs_timed_ue_run01`。BS 分時接收尚未以 N310 實測。
 
 ## 無線與時序
 
 | 項目 | BS | UE |
 |---|---|---|
 | N310 位址 | 192.168.20.2 | 192.168.10.2 |
-| 通訊通道 | RF0 TX/RX，TX 50、RX 25 dB | RF0 TX/RX，TX 50、RX 50 dB |
-| 感測 | RF1 RX2，30 dB，alignment 204 samples | 關閉雙基地感測 |
+| 通訊通道 | RF0 TX/RX，TX 50、RX 50 dB | RF0 TX/RX，TX 50、RX 50 dB |
+| 感測 | RF1 RX2，50 dB，alignment 204 samples | 關閉雙基地感測 |
 | 時序初值 | DUTI 310 samples | TA 63 samples |
 | 切換 | BBox One，19029，逾時 4 ms、穩定 2 ms | BBox Lite，19028，逾時 4 ms、穩定 3 ms、預熱 1 ms |
 | 控制埠 | 9999 | 10001 |
@@ -48,7 +50,7 @@
 
 ## 錄製與相容性
 
-沿用 1223 的 Channel 錄製範圍。從來源幀索引 20 起每幀錄製，不設幀數上限。沒有 Raw IQ、Grid、Bits、LLR 或 RD，無法補做依賴這些輸入的分析。BS 佇列滿時停止錄製，UE 佇列滿時捨棄最新幀。
+沿用 1223 的 Channel 錄製範圍。BS、UE 各自從第一筆正式下行資料開始錄製。面板預設發送 15 秒，BS 停錄並透過無線鏈路通知 UE 停錄，兩端回報後才顯示完成。幀數依實際收發和停錄延遲而定。沒有 Raw IQ、Grid、Bits、LLR 或 RD，無法補做依賴這些輸入的分析。BS 佇列滿時停止錄製，UE 佇列滿時捨棄最新幀。
 
 錄製佇列從 8 增至 16 幀，降低寫入短暫停頓的影響。BS 在 MTI 關閉時用硬連結保存相同的前後資料，請唯讀使用。不支援硬連結時保留兩份。BBox 逾時由 2 調至 4 ms，兩側 guard 均有餘量。維持原控制標頭解碼時機。
 
@@ -187,7 +189,7 @@ uplink:
   rx_channel: 0
   rx_center_freq: 3500000000
   rx_antenna: TX/RX
-  rx_gain: 25
+  rx_gain: 50
   rx_wire_format: sc16
   rx_device_args: ''
   rx_clock_source: ''
@@ -204,7 +206,7 @@ sensing:
   rx_channels:
   - usrp_channel: 1  # RF1–RF3 use independent gain. RF0 shares the uplink RX gain.
     center_freq: 3500000000
-    rx_gain: 30
+    rx_gain: 50
     alignment: 204
     rx_antenna: RX2
     enable_system_delay_estimation: false
@@ -260,12 +262,12 @@ logging:
 offline_recorder:
   enable: true
   output_dir: ./data/bs
-  dataset_id: 1230_one_shot_15ms_bs_run01
+  dataset_id: 1230_tmytek_28ghz_one_shot_15ms_bs_run01
   node_id: bs0
   profile: isac_full
   queue_capacity_frames: 16
-  start_trigger: immediate
-  start_frame: 20
+  start_trigger: first_payload
+  start_frame: 0
   max_frames: 0
   frame_stride: 1
   drop_policy: stop_recording
@@ -449,12 +451,12 @@ runtime:
 offline_recorder:
   enable: true
   output_dir: ./data/ue
-  dataset_id: 1230_one_shot_15ms_ue_run01
+  dataset_id: 1230_tmytek_28ghz_one_shot_15ms_ue_run01
   node_id: ue0
   profile: isac_full
   queue_capacity_frames: 16
-  start_trigger: immediate
-  start_frame: 20
+  start_trigger: first_payload
+  start_frame: 0
   max_frames: 0
   frame_stride: 1
   drop_policy: drop_newest

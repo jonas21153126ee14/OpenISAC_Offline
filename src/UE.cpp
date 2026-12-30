@@ -7590,10 +7590,12 @@ private:
                         const auto message = openisac::power_control::parse_phase4_message(
                             payload, pkt.payload_len, cfg_.ofdm.fft_size);
                         const auto active = _phase4_plan_controller->active_plan();
-                        if (active && message.type == openisac::power_control::Phase4MessageType::PlanAcknowledgement &&
+                        const bool stopping = message.type == openisac::power_control::Phase4MessageType::StopRecording;
+                        if (active && (stopping || message.type == openisac::power_control::Phase4MessageType::PlanAcknowledgement) &&
                             message.plan_id == active->plan_id &&
                             message.activation_frame == active->activation_frame &&
                             message.plan_tag == mini_header.plan_tag) {
+                            if (stopping) _offline_recorder.finish_measurement();
                             // The controller selected this plan by the wire tag.
                             // Re-hashing its float32 powers would produce a different tag.
                             if (!_offline_recorder.enabled() || !cfg_.offline_recorder.captures_rx()) {
@@ -7612,6 +7614,8 @@ private:
                                 count_limit));
                             status.state = stats.writer_failures || stats.frames_dropped_queue_full
                                 ? RecorderStatus::State::Failed
+                                : _offline_recorder.measurement_finished() && stats.frames_committed == stats.frames_selected
+                                    ? RecorderStatus::State::Stopped
                                 : (_offline_recorder.armed() || status.committed_frames > 0)
                                     ? RecorderStatus::State::Recording : RecorderStatus::State::Waiting;
                             status.target_frames = cfg_.offline_recorder.max_frames <= count_limit

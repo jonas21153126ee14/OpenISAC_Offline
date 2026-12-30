@@ -163,6 +163,14 @@ std::vector<std::uint8_t> make_phase4_plan_acknowledgement(
     return bytes;
 }
 
+std::vector<std::uint8_t> make_phase4_stop_recording(
+    std::uint64_t plan_id, std::uint64_t activation_frame, std::uint8_t plan_tag)
+{
+    std::vector<std::uint8_t> bytes;
+    append_common(bytes, Phase4MessageType::StopRecording, plan_tag, plan_id, activation_frame);
+    return bytes;
+}
+
 bool looks_like_phase4_message(
     const std::uint8_t* data,
     std::size_t size) noexcept
@@ -209,6 +217,7 @@ Phase4Message parse_phase4_message(
     const auto type = static_cast<Phase4MessageType>(*cursor++);
     if (type != Phase4MessageType::PlanAnnouncement &&
         type != Phase4MessageType::PlanAcknowledgement &&
+        type != Phase4MessageType::StopRecording &&
         type != Phase4MessageType::RecorderStatus) {
         throw std::invalid_argument(
             "Power_Control_Phase4 message type is invalid");
@@ -230,7 +239,7 @@ Phase4Message parse_phase4_message(
         status.state = static_cast<Phase4RecorderStatus::State>(*cursor++);
         status.committed_frames = read_u32(cursor);
         status.target_frames = read_u32(cursor);
-        if (status.state > Phase4RecorderStatus::State::Failed ||
+        if (status.state > Phase4RecorderStatus::State::Stopped ||
             status.target_frames > static_cast<std::uint32_t>(std::numeric_limits<std::int32_t>::max()) ||
             status.committed_frames > static_cast<std::uint32_t>(std::numeric_limits<std::int32_t>::max()) ||
             (status.target_frames != 0 && status.committed_frames > status.target_frames) ||
@@ -240,7 +249,7 @@ Phase4Message parse_phase4_message(
         message.recorder_status = status;
         return message;
     }
-    if (type == Phase4MessageType::PlanAcknowledgement) {
+    if (type == Phase4MessageType::PlanAcknowledgement || type == Phase4MessageType::StopRecording) {
         if (size != kCommonHeaderSize) {
             throw std::invalid_argument(
                 "Power_Control_Phase4 acknowledgement length is invalid");

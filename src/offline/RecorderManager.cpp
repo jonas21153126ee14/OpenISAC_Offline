@@ -479,6 +479,7 @@ void RecorderManager::start() {
         }
         created_utc_ = utc_now();
         const bool immediate = config_.start_trigger == StartTrigger::Immediate;
+        finished_.store(false, std::memory_order_release);
         armed_.store(immediate, std::memory_order_release);
         downlink_armed_.store(immediate, std::memory_order_release);
         uplink_armed_.store(immediate, std::memory_order_release);
@@ -527,7 +528,7 @@ bool RecorderManager::accepting() const noexcept {
 }
 
 bool RecorderManager::armed() const noexcept {
-    return armed_.load(std::memory_order_acquire);
+    return !measurement_finished() && armed_.load(std::memory_order_acquire);
 }
 
 void RecorderManager::notify_payload_activity(const char* detail) noexcept {
@@ -538,7 +539,7 @@ void RecorderManager::notify_payload_activity(
     PayloadDirection direction,
     const char* detail) noexcept
 {
-    if (!accepting() || config_.start_trigger != StartTrigger::FirstPayload) return;
+    if (!accepting() || measurement_finished() || config_.start_trigger != StartTrigger::FirstPayload) return;
     if (config_.trigger_from_downlink_only && direction != PayloadDirection::Downlink) return;
     std::atomic<bool>* direction_flag = nullptr;
     const char* direction_name = "communication";
@@ -579,7 +580,7 @@ std::optional<std::uint64_t> RecorderManager::reserve(
 {
     if (!accepting()) return std::nullopt;
     frames_considered_.fetch_add(1, std::memory_order_relaxed);
-    if (!downlink_armed_.load(std::memory_order_acquire)) {
+    if (measurement_finished() || !downlink_armed_.load(std::memory_order_acquire)) {
         frames_rejected_filter_.fetch_add(1, std::memory_order_relaxed);
         return std::nullopt;
     }
@@ -643,7 +644,7 @@ std::optional<std::uint64_t> RecorderManager::reserve_uplink(
 {
     if (!accepting()) return std::nullopt;
     frames_considered_.fetch_add(1, std::memory_order_relaxed);
-    if (!uplink_armed_.load(std::memory_order_acquire)) {
+    if (measurement_finished() || !uplink_armed_.load(std::memory_order_acquire)) {
         frames_rejected_filter_.fetch_add(1, std::memory_order_relaxed);
         return std::nullopt;
     }
@@ -835,7 +836,7 @@ RecorderStats RecorderManager::stats() const noexcept {
         result.frames_selected > result.frames_accepted
             ? result.frames_selected - result.frames_accepted
             : 0;
-    result.frames_committed = frames_committed_.load(std::memory_order_relaxed);
+    result.frames_committed = frames_committed_.load(std::memory_order_acquire);
     result.frames_dropped_queue_full =
         frames_dropped_queue_full_.load(std::memory_order_relaxed);
     result.frames_rejected_filter = frames_rejected_filter_.load(std::memory_order_relaxed);
@@ -916,7 +917,6 @@ void RecorderManager::writer_loop() noexcept {
                     prepare(record.artifacts);
                 }
                 write_record(record);
-                frames_committed_.fetch_add(1, std::memory_order_relaxed);
                 if (record.role == CaptureRole::BsDownlinkTx) {
                     bs_downlink_committed_.fetch_add(1, std::memory_order_relaxed);
                 } else if (record.role == CaptureRole::UeDownlinkRx) {
@@ -925,6 +925,8 @@ void RecorderManager::writer_loop() noexcept {
                            record.kind == CaptureKind::PairedRadioFrame) {
                     bs_monostatic_pairs_committed_.fetch_add(1, std::memory_order_relaxed);
                 }
+                // Publish role counts before reporting the final write as complete.
+                frames_committed_.fetch_add(1, std::memory_order_release);
             } catch (const std::exception& error) {
                 writer_failures_.fetch_add(1, std::memory_order_relaxed);
                 writer_failed_.store(true, std::memory_order_release);

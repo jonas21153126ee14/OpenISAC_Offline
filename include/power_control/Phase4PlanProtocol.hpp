@@ -32,10 +32,11 @@ enum class Phase4MessageType : std::uint8_t {
     PlanAnnouncement = 1,
     PlanAcknowledgement = 2,
     RecorderStatus = 3,
+    StopRecording = 4,
 };
 
 struct Phase4RecorderStatus {
-    enum class State : std::uint8_t { Waiting, Recording, Failed };
+    enum class State : std::uint8_t { Waiting, Recording, Failed, Stopped };
     State state = State::Waiting;
     std::uint32_t committed_frames = 0;
     std::uint32_t target_frames = 0;
@@ -60,6 +61,9 @@ std::vector<std::uint8_t> make_phase4_plan_acknowledgement(
     std::uint64_t plan_id,
     std::uint64_t activation_frame,
     std::uint8_t plan_tag);
+
+std::vector<std::uint8_t> make_phase4_stop_recording(
+    std::uint64_t plan_id, std::uint64_t activation_frame, std::uint8_t plan_tag);
 
 std::vector<std::uint8_t> make_phase4_recorder_status(
     const Phase4Message& request, const Phase4RecorderStatus& status);

@@ -898,9 +898,18 @@ private:
         LOG_G_WARN_M(Sensing) << "[OneShot] CSI collection failed: " << detail.str();
     }
 
+    void _finish_one_shot_locked() {
+        if (_one_shot_udp_open.exchange(false)) {
+            _offline_recorder.finish_measurement();
+            _one_shot_last_verification_ms = 0.0;
+        }
+    }
+
     void _update_one_shot_timeout_locked(double now) {
         const auto state = _one_shot_state.load();
-        if (state == OneShotState::Collecting && now > _one_shot_deadline_ms) {
+        if (state == OneShotState::Measuring && now >= _one_shot_deadline_ms) {
+            _finish_one_shot_locked();
+        } else if (state == OneShotState::Collecting && now > _one_shot_deadline_ms) {
             _fail_one_shot_collection_locked("CSI collection timed out");
         } else if ((state == OneShotState::Uploading || state == OneShotState::Acknowledged) &&
                    now > _one_shot_deadline_ms) {
@@ -958,15 +967,17 @@ private:
                     _one_shot_state.store(OneShotState::Uploading);
                 }
             }
-        } else if (action == 3 && state == OneShotState::Verified) {
+        } else if ((action == 3 || action < 0) && state == OneShotState::Verified) {
             if (gain == _one_shot_tx_gain) {
+                // OSPC 3 uses the default. Negative values specify a duration in ms.
+                _one_shot_deadline_ms = now + (action < 0 ? -double(action) : 15000.0);
                 _one_shot_state.store(OneShotState::Measuring);
                 _one_shot_udp_open.store(true);
             } else {
                 _one_shot_state.store(OneShotState::CollectionFailed);
             }
         } else if (action == 4) {
-            _one_shot_udp_open.store(false);
+            _finish_one_shot_locked();
         }
         const auto current_state = _one_shot_state.load();
         const auto collection_id = _one_shot_collection_id;
@@ -997,11 +1008,13 @@ private:
         report("OSMX", target <= std::numeric_limits<int32_t>::max() ? static_cast<int32_t>(target) : 0);
         report("OSRC", !_offline_recorder.enabled() ? -2
                       : stats.writer_failures || stats.frames_dropped_queue_full ? -1
+                      : _offline_recorder.measurement_finished() && stats.frames_committed == stats.frames_selected ? 2
                       : _offline_recorder.armed() ? 1 : 0);
         using RecorderState = openisac::power_control::Phase4RecorderStatus::State;
         report("OSRX", ue_recorder ? static_cast<int32_t>(ue_recorder->committed_frames) : -1);
         report("OSUM", ue_recorder ? static_cast<int32_t>(ue_recorder->target_frames) : 0);
         report("OSUR", !ue_recorder ? -2 : ue_recorder->state == RecorderState::Failed ? -1
+                       : ue_recorder->state == RecorderState::Stopped ? 2
                        : ue_recorder->state == RecorderState::Recording ? 1 : 0);
         report("OSST", static_cast<int32_t>(current_state));
     }
@@ -4135,18 +4148,20 @@ private:
                     const auto now = openisac::power_control::csi_steady_ms();
                     _update_one_shot_timeout_locked(now);
                     const auto state = _one_shot_state.load();
+                    const bool stopping = state == OneShotState::Measuring && !_one_shot_udp_open.load();
                     const bool ue_recording = state == OneShotState::Measuring &&
                         _one_shot_ue_recorder &&
-                        _one_shot_ue_recorder->state != openisac::power_control::Phase4RecorderStatus::State::Failed &&
-                        (_one_shot_ue_recorder->target_frames == 0
-                            ? _one_shot_udp_open.load()
-                            : _one_shot_ue_recorder->committed_frames < _one_shot_ue_recorder->target_frames);
+                        (stopping || _one_shot_ue_recorder->state != openisac::power_control::Phase4RecorderStatus::State::Failed) &&
+                        _one_shot_ue_recorder->state != openisac::power_control::Phase4RecorderStatus::State::Stopped;
                     if ((state == OneShotState::Acknowledged || ue_recording) && _one_shot_plan &&
                         _next_tx_frame_seq.load() >= _one_shot_plan->activation_frame &&
                         now - _one_shot_last_verification_ms >= 500.0) {
                         _one_shot_last_verification_ms = now;
-                        verification = openisac::power_control::make_phase4_plan_acknowledgement(
-                            _one_shot_plan->plan_id, _one_shot_plan->activation_frame, _one_shot_plan_tag);
+                        const auto make_request = stopping
+                            ? openisac::power_control::make_phase4_stop_recording
+                            : openisac::power_control::make_phase4_plan_acknowledgement;
+                        verification = make_request(_one_shot_plan->plan_id,
+                            _one_shot_plan->activation_frame, _one_shot_plan_tag);
                     }
                 }
                 if (!verification.empty()) {

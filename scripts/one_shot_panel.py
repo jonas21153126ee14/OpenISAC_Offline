@@ -153,7 +153,9 @@ class MeasurementPanel:
         self.tick()
 
     def command(self, action):
-        if not self.bs.request(action):
+        # OSPC 3 starts the default 15 s window. Custom durations use negative ms.
+        request = -max(1, round(self.args.duration * 1000)) if action == 3 and self.args.duration != 15 else action
+        if not self.bs.request(request):
             self.error = "控制通道忙碌，請重試"
             return
         self.error = ""
@@ -208,7 +210,9 @@ class MeasurementPanel:
             f"{label} {value}/{limit}" if limit > 0 else f"{label} {value} 幀"
             for label, value, limit in counts
         )
-        pending = any(limit > 0 and value < limit for _, value, limit in counts)
+        # 2 = stopped and writer drained, -2 = disabled. Missing status is not success.
+        stopped = all(bs.get(key) in (2, -2) for key in (b"OSRC", b"OSUR"))
+        empty = any(value == 0 for _, value, _ in counts)
 
         if -1 in (bs.get(b"OSRC"), bs.get(b"OSUR")):
             self.record_label.set(f"錄製失敗  {progress}")
@@ -218,10 +222,12 @@ class MeasurementPanel:
             self.record_label.set("等待 BS 開放 UDP")
         elif state != State.MEASURING:
             self.record_label.set("等待正式量測")
-        elif self.udp is None and not pending:
-            self.record_label.set(f"量測完成  {progress}")
+        elif self.udp is None and stopped:
+            self.record_label.set(f"錄製失敗，有通道未錄到資料  {progress}" if empty else f"量測完成  {progress}")
         elif self.finish_deadline and now > self.finish_deadline:
-            self.record_label.set(f"錄製逾時，未收滿指定幀  {progress}")
+            self.record_label.set(f"停錄逾時，未確認兩端完成  {progress}")
+        elif self.udp is None:
+            self.record_label.set(f"等待兩端停錄  {progress}")
         else:
             activity = ("發送量測封包" if not counts else
                         "錄製中" if 1 in (bs.get(b"OSRC"), bs.get(b"OSUR")) else "等待錄製")
@@ -274,7 +280,7 @@ def main():
     parser.add_argument("--bs-config", type=Path, required=True)
     parser.add_argument("--ue-config", type=Path, help="optional local copy for displaying the UE output path")
     parser.add_argument("--bs-host", default="127.0.0.1")
-    parser.add_argument("--duration", type=float, default=30.0, help="UDP seconds")
+    parser.add_argument("--duration", type=float, default=15.0, help="measurement seconds")
     parser.add_argument("--interval", type=float, default=0.05, help="UDP seconds between packets")
     parser.add_argument("--payload-bytes", type=int, default=256)
     parser.add_argument("--record-timeout", type=float, default=30.0, help="extra seconds for recorder writes")
@@ -282,6 +288,8 @@ def main():
     for value in (args.duration, args.interval, args.record_timeout):
         if not math.isfinite(value) or value <= 0:
             parser.error("duration, interval and record-timeout must be finite and positive")
+    if args.duration > 2147483.647:
+        parser.error("duration exceeds the control protocol limit")
     if not 24 <= args.payload_bytes <= 65507:
         parser.error("payload-bytes must be in 24..65507")
     configs = []

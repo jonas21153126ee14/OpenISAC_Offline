@@ -33,6 +33,9 @@ public:
     bool enabled() const noexcept;
     bool accepting() const noexcept;
     bool armed() const noexcept;
+    // Close admission only. Pending captures can still reach the writer.
+    void finish_measurement() noexcept { finished_.store(true, std::memory_order_release); }
+    bool measurement_finished() const noexcept { return finished_.load(std::memory_order_acquire); }
 
     // Arms a first_payload session. Calls are idempotent and safe from radio
     // worker threads. Immediate sessions are armed when start() returns.
@@ -111,6 +114,7 @@ private:
     std::atomic<bool> accepting_{false};
     std::atomic<bool> stop_requested_{false};
     std::atomic<bool> writer_failed_{false};
+    std::atomic<bool> finished_{false};
     std::atomic<bool> armed_{false};
     std::atomic<bool> downlink_armed_{false};
     std::atomic<bool> uplink_armed_{false};
