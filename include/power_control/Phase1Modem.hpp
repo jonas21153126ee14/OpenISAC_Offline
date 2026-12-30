@@ -110,6 +110,8 @@ inline PayloadMapResult map_payload_bits(
 /**
  * Append max-log LLRs in transmitter bit order. Positive LLR means bit 0,
  * matching OpenISAC's LDPC decoder convention.
+ * Optional ZF channel powers are in packet RE order, starting at samples[0].
+ * A common scale preserves the existing LLR range for a flat channel.
  */
 void append_payload_max_log_llrs(
     const AllocationPlan& plan,
@@ -119,7 +121,8 @@ void append_payload_max_log_llrs(
     std::size_t sample_count,
     std::size_t requested_bits,
     double noise_variance,
-    std::vector<float>& llrs);
+    std::vector<float>& llrs,
+    const std::vector<float>* zf_channel_power = nullptr);
 
 std::vector<std::uint8_t> hard_demodulate_payload_bits(
     const AllocationPlan& plan,

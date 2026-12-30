@@ -353,7 +353,8 @@ void append_payload_max_log_llrs(
     std::size_t sample_count,
     std::size_t requested_bits,
     double noise_variance,
-    std::vector<float>& llrs)
+    std::vector<float>& llrs,
+    const std::vector<float>* zf_channel_power)
 {
     if (sample_count != 0 && samples == nullptr) {
         throw std::invalid_argument("Power_Control_Phase1 sample input is null");
@@ -369,6 +370,20 @@ void append_payload_max_log_llrs(
             "Power_Control_Phase1 sample input is shorter than requested bits");
     }
 
+    // ZF makes the noise variance N0 / |H[k]|^2. Equal weights let a
+    // deeply faded tone dominate the decoder after division by a small H.
+    double mean_power = 1.0;
+    if (zf_channel_power && required_resources) {
+        if (zf_channel_power->size() != required_resources)
+            throw std::invalid_argument("ZF channel powers do not match payload resources");
+        double sum = 0.0;
+        for (const float p : *zf_channel_power) {
+            if (!(p >= 0.0f) || !std::isfinite(p))
+                throw std::invalid_argument("Invalid ZF channel power");
+            sum += p;
+        }
+        mean_power = sum > 0.0 ? sum / required_resources : 1.0;
+    }
     llrs.reserve(llrs.size() + requested_bits);
     std::size_t emitted_bits = 0;
     for (std::size_t offset = 0; offset < required_resources; ++offset) {
@@ -380,6 +395,7 @@ void append_payload_max_log_llrs(
         const std::complex<double> sample(
             samples[offset].real(), samples[offset].imag());
 
+        const double reliability = zf_channel_power ? (*zf_channel_power)[offset] / mean_power : 1.0;
         for (std::size_t bit = 0;
              bit < constellation.bits_per_symbol && emitted_bits < requested_bits;
              ++bit) {
@@ -394,7 +410,7 @@ void append_payload_max_log_llrs(
                     (point.bit_label & mask) == 0U ? min_zero : min_one;
                 candidate = std::min(candidate, distance);
             }
-            const double raw = (min_one - min_zero) / noise_variance;
+            const double raw = (min_one - min_zero) / noise_variance * reliability;
             llrs.push_back(static_cast<float>(std::clamp(
                 raw,
                 -static_cast<double>(kMaxAbsLlr),

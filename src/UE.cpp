@@ -1465,6 +1465,7 @@ private:
         std::vector<std::complex<float>> phase1_payload_samples;
         std::vector<std::uint8_t> phase1_power_control_payload_mask;
         std::vector<float> phase1_llrs;
+        std::vector<float> payload_channel_power;
         ChannelEstimator channel_estimator;
         DelayProcessor delay_processor;
 
@@ -2761,6 +2762,30 @@ private:
             ctx.midframe_interp_h[j] = h0[j] * (1.0f - t) + h1[j] * t;
         }
         return ctx.midframe_interp_h;
+    }
+
+    // Use the same channel anchors and symbol interpolation as ZF. Walk
+    // only occupied packet REs, including packets spanning several symbols.
+    void _payload_zf_powers(CpuDemodWorkerContext& ctx, const AlignedVector& sync_h,
+                            size_t first, size_t count) {
+        const auto& offsets = _data_resource_layout.payload_offsets;
+        auto& powers = ctx.payload_channel_power;
+        powers.resize(count);
+        if (!count) return;
+        size_t sym = std::upper_bound(offsets.begin(), offsets.end(), first) - offsets.begin() - 1;
+        for (size_t pos = first; pos < first + count; ++sym) {
+            const size_t actual = _data_resource_layout.data_symbol_to_actual_symbol[sym];
+            const auto& anchor = ctx.channel_interpolation[actual];
+            const auto& left = anchor.lo < 0 ? sync_h : ctx.channel_anchor_h[anchor.lo];
+            const auto& right = anchor.hi < 0 ? left : ctx.channel_anchor_h[anchor.hi];
+            const size_t end = std::min<size_t>(first + count, offsets[sym + 1]);
+            for (; pos < end; ++pos) {
+                const auto k = _payload_subcarrier_indices_flat[pos];
+                const auto h = anchor.lo == anchor.hi ? left[k]
+                    : left[k] * (1.0f - anchor.weight) + right[k] * anchor.weight;
+                powers[pos - first] = std::norm(h);
+            }
+        }
     }
 
     bool _fit_symbol_pilot_phase(
@@ -6270,6 +6295,9 @@ private:
                                         _payload_subcarrier_indices_flat,
                                         payload_first,
                                         required_bits);
+                            const bool one_shot = cfg_.power_control.mode == PowerControlMode::OneShot;
+                            if (one_shot)
+                                _payload_zf_powers(ctx, result.h_est, payload_first, payload_resources);
                             openisac::power_control::
                                 append_payload_max_log_llrs(
                                     *selected_plan,
@@ -6283,7 +6311,18 @@ private:
                                     std::max<double>(
                                         phase1_equalized_noise_var,
                                         1.0e-6),
-                                    ctx.phase1_llrs);
+                                    ctx.phase1_llrs,
+                                    one_shot ? &ctx.payload_channel_power : nullptr);
+                            if (one_shot && openisac::framing::is_plan_verification(mini_header.flags)
+                                    && payload_resources) {
+                                const auto& powers = ctx.payload_channel_power;
+                                const auto bounds = std::minmax_element(powers.begin(), powers.end());
+                                LOG_RT_INFO_HZ_M(Demod, 2)
+                                    << "[OneShot] DL verification plan_id=" << selected_plan->plan_id
+                                    << " seq=" << mini_header.seq << " payload_re=" << payload_resources
+                                    << " marker=" << marker_metric << " h2_min=" << *bounds.first
+                                    << " h2_max=" << *bounds.second << " pilot_noise_eq=" << phase1_equalized_noise_var;
+                            }
                             resource_offset =
                                 payload_first + payload_resources;
                             result.constellation_debug.add_payload(
@@ -7625,7 +7664,9 @@ private:
                                 openisac::framing::kPlanVerification);
                         }
                     } catch (const std::exception& error) {
-                        LOG_G_WARN_M(Demod) << "[OneShot] Invalid BS verification: " << error.what();
+                        LOG_G_WARN_M(Demod) << "[OneShot] Invalid BS verification: " << error.what()
+                                << " seq=" << mini_header.seq << " bytes=" << pkt.payload_len
+                                << " plan_tag=" << static_cast<unsigned>(mini_header.plan_tag);
                     }
                 }
                 continue;

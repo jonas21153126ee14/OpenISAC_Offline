@@ -557,6 +557,14 @@ if(OPENISAC_BUILD_OFFLINE_TESTS)
     set_tests_properties(LdpcWorkerStartupUnit LdpcWorkerStartupInt16 PROPERTIES TIMEOUT 90
         ENVIRONMENT "OPENISAC_ASSET_DIR=${CMAKE_CURRENT_SOURCE_DIR};MALLOC_PERTURB_=165")
     set_tests_properties(LdpcWorkerStartupInt16 PROPERTIES SKIP_RETURN_CODE 77)
+    add_executable(OneShotMixedVerificationUnit tests/OneShotMixedVerification.cpp
+        src/LDPCCodec.cpp src/LDPC5041008SIMD.cpp src/AsyncLogger.cpp)
+    target_include_directories(OneShotMixedVerificationUnit PRIVATE $<TARGET_PROPERTY:BS,INCLUDE_DIRECTORIES>)
+    target_link_libraries(OneShotMixedVerificationUnit PRIVATE $<TARGET_PROPERTY:BS,LINK_LIBRARIES>)
+    target_compile_options(OneShotMixedVerificationUnit PRIVATE ${COMMON_COMPILE_OPTIONS})
+    add_test(NAME OneShotMixedVerificationUnit COMMAND OneShotMixedVerificationUnit)
+    set_tests_properties(OneShotMixedVerificationUnit PROPERTIES TIMEOUT 90
+        ENVIRONMENT "OPENISAC_ASSET_DIR=${CMAKE_CURRENT_SOURCE_DIR}")
     add_executable(ClockAcquisitionUnit src/ClockAcquisitionTest.cpp src/AsyncLogger.cpp)
     add_executable(MTIFilterUnit src/MTIFilterTest.cpp src/AsyncLogger.cpp)
     target_compile_options(MTIFilterUnit PRIVATE ${COMMON_COMPILE_OPTIONS} -ffast-math)
